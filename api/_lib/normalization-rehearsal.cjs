@@ -32,8 +32,7 @@ function buildReferenceTables({ roles, employees, customers, services, vehicles,
   }
 }
 
-function buildShadowCandidate(state, referenceTables) {
-  const analysis = analyzeNormalization(state)
+function buildShadowCandidate(state, referenceTables, analysis = analyzeNormalization(state)) {
   if (analysis.summary.bySeverity.error) {
     const error = new Error('Hay errores de integridad que impiden construir el modelo de ensayo.')
     error.code = 'NORMALIZATION_INTEGRITY_ERRORS'

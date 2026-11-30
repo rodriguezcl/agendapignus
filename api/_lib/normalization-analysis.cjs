@@ -1,15 +1,32 @@
 const crypto = require('node:crypto')
 const { isDeepStrictEqual } = require('node:util')
 
-const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
-  ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value
-const fingerprint = value => crypto.createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
-const stateFingerprint = state => fingerprint({ ...state, employees: (state.employees || []).map(({ password, passwordHash, ...safe }) => safe) })
+function canonical(value, memo) {
+  if (!value || typeof value !== 'object') return value
+  const cached = memo?.get(value)
+  if (cached) return cached
+  let result
+  if (Array.isArray(value)) result = value.map(item => canonical(item, memo))
+  else {
+    result = {}
+    for (const key of Object.keys(value).sort()) {
+      const entry = canonical(value[key], memo)
+      // Imported JSON may contain a literal "__proto__" field.
+      if (key === '__proto__') Object.defineProperty(result, key, { value: entry, enumerable: true })
+      else result[key] = entry
+    }
+  }
+  memo?.set(value, result)
+  return result
+}
+const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const fingerprint = value => digest(canonical(value))
+const stateFingerprint = (state, memo) => digest(canonical({ ...state, employees: (state.employees || []).map(({ password, passwordHash, ...safe }) => safe) }, memo))
 const key = value => String(value ?? '')
 const sortedIds = values => (values || []).map(key).sort()
 const same = (a, b) => isDeepStrictEqual(a ?? null, b ?? null) || fingerprint(a ?? null) === fingerprint(b ?? null)
 
-function analyzeNormalization(state) {
+function analyzeNormalization(state, hashState = stateFingerprint) {
   const issues = [], occurrences = []
   const add = (type, severity, location, recordId = null, details = {}) => {
     const issue = { type, severity, location, recordId, details }
@@ -99,7 +116,7 @@ function analyzeNormalization(state) {
   const statuses = {}, completedByMonth = {}
   for (const record of history) { statuses[record.status] = (statuses[record.status] || 0) + 1; if (record.status === 'Completado') completedByMonth[record.date.slice(0, 7)] = (completedByMonth[record.date.slice(0, 7)] || 0) + 1 }
   return {
-    sourceFingerprint: stateFingerprint(state),
+    sourceFingerprint: hashState(state),
     revision: state.revision ?? null,
     summary: { history: history.length, customers: (state.customers || []).length, occurrences: occurrences.length, affectedRecords: affected.size, byType, bySeverity, statuses, completedByMonth,
       readyForCutover: false, requiresReconciliation: Boolean(bySeverity.error || bySeverity.review) },

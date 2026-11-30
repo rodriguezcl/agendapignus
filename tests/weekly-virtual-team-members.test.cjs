@@ -31,6 +31,27 @@ test('removing Rodrigo materializes only Monday, preserving monthly and Tuesday 
   assert.deepEqual(base, before)
 })
 
+test('ordinary membership changes do not serialize services on the same day or the daily mirror', async () => {
+  const build = await builder()
+  const base = snapshot({ teams: [structuredClone(team)] })
+  base.agenda.date = day
+  base.agenda.teams = [structuredClone(team)]
+  for (const row of [base.agenda.teams[0], base.agenda.weekly[day].teams[0]]) {
+    Object.defineProperty(row, 'tasks', { enumerable: true, get() { throw new Error('Team services read') } })
+  }
+  const ops = build(base, command())
+  assert.equal(ops.length, 6)
+  assert.ok(ops.every(op => ['memberIds', 'members', 'monthlyStaffingOverride'].includes(op.path.at(-1))))
+})
+
+test('replacing a legacy team without an ID preserves its services and custom fields', async () => {
+  const build = await builder()
+  const { teamId, ...legacyTeam } = team
+  const base = snapshot({ teams: [{ ...legacyTeam, vehicleId: 'v1' }] })
+  const saved = applyStateOperations(base, build(base, { ...command(), teamId: undefined }))
+  assert.deepEqual(saved.agenda.weekly[day].teams, [{ ...base.agenda.weekly[day].teams[0], monthlyStaffingOverride: true, members: ['Pascual'], memberIds: ['pascual'] }])
+})
+
 test('partial day never changes a different team at the same array index', async () => {
   const build = await builder()
   const other = { teamId: 'monthly-2', members: ['Mariano'], memberIds: ['mariano'], tasks: [{ taskId: 'saved', detail: 'Original' }] }

@@ -1,5 +1,6 @@
 const { isDeepStrictEqual } = require('node:util')
 const { rememberNormalizedCredentials, normalizedCredentialsUnchanged } = require('./normalized-credential-snapshot.cjs')
+const { membershipAgendaPatch } = require('./membership-agenda-patch.cjs')
 
 function payload(value) {
   if (typeof value !== 'string') return value
@@ -216,12 +217,12 @@ const SERVICE_TABLES = new Set([
   'planned_days', 'planned_teams', 'planned_team_members', 'planned_slots', 'history_evidence', 'agenda_plan_evidence', 'agenda_evidence'
 ])
 
-function serviceCreationUpsert(changes) {
+function serviceUpsert(changes, membershipDay) {
   const statements = [], parameters = []
   let rowCount = 0
   for (const { table, keys, changed, removed, transferredOwnerIds } of changes) {
     if (!changed.length && !removed.length) continue
-    if (!SERVICE_TABLES.has(table) || transferredOwnerIds.length) return null
+    if (!(SERVICE_TABLES.has(table) || (membershipDay && table === 'reconciliation_cases')) || transferredOwnerIds.length) return null
     for (const batch of upsertBatches(table, keys, changed)) {
       // Keep large/mixed-shape writes on the original bounded batches. A
       // data-modifying WITH must never address the same table twice here.
@@ -236,20 +237,34 @@ function serviceCreationUpsert(changes) {
   return { statement: `with ${statements.join(', ')} select 1`, parameters, rowCount }
 }
 
+function deleteStatement(table, keys, rows, parameters) {
+  const tuples = rows.map(row => {
+    const placeholders = keys.map(key => `$${parameters.push(row[key])}`)
+    return keys.length === 1 ? placeholders[0] : `(${placeholders.join(',')})`
+  })
+  const columns = keys.length === 1 ? keys[0] : `(${keys.join(',')})`
+  return `delete from normalized_shadow.${table} where ${columns} in (${tuples.join(',')})`
+}
+
+// These are leaf tables. Removing obsolete assignments in one statement is
+// safe after upserts (including any new employees/teams) have finished.
+const membershipLeaves = new Set(['team_members', 'service_assignments', 'planned_team_members', 'reconciliation_cases'])
+function membershipDeletes(changes) {
+  const pending = changes.filter(change => change.removed.length)
+  if (pending.length < 2 || !pending.every(({ table, removed }) => membershipLeaves.has(table) && removed.length <= MAX_DELETE_BATCH_ROWS)) return null
+  if (pending.reduce((count, { keys, removed }) => count + keys.length * removed.length, 0) > MAX_BATCH_PARAMETERS) return null
+  const parameters = []
+  const statements = pending.map(({ table, keys, removed }) => `remove_${table} as (${deleteStatement(table, keys, removed, parameters)})`)
+  return { statement: `with ${statements.join(', ')} select 1`, parameters, rowCount: pending.reduce((count, { removed }) => count + removed.length, 0) }
+}
+
 async function bulkDeleteRows(sql, table, keys, rows) {
   if (!rows.length) return 0
   const batchSize = Math.max(1, Math.min(MAX_DELETE_BATCH_ROWS, Math.floor(MAX_BATCH_PARAMETERS / keys.length)))
   for (let offset = 0; offset < rows.length; offset += batchSize) {
     const batch = rows.slice(offset, offset + batchSize)
-    const parameters = batch.flatMap(row => keys.map(key => row[key]))
-    if (keys.length === 1) {
-      const placeholders = batch.map((_, index) => `$${index + 1}`).join(',')
-      await queryRows(sql, `delete from normalized_shadow.${table} where ${keys[0]} in (${placeholders})`, parameters)
-      continue
-    }
-    let parameterIndex = 0
-    const tuples = batch.map(() => `(${keys.map(() => `$${++parameterIndex}`).join(',')})`).join(',')
-    await queryRows(sql, `delete from normalized_shadow.${table} where (${keys.join(',')}) in (${tuples})`, parameters)
+    const parameters = []
+    await queryRows(sql, deleteStatement(table, keys, batch, parameters), parameters)
   }
   return rows.length
 }
@@ -295,13 +310,58 @@ function prepareTableChanges(previous, next) {
   })
 }
 
-function prepareNormalizedStateWrite(previousState, nextState, previousCandidate = null) {
+function membershipHistoryPositions(before, after, day) {
+  if (!day || before.history.length !== after.history.length ||
+      !membershipAgendaPatch(before.agenda, after.agenda, day) ||
+      ['roles', 'employees', 'customers', 'services', 'vehicles', 'reviews', 'preferences'].some(key => before[key] !== after[key])) return null
+  const positions = []
+  for (let i = 0; i < before.history.length; i++) {
+    const a = before.history[i], b = after.history[i]
+    if (a.date === day) {
+      if (a.id !== b.id || a.date !== b.date || a.sourceTaskId !== b.sourceTaskId) return null
+      positions.push(i)
+    } else if (a !== b) return null
+  }
+  return positions
+}
+
+// Foreign-date task links are rejected by preparePlanningClick. Keep the exact
+// global analysis (including review cases and the content fingerprint), but
+// project only rows that this single-day edit can actually write.
+function membershipCandidate(state, day, positions, analysis) {
+  const { buildShadowCandidate } = require('./normalization-rehearsal.cjs')
+  const plan = state.agenda.weekly[day], weekly = plan ? { [day]: plan } : {}
+  const scopedState = {
+    roles: [], employees: [], customers: [], services: [], vehicles: [], reviews: [], preferences: state.preferences,
+    history: positions.map(index => state.history[index]),
+    agenda: state.agenda.date === day ? { ...state.agenda, weekly } : { weekly }
+  }
+  const { tables } = buildShadowCandidate(scopedState, undefined, {
+    ...analysis, occurrences: analysis.occurrences.filter(item => item.date === day)
+  })
+  for (const row of tables.history_evidence) row.source_position = positions[row.source_position]
+  return { analysis, tables, membershipDay: day }
+}
+
+function prepareNormalizedStateWrite(previousState, nextState, previousCandidate = null, membershipDay) {
   // Lazy import avoids a module cycle during isolated rehearsal startup.
   const { buildShadowCandidate } = require('./normalization-rehearsal.cjs')
+  const { analyzeNormalization, stateFingerprint } = require('./normalization-analysis.cjs')
+  const positions = membershipHistoryPositions(previousState, nextState, membershipDay)
+  // Both snapshots are examined synchronously. Reuse the sorted JSON of their
+  // shared records only for this call; later mutations still require a fresh hash.
+  const memo = positions ? new WeakMap() : undefined
+  const hashState = state => stateFingerprint(state, memo)
   // A revision alone is insufficient after a rollback or a concurrent write.
   const reusePrevious = previousCandidate && previousCandidate.analysis.revision === previousState.revision &&
-    previousCandidate.analysis.sourceFingerprint === require('./normalization-analysis.cjs').stateFingerprint(previousState)
-  const previous = reusePrevious ? previousCandidate : buildShadowCandidate(previousState)
+    previousCandidate.analysis.sourceFingerprint === hashState(previousState)
+  if (positions) {
+    const previous = reusePrevious && previousCandidate.membershipDay === membershipDay ? previousCandidate
+      : membershipCandidate(previousState, membershipDay, positions, reusePrevious ? previousCandidate.analysis : analyzeNormalization(previousState, hashState))
+    const next = membershipCandidate(nextState, membershipDay, positions, analyzeNormalization(nextState, hashState))
+    return { previous, next, changes: prepareTableChanges(previous, next) }
+  }
+  const previous = reusePrevious && !previousCandidate.membershipDay ? previousCandidate : buildShadowCandidate(previousState)
   const referencesUnchanged = ['roles', 'employees', 'customers', 'services', 'vehicles', 'reviews']
     .every(name => isDeepStrictEqual(previousState[name], nextState[name]))
   const next = buildShadowCandidate(nextState, referencesUnchanged ? previous.tables : undefined)
@@ -310,8 +370,8 @@ function prepareNormalizedStateWrite(previousState, nextState, previousCandidate
   return { previous, next, changes: prepareTableChanges(previous, next) }
 }
 
-async function synchronizeNormalizedStateInTransaction(sql, previousState, nextState, prepared) {
-  const projection = prepared || prepareNormalizedStateWrite(previousState, nextState)
+async function synchronizeNormalizedStateInTransaction(sql, previousState, nextState, prepared, membershipDay) {
+  const projection = prepared || prepareNormalizedStateWrite(previousState, nextState, null, membershipDay)
   const { previous, next } = projection
   const changes = projection.changes || prepareTableChanges(previous, next)
   const syncCredentials = () => normalizedCredentialsUnchanged(previousState, nextState)
@@ -328,17 +388,18 @@ async function synchronizeNormalizedStateInTransaction(sql, previousState, nextS
     throw error
   }
   let changedRows = 0
-  const creation = nextState.history?.length === previousState.history?.length + 1 && serviceCreationUpsert(changes)
+  const singleService = nextState.history?.length === previousState.history?.length + 1
+  const grouped = (singleService || membershipDay) && serviceUpsert(changes, membershipDay)
   // Release any occupied unique positions before inserting their new owners.
   // Other mutations retain their original dependency-ordered batches.
   for (const { table, keys, changed, positionBuckets, transferredOwnerIds } of changes) {
     await vacateChangedPositions(sql, table, positionBuckets)
     if (table === 'jobs') await vacateTransferredJobTaskIds(sql, transferredOwnerIds)
-    if (!creation) changedRows += await bulkUpsertRows(sql, table, keys, changed)
+    if (!grouped) changedRows += await bulkUpsertRows(sql, table, keys, changed)
   }
-  if (creation) {
-    await queryRows(sql, creation.statement, creation.parameters)
-    changedRows += creation.rowCount
+  if (grouped) {
+    await queryRows(sql, grouped.statement, grouped.parameters)
+    changedRows += grouped.rowCount
   }
   // Credentials reference employees. New parent rows must exist before their
   // password hashes are inserted; credentials for removed employees must be
@@ -346,8 +407,12 @@ async function synchronizeNormalizedStateInTransaction(sql, previousState, nextS
   changedRows += await syncCredentials()
   // Once every surviving row points at its final parent, children and then
   // obsolete parents can be removed in reverse dependency order.
-  for (const { table, keys, removed } of [...changes].reverse()) {
-    changedRows += await bulkDeleteRows(sql, table, keys, removed)
+  const deletes = membershipDay && membershipDeletes(changes)
+  if (deletes) {
+    await queryRows(sql, deletes.statement, deletes.parameters)
+    changedRows += deletes.rowCount
+  } else {
+    for (const { table, keys, removed } of [...changes].reverse()) changedRows += await bulkDeleteRows(sql, table, keys, removed)
   }
   await queryRows(sql, "update normalized_shadow.import_batch set source_fingerprint = $1, source_revision = $2, status = case when (select active_model from normalized_shadow.storage_control where id = 1) = 'normalized' then 'active' else 'shadow' end, report = $3 where id = 1",
     [next.analysis.sourceFingerprint, next.analysis.revision, next.analysis.summary])

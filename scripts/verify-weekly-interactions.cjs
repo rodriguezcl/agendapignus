@@ -22,7 +22,7 @@ import { WeeklyPlanner } from './features/agenda/presentation/WeeklyPlanner.jsx'
 ${cssFor('src/App.jsx')}
 ${cssFor('src/main.jsx')}
 ${data}
-window.__commands = []; window.__delays = []; window.__failures = [];
+window.__commands = []; window.__delays = []; window.__failures = []; window.__holds = [];
 function Fixture() {
   const initial = { revision:1, weekly:themeReviewWeekly, history:themeReviewHistory };
   const [confirmed,setConfirmed] = useState(initial);
@@ -35,7 +35,9 @@ function Fixture() {
     const number = window.__commands.length;
     const entry = {number,operation:command.operation,teamId:command.teamId,id:command.base?.id,started:performance.now(),finished:null};
     window.__commands.push(entry); inFlight.current++;
-    return new Promise((resolve,reject) => setTimeout(() => {
+    const hold = window.__holds[number] ? new Promise(release => { window.__holds[number] = release; }) : null;
+    return new Promise((resolve,reject) => setTimeout(async () => {
+      if (hold) await hold;
       if (window.__failures[number]) {
         entry.failed = true; entry.finished = performance.now();
         reject(new Error('Fallo de conexión simulado'));
@@ -146,7 +148,8 @@ async function settle(page, revision) {
       await ready()
       const teams = page.locator('[data-day="2026-10-14"] .week-team')
       const checkbox = (index, name) => teams.nth(index).locator(`.tech-list label[title="${name}"] input`)
-      await page.evaluate(() => { window.__delays = [1500, 1000] })
+      // Explicitly deliver the second team's ACK first, even on a busy browser.
+      await page.evaluate(() => { window.__holds[0] = true; window.__delays = [1500, 1000] })
       await teams.nth(0).locator('.weekly-add-tech-button').click()
       const technicianNames = teams.nth(0).locator('.tech-list label > span')
       const alphabeticalNames = ['Mariano Ejemplo', 'Pascual Ejemplo', 'Rodrigo Ejemplo']
@@ -173,6 +176,7 @@ async function settle(page, revision) {
       assert.equal(await page.evaluate(() => window.__confirmed.revision), 1)
       assert.equal(await checkbox(1, 'Mariano Ejemplo').isChecked(), true, 'Early team ACK must retain its selection')
       assert.equal(await checkbox(1, 'Mariano Ejemplo').isDisabled(), false)
+      await page.evaluate(() => window.__holds[0]())
       await settle(page, 4)
       assert.equal(await page.evaluate(() => window.__commands.length), 3, 'The final queued intention should use one follow-up command')
       assert.match(await teams.nth(0).locator('.week-team-identity').textContent(), /Pascual/)

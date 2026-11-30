@@ -48,12 +48,12 @@ test('checkbox responds before network work and rapid changes coalesce behind on
   const save = h.toggle(h.day, 0, 'B')
   assert.equal(JSON.stringify(h.selection().memberIds), '["a","b"]')
   assert.equal(h.requests.length, 0)
-  await h.toggle(h.day, 0, 'B')
-  assert.equal(JSON.stringify(h.selection().memberIds), '["a"]')
   assert.equal(h.timers.length, 1)
   h.timers[0]()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(h.requests.length, 1)
+  await h.toggle(h.day, 0, 'B')
+  assert.equal(JSON.stringify(h.selection().memberIds), '["a"]')
   assert.deepEqual(h.team.memberIds, ['a']) // no mutation of persisted/global state
   h.resolve()
   await save
@@ -73,6 +73,41 @@ test('checkbox responds before network work and rapid changes coalesce behind on
   await new Promise(resolve => setImmediate(resolve))
   h.confirm(1)
   assert.equal(h.selection(), undefined)
+})
+
+test('changes before dispatch send only the latest selection and an undone edit sends no request', async () => {
+  const undone = harness()
+  const cancelSave = undone.toggle(undone.day, 0, 'B')
+  await undone.toggle(undone.day, 0, 'B')
+  undone.timers[0]()
+  await cancelSave
+  assert.equal(undone.requests.length, 0)
+  assert.equal(undone.selection(), undefined)
+
+  const h = harness()
+  const save = h.toggle(h.day, 0, 'B')
+  await h.toggle(h.day, 0, 'A')
+  h.timers[0]()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(JSON.stringify(h.requests[0].memberIds), '["b"]')
+  h.resolve()
+  await save
+  h.confirm()
+  assert.equal(h.selection(), undefined)
+  assert.equal(h.requests.length, 1)
+})
+
+test('unassigning by identity retains another technician with the same name', async () => {
+  const h = harness()
+  h.team.memberIds = ['a', 'b']
+  h.team.members = ['Mismo nombre', 'Mismo nombre']
+  const save = h.toggle(h.day, 0, { id: 'b', name: 'Mismo nombre' })
+  assert.equal(JSON.stringify(h.selection().memberIds), '["a"]')
+  assert.equal(JSON.stringify(h.selection().members), '["Mismo nombre"]')
+  h.timers[0]()
+  await new Promise(resolve => setImmediate(resolve))
+  h.resolve()
+  await save
 })
 
 test('failed uncheck restores original selection and allows retry', async () => {
@@ -103,10 +138,10 @@ test('Saturday selection retains exactly one technician', async () => {
 })
 
 test('picker exposes pending state while allowing its selection to keep changing', () => {
-  assert.match(source, /aria-busy=\{Boolean\(memberSelection\)\}/)
-  assert.doesNotMatch(source, /type="checkbox" disabled=\{Boolean\(memberSelection\)\}/)
-  assert.match(source, /const memberSelection = memberSelections\[weeklyTeamInteractionKey/)
-  assert.match(source, /role="status" aria-live="polite">.*Guardando selección/)
+  const header = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/features/agenda/presentation/WeeklyTeamHeader.jsx'), 'utf8')
+  assert.match(header, /aria-busy=\{Boolean\(memberSelection\)\}/)
+  assert.match(header, /type="checkbox" checked=\{checked\} disabled=\{!checked && Boolean\(restriction\)\}/)
+  assert.match(header, /role="status" aria-live="polite">.*Guardando selección/)
 })
 
 test('independent teams update immediately and one failure does not clear another acknowledgement', async () => {
@@ -157,9 +192,9 @@ test('returning to the sent selection during flight does not send a redundant co
 test('a newer authoritative membership cancels queued intent without overwriting another edit', async () => {
   const h = harness()
   const first = h.toggle(h.day, 0, 'B')
-  await h.toggle(h.day, 0, 'A')
   h.timers[0]()
   await new Promise(resolve => setImmediate(resolve))
+  await h.toggle(h.day, 0, 'A')
   h.resolve()
   await first
   h.confirm(0, { memberIds: ['c'], members: ['C'] })

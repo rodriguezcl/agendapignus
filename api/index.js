@@ -1,4 +1,5 @@
 const crypto = require('node:crypto')
+const { isDeepStrictEqual } = require('node:util')
 const { fetchWeather } = require('./_lib/weather.cjs')
 const { employeeOnly, applyEmployeeOperation } = require('./_lib/employee-operation.cjs')
 const { isOperator, operatorRouteAllowed } = require('./_lib/operator-access.cjs')
@@ -51,21 +52,26 @@ const { startTechnicianServiceRecord, assertTechnicianServiceStarted } = require
 const { stateForOperationComparison } = require('./_lib/legacy-estimated-minutes.cjs')
 const { stateWriteError } = require('./_lib/state-write-error.cjs')
 
-async function persistStateCollections(transaction, current, next, nextRevision, prepared, policyOptions) {
-  require('./_lib/completed-service-policy.cjs').assertCompletedServices(next, current, policyOptions)
+function prepareServiceJourneys(next, current) {
   require('./_lib/journey-identity.cjs').synchronizeJourneyIdentity(next, current)
   require('./_lib/service-journeys.cjs').validateServiceJourneys(next, current)
+}
+
+async function persistStateCollections(transaction, current, next, nextRevision, prepared, policyOptions) {
+  require('./_lib/completed-service-policy.cjs').assertCompletedServices(next, current, policyOptions)
+  if (!policyOptions?.unchangedJourneys) prepareServiceJourneys(next, current)
   const ticketStore = require('./_lib/tickets-http.cjs').storeFor(transaction, 'sql')
   const [ticketSchema] = await transaction`select to_regclass('public.pignus_ticket_notifications') as relation`
   if (!ticketSchema?.relation) await ticketStore.ensure()
   if (policyOptions?.ticketReportRecordId) await ticketStore.syncLegacy({ ...next, history: next.history.filter(record => String(record.id) === String(policyOptions.ticketReportRecordId)) }, { connection: transaction })
-  await require('./_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, next, { connection: transaction, user: policyOptions?.ticketActor, reportRecordId: policyOptions?.ticketReportRecordId }, 'sql')
+  await require('./_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, next, { connection: transaction, user: policyOptions?.ticketActor, reportRecordId: policyOptions?.ticketReportRecordId, staffingOnly: policyOptions?.staffingOnly }, 'sql')
   const versionedNext = { ...next, revision: Number(nextRevision) }
   return coordinateStateWrite(transaction, current, versionedNext, {
     mode: 'controlled',
     prepared,
+    membershipDay: policyOptions?.membershipDay,
     writeLegacy: async (sql, state, previous) => {
-      await replaceCollections(sql, state, previous)
+      await replaceCollections(sql, state, previous, policyOptions)
       await sql`update pignus_preferences set value = ${String(state.revision)}, updated_at = now() where key = 'state_revision'`
     }
   })
@@ -163,6 +169,25 @@ function requestBody(req) {
 
 function auditEntry(user, action, entity, entityId, before, after) {
   return { id: crypto.randomUUID(), at: new Date().toISOString(), user: { id: user.id, name: user.name, email: user.email, role: user.role }, action, entity, entityId, before: auditSafe(before), after: auditSafe(after) }
+}
+
+// The membership command retains references for untouched dates and settings.
+// Keep the original audit shape for history recovery, with only the affected plans.
+function membershipAgendaAudit(before, after, day) {
+  const keys = new Set([day, ...Object.keys(before.weekly || {}), ...Object.keys(after.weekly || {})])
+  const changed = [...keys].filter(key => key === day || before.weekly?.[key] !== after.weekly?.[key])
+  const snapshot = agenda => ({
+    ...(agenda.date === day ? { date: day, teams: agenda.teams } : {}),
+    weekly: Object.fromEntries(changed.filter(key => Object.hasOwn(agenda.weekly || {}, key)).map(key => [key, agenda.weekly[key]]))
+  })
+  return [snapshot(before), snapshot(after)]
+}
+
+const staffingFields = new Set(['technicianIds', 'technicians', 'teamId', 'team'])
+function onlyStaffingChanged({ before, after }) {
+  if (!before || !after) return false
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  return [...keys].every(key => staffingFields.has(key) || isDeepStrictEqual(before[key], after[key]))
 }
 
 async function sessionContext(req, sql = database()) {
@@ -491,6 +516,7 @@ async function handleSaveState(req, res, sql, user) {
       // Preparation is concurrent; only the atomic projection commit is serialized.
       // Stale preparations retry outside the lock, never overwrite another save.
       const current = await saveSnapshots.read(transaction)
+      const normalizedSnapshot = require('./_lib/storage-router.cjs').preparedSnapshots.has(current)
       timing.mark('read_state')
       const currentRevision = Number(current.revision)
       const verifyRevision = async () => {
@@ -503,7 +529,7 @@ async function handleSaveState(req, res, sql, user) {
         if (stored) {
           await verifyRevision()
           assertCreationReplay(receipt, stored.value, current.history)
-          return { revision: currentRevision, state: current, previous: current, merged: false, normalized: require('./_lib/storage-router.cjs').preparedSnapshots.has(current) }
+          return { revision: currentRevision, state: current, previous: current, merged: false, normalized: normalizedSnapshot }
         }
       }
       const individual = req.method === 'PATCH'
@@ -533,7 +559,7 @@ async function handleSaveState(req, res, sql, user) {
       // sesiones se hidraten simultáneamente sin generarse conflictos entre sí.
       if (planningClick ? current.history === next.history && current.agenda === next.agenda : !statePersistenceChanged(current, next)) {
         await verifyRevision()
-        return { revision: currentRevision, state: current, previous: current, merged, normalized: require('./_lib/storage-router.cjs').preparedSnapshots.has(current) }
+        return { revision: currentRevision, state: current, previous: current, merged, normalized: normalizedSnapshot }
       }
       const changedHistory = planningClick ? current.history.flatMap((before, index) => before === next.history[index] ? [] : [{ before, after: next.history[index] }]) : null
       const entries = [
@@ -548,19 +574,24 @@ async function handleSaveState(req, res, sql, user) {
         ...auditChanges(changedHistory ? changedHistory.map(change => change.before) : current.history, changedHistory ? changedHistory.map(change => change.after) : next.history, 'id', 'Servicio / historial', user),
       ]
       const agendaChanged = planningClick ? current.agenda !== next.agenda : JSON.stringify(current.agenda) !== JSON.stringify(next.agenda)
-      if (agendaChanged) entries.push(auditEntry(user, 'Modificó', 'Agenda técnica', 'agenda-actual', current.agenda, next.agenda))
+      const membershipDay = planningClick?.kind === 'team_membership' ? planningClick.day : undefined
+      if (agendaChanged) {
+        const snapshots = membershipDay ? membershipAgendaAudit(current.agenda, next.agenda, membershipDay) : [current.agenda, next.agenda]
+        entries.push(auditEntry(user, 'Modificó', 'Agenda técnica', 'agenda-actual', ...snapshots))
+      }
+      const unchangedJourneys = Boolean(normalizedSnapshot && membershipDay && changedHistory.every(({ before, after }) => before && after && !before.serviceJourney && !after.serviceJourney))
+      const staffingOnly = Boolean(membershipDay && changedHistory.every(onlyStaffingChanged))
       const nextRevision = currentRevision + 1
       timing.mark('prepare_audit')
       let prepared
-      if (require('./_lib/storage-router.cjs').preparedSnapshots.has(current) || await require('./_lib/operational-storage.cjs').normalizedShadowIsPrepared(transaction)) {
-        require('./_lib/journey-identity.cjs').synchronizeJourneyIdentity(next, current)
-        require('./_lib/service-journeys.cjs').validateServiceJourneys(next, current)
-        prepared = require('./_lib/normalized-state-repository.cjs').prepareNormalizedStateWrite(current, { ...next, revision: nextRevision }, recentNormalizedProjection)
+      if (normalizedSnapshot || await require('./_lib/operational-storage.cjs').normalizedShadowIsPrepared(transaction)) {
+        if (!unchangedJourneys) prepareServiceJourneys(next, current)
+        prepared = require('./_lib/normalized-state-repository.cjs').prepareNormalizedStateWrite(current, { ...next, revision: nextRevision }, recentNormalizedProjection, membershipDay)
         recentNormalizedProjection = prepared.next
       }
       timing.mark('prepare_projection')
       await verifyRevision()
-      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user })
+      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, unchangedJourneys, staffingOnly })
       if (receipt) await setAuxiliaryPreference(transaction, receipt.key, receipt.digest, { shadowPrepared: persisted.shadowWritten })
       timing.mark('persist')
       if (current.customers !== next.customers && JSON.stringify(current.customers) !== JSON.stringify(next.customers)) await setAuxiliaryPreference(transaction, CUSTOMER_IMPORT_BACKUP_KEY, null)

@@ -192,7 +192,7 @@ function preparePlanningClick(current, operations, user) {
     return { revision, history, agenda: projected }
   }
   return {
-    kind: 'team_membership',
+    kind: 'team_membership', day,
     ...(ordinaryDay ? { deltaInputs: revision => [project(agenda, history, current.revision), project(mergedAgenda, next.history, revision)] } : {}),
     state: { ...current, history: mergedHistory.every((record, index) => record === current.history[index]) ? current.history : mergedHistory, agenda: mergedAgenda }
   }

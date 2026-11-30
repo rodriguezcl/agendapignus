@@ -24,6 +24,7 @@ test('planning clicks retain transactional guards, deltas, audit and both models
     const sql = pgliteAdapter(pg, statements)
     const seed = fixture()
     seed.agenda.weekly._monthlyTeams = { '2099-01': { teams: [], defaultTimes: ['09:00'] } }
+    seed.agenda.weekly['2099-01-06'] = { teams: [] }
     await replaceCollections(sql, seed)
     await pg.query("insert into pignus_preferences(key,value) values('state_revision','1') on conflict(key) do update set value='1'")
     const initial = await readState(sql)
@@ -63,6 +64,9 @@ test('planning clicks retain transactional guards, deltas, audit and both models
     planner.permissions = require('../api/_lib/permission-catalog.cjs').toGranularPermissions(planner)
     const assigned = await call(legacy, membership, planner)
     assert.equal(assigned.status, 200, JSON.stringify(assigned.body))
+    assert.ok(assigned.queries.some(command => command.includes('update pignus_agendas set data = data ||')), 'patch the selected day in legacy storage')
+    assert.ok(assigned.queries.some(command => command.includes('write_service_assignments as') && command.includes('write_planned_team_members as')), 'insert assignments together')
+    assert.ok(assigned.queries.some(command => command.includes('remove_service_assignments as') && command.includes('remove_planned_team_members as')), 'remove former assignments together')
     const saved = await readState(sql)
     assert.deepEqual(saved.history[0].technicianIds, ['two'])
     assert.deepEqual(await readNormalizedState(pg), saved)
@@ -71,6 +75,14 @@ test('planning clicks retain transactional guards, deltas, audit and both models
     assert.equal(Object.hasOwn(saved, 'sessionUser'), false)
     const audit = () => pg.query('select data from pignus_audit_log order by occurred_at,id').then(result => result.rows)
     const baselineAudit = await audit()
+    const teamChange = baselineAudit.find(({ data }) => data.entity === 'Agenda técnica' && data.after?.weekly?.[day]?.teams[0]?.memberIds.includes('two'))
+    for (const [side, ids] of [['before', ['one']], ['after', ['two']]]) {
+      const agenda = teamChange.data[side]
+      assert.deepEqual(Object.keys(agenda.weekly), [day])
+      assert.deepEqual(agenda.weekly[day].teams[0].memberIds, ids)
+      assert.equal(agenda.date, day)
+      assert.deepEqual(agenda.teams[0].memberIds, ids)
+    }
     // Force a fresh server instance so its snapshot comes from persisted JSON,
     // where absent optional configuration keys are omitted.
     compiled._compile(fs.readFileSync(filename, 'utf8') + '\nmodule.exports.testSave = handleSaveState;', filename)

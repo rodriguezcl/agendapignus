@@ -57,13 +57,13 @@ import ServicePreparationButton from "../../../components/ServicePreparationButt
 import { acknowledgedInteraction, afterInteractionPaint, interactionIsConfirmed, membershipMatches, weeklyTeamInteractionKey } from "../../../presentation/pending-interaction.mjs";
 import { suggestedServiceForTicket, ticketLinkFields, ticketReferenceDetail, ticketServiceDraft } from '../application/ticket-service-draft.mjs';
 import TicketServiceSchedule from './TicketServiceSchedule.jsx';
+import WeeklyTeamHeader, { WeeklyTeamSelectionContext } from './WeeklyTeamHeader.jsx';
 
 const EMPTY_HISTORY = []
-const NO_MEMBER_SELECTIONS = {}
 const useBoardActionEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
-const WeeklyBoardDay = React.memo(function WeeklyBoardDay({ day, renderDay, picker, filter, selections }) {
-  return renderDay(day, picker, filter, selections)
+const WeeklyBoardDay = React.memo(function WeeklyBoardDay({ day, renderDay }) {
+  return renderDay(day)
 })
 
 export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, openRequest, onOpenRequestHandled, navigationGuardRef, persistWeeklyService, persistWeeklyConfiguration, weekly, setWeekly, customers, setCustomers, services, activeTechs, history, setHistory, setNotice, authUser, vehicles, permissions = {}, confirmedRevision }) {
@@ -105,7 +105,6 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
   useEffect(() => { onAnchorChange?.(anchor) }, [anchor, onAnchorChange])
   const weeklyAnchorFollowsCurrentRef = useRef(!initialAnchor || initialAnchor === defaultWeeklyAnchor())
   const [techPicker, setTechPicker] = useState(null)
-  const [techFilter, setTechFilter] = useState('')
   const technicianOptions = useMemo(() => sortEmployeesAlphabetically(activeTechs), [activeTechs])
   const [memberSelections, setMemberSelectionState] = useState({})
   const memberSelectionsRef = useRef({})
@@ -172,7 +171,6 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
   const finishedDayMessage = day => `La jornada del ${prettyDate(day)} ya finalizó. La planificación histórica es de solo lectura y no admite servicios nuevos.`
   const serviceForWeeklyTask = task => resolveServiceForTask(task, services)
   const journeyIdentity = (task, day, customer, field) => <JourneyIdentityField record={{ ...task, ...historyRecordForTask(task, day, operationalHistory) }} history={historyRecords} customer={customer}>{field}</JourneyIdentityField>
-  const weeklyTechnicianName = fullName => String(fullName || '').trim()
   const monthKey = anchor.slice(0, 7)
   const createTeam = (index, source, day) => ({ teamId: source?.teamId || createTeamId(), memberIds: source?.memberIds || [], members: source?.members || [], tasks: defaultServiceTasksForDate(day, weekly), label: source?.label || `Equipo ${index + 1}` })
   const createDay = (day, sourceWeekly = weekly) => {
@@ -700,10 +698,21 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
   }
   const persistMemberSelection = async (day, teamIndex, target, desired, plan) => {
     const selectionKey = weeklyTeamInteractionKey(day, target.teamId, teamIndex)
-    const preview = { ...desired, phase: 'pending', revision: null, sentMemberIds: desired.memberIds, sentMembers: desired.members }
+    const preview = { ...desired, phase: 'pending', revision: null }
     setMemberSelections(previous => ({ ...previous, [selectionKey]: preview }))
     try {
       await afterInteractionPaint()
+      // Several clicks can land before the browser dispatches the save. Capture
+      // the latest selection here, and skip a round trip if it undoes the edit.
+      const submitted = memberSelectionsRef.current[selectionKey]
+      if (membershipMatches(target, submitted)) {
+        setMemberSelections(previous => {
+          const next = { ...previous }
+          delete next[selectionKey]
+          return next
+        })
+        return
+      }
       if (!requirePermission('planning.technicians')) throw new Error('El permiso para asignar técnicos cambió.')
       const payload = await persistWeeklyService({
         operation: 'team-members',
@@ -715,12 +724,14 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
         materializeTeam: !(weekly[day]?.teams || []).some((team, index) => team.teamId
           ? String(team.teamId) === String(target.teamId)
           : team.label ? teamLabelNumber(team) === teamLabelNumber(target) : index === teamIndex),
-        memberIds: preview.sentMemberIds,
-        members: preview.sentMembers,
+        memberIds: submitted.memberIds,
+        members: submitted.members,
         guardOverride: isSaturday(day) ? true : undefined,
         fallbackPlan: plan
       })
-      setMemberSelections(previous => ({ ...previous, [selectionKey]: acknowledgedInteraction(previous[selectionKey], payload) }))
+      setMemberSelections(previous => ({ ...previous, [selectionKey]: acknowledgedInteraction({
+        ...previous[selectionKey], sentMemberIds: submitted.memberIds, sentMembers: submitted.members
+      }, payload) }))
     } catch (error) {
       setMemberSelections(previous => {
         const next = { ...previous }
@@ -759,8 +770,9 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
       memberIds = [technician.id]
       members = [technician.name]
     } else if (selected) {
-      memberIds = memberIds.filter(id => String(id) !== String(technician.id))
-      members = members.filter(name => name !== technician.name)
+      const index = memberIds.findIndex(id => String(id) === String(technician.id))
+      memberIds.splice(index, 1)
+      members.splice(index, 1)
     } else {
       memberIds.push(technician.id)
       members.push(technician.name)
@@ -955,15 +967,8 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
   const saveBoardService = useCallback(command => boardActions.current.persistWeeklyService(command), [])
   const saveBoardConfiguration = useCallback(change => boardActions.current.persistWeeklyConfiguration(change), [])
   const availableConfigurationSave = persistWeeklyConfiguration && saveBoardConfiguration
-  const selectionsByDay = useMemo(() => {
-    const grouped = {}
-    for (const [key, selection] of Object.entries(memberSelections)) {
-      const group = grouped[selection.day] ||= {}
-      group[key] = selection
-    }
-    return grouped
-  }, [memberSelections])
-  const renderBoardDay = useCallback((day, techPicker, techFilter, memberSelections) => {
+  const teamSelectionContext = useMemo(() => ({ picker: techPicker, setPicker: setTechPicker, memberSelections }), [techPicker, memberSelections])
+  const renderBoardDay = useCallback(day => {
     const storedPlan = dayPlan(day)
     const advancedGuard = advancedGuardForDay(day)
     const holidayState = holidayStateForDay(day)
@@ -981,13 +986,12 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
         {conflicts.length > 0 && <p className="weekly-conflict">Conflicto: {conflicts.map(item => `${item.name} ${item.time}`).join(', ')}</p>}
         {gapConflicts.length > 0 && <p className="weekly-conflict">{planningConflictMessage(day, plan.teams[gapConflicts[0].teamIndex], gapConflicts[0].teamIndex, gapConflicts[0])}</p>}
         <fieldset className="week-teams weekly-day-fields" disabled={finishedDay || readOnly}>{plan.teams.map((team, teamIndex) => {
-          const memberSelection = memberSelections[weeklyTeamInteractionKey(day, team.teamId, teamIndex)]
-          if (memberSelection) team = { ...team, memberIds: memberSelection.memberIds, members: memberSelection.members }
-          const pickerKey = `${day}-${teamIndex}`
           const teamHours = hoursForDay(day, team.teamId)
           const gaps = gapsForTeam(day, team, teamIndex, teamHours)
           return <article className="week-team" key={team.teamId || teamIndex}>
-            <div className="week-team-header"><div className="week-team-identity"><strong>{team.label || `Equipo ${teamIndex + 1}`}</strong><span title={team.members?.join(' · ') || 'Sin técnicos'}>{team.members?.length ? team.members.map(weeklyTechnicianName).join(' · ') : 'Sin técnicos'}</span></div>{!readOnly && <div className="weekly-team-actions">{can('planning.teams.delete') && plan.teams.length > 1 && <button className="weekly-remove-team" disabled={Boolean(memberSelection)} title="Solicitá quitar este equipo y su asignación del día; revisá los servicios asociados antes de confirmar." aria-label={`Quitar ${team.label || `Equipo ${teamIndex + 1}`}`} onClick={() => setTeamRemoval({ day, teamIndex, label: team.label || `Equipo ${teamIndex + 1}` })}><Icon name="trash" size={15} /></button>}{can('planning.technicians') && <div className="weekly-technicians-picker"><button className="secondary small weekly-add-tech-button" title="Elegí los técnicos que integrarán este equipo en la fecha seleccionada." aria-label="Agregar técnicos" onClick={() => { setTechPicker(previous => previous === pickerKey ? null : pickerKey); setTechFilter('') }}><Icon name="users" size={16} /><span aria-hidden="true">+</span></button>{techPicker === pickerKey && <div className="tech-popover weekly-tech-popover" aria-busy={Boolean(memberSelection)}><div className="weekly-tech-popover-title"><div><strong>Asignar técnicos</strong><small>{team.label || `Equipo ${teamIndex + 1}`}</small></div><span>{team.members?.length || 0} seleccionados</span></div><input autoFocus placeholder="Buscar técnico..." value={techFilter} onChange={event => setTechFilter(event.target.value)} /><div className="tech-list">{technicianOptions.filter(tech => tech.name.toLowerCase().includes(techFilter.toLowerCase())).map(tech => <label key={tech.id} title={guardAssignmentRestriction(tech, day, team) || tech.name}><input type="checkbox" disabled={!(team.memberIds || []).some(id => String(id) === String(tech.id)) && Boolean(guardAssignmentRestriction(tech, day, team))} checked={(team.memberIds || []).some(id => String(id) === String(tech.id))} onChange={() => boardActions.current.toggleWeeklyTech(day, teamIndex, tech.name)} /><span>{tech.name}{guardAssignmentRestriction(tech, day, team) && <small>{guardAssignmentRestriction(tech, day, team)}</small>}</span></label>)}{!technicianOptions.length && <p>No hay técnicos activos.</p>}</div>{memberSelection && <p role="status" aria-live="polite">Guardando selección…</p>}</div>}</div>}</div>}</div>
+            <WeeklyTeamHeader day={day} team={team} teamIndex={teamIndex} technicians={technicianOptions}
+              canRemove={!readOnly && can('planning.teams.delete') && plan.teams.length > 1}
+              canAssign={!readOnly && can('planning.technicians')} onRemove={setTeamRemoval} boardActions={boardActions} />
             {team.tasks.map((task, taskIndex) => {
               const record = historyRecordForTask(task, day, operationalHistory)
               const label = journeyLabel(record, historyRecords)
@@ -1104,12 +1108,10 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
     })()}
 
     <WeatherCredit />
-    <div className="weekly-board" ref={weeklyBoardRef}>
-      {days.map(day => {
-        const picker = techPicker?.startsWith(day + '-') ? techPicker : null
-        return <WeeklyBoardDay key={day} day={day} renderDay={renderBoardDay} picker={picker}
-          filter={picker ? techFilter : ''} selections={selectionsByDay[day] || NO_MEMBER_SELECTIONS} />
-      })}
-    </div>
+    <WeeklyTeamSelectionContext.Provider value={teamSelectionContext}>
+      <div className="weekly-board" ref={weeklyBoardRef}>
+        {days.map(day => <WeeklyBoardDay key={day} day={day} renderDay={renderBoardDay} />)}
+      </div>
+    </WeeklyTeamSelectionContext.Provider>
   </>
 }

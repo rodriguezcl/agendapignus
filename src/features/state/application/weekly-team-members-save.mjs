@@ -2,6 +2,15 @@ import { stateOperations } from './state-operations.mjs'
 
 const sameId = (left, right) => String(left || '') === String(right || '')
 
+function membershipFields(teams) {
+  // Lists without unique IDs are replaced as a whole by stateOperations.
+  // Keep those legacy rows intact. Identified teams only need staffing fields.
+  if (!Array.isArray(teams) || teams.some(team => !team?.teamId) ||
+      new Set(teams.map(team => String(team.teamId))).size !== teams.length) return teams
+  return teams.map(({ teamId, members, memberIds, monthlyStaffingOverride, guardOverride }) =>
+    ({ teamId, members, memberIds, monthlyStaffingOverride, guardOverride }))
+}
+
 function updateMembership(teams, { teamId, teamIndex, memberIds, members, guardOverride }) {
   let resolvedIndex = (teams || []).findIndex(team => teamId && sameId(team.teamId, teamId))
   // An index is only a legacy fallback, never another team's identity.
@@ -23,8 +32,9 @@ export function weeklyTeamMemberOperations(snapshot, command) {
   // directory, history or other weeks. updateMembership returns new containers.
   const agenda = snapshot.agenda || {}
   const scoped = { agenda: { weekly: {} } }
-  if (agenda.weekly?.[day]) scoped.agenda.weekly[day] = agenda.weekly[day]
-  if (agenda.date === day) scoped.agenda.teams = agenda.teams || []
+  const persistedPlan = agenda.weekly?.[day]
+  if (persistedPlan) scoped.agenda.weekly[day] = { ...persistedPlan, teams: membershipFields(persistedPlan.teams) }
+  if (agenda.date === day) scoped.agenda.teams = membershipFields(agenda.teams || [])
   const next = { agenda: { ...scoped.agenda, weekly: { ...scoped.agenda.weekly } } }
 
   let plan = next.agenda.weekly[day]

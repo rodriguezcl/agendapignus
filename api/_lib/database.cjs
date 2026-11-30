@@ -1,6 +1,7 @@
 const postgres = require('postgres')
 const { randomUUID } = require('node:crypto')
 const { recordChanges } = require('./record-changes.cjs')
+const { membershipAgendaPatch } = require('./membership-agenda-patch.cjs')
 
 let client
 
@@ -144,7 +145,10 @@ async function readExportState(sql) {
   return { services: state?.services || [], history: state?.history || [] }
 }
 
-async function replaceCollections(sql, state, previous = null) {
+// A membership command can materialize a day and can update its daily mirror.
+// Only use the small JSON patch when every other part of the agenda is shared
+// with the revision-checked baseline, including planning configuration.
+async function replaceCollections(sql, state, previous = null, { membershipDay } = {}) {
   const changed = key => !previous || (previous[key] !== state[key] && JSON.stringify(previous[key]) !== JSON.stringify(state[key]))
   // Callers run this synchronization inside the revision-locked transaction.
   // A missing baseline still means a full replacement (initialization/import).
@@ -211,7 +215,15 @@ async function replaceCollections(sql, state, previous = null) {
   if (reviewsDelta.removed.length) await sql`delete from pignus_reviews where id in ${sql(reviewsDelta.removed)}`
   if (reviewsDelta.changed.length) await sql`insert into pignus_reviews ${sql(reviewsDelta.changed.map(record => ({ id: String(record.id), data: sql.json(record) })))} on conflict (id) do update set data = excluded.data`
 
-  if (changed('agenda')) await sql`insert into pignus_agendas (id, data, updated_at) values ('current', ${sql.json(state.agenda || {})}, now()) on conflict (id) do update set data = excluded.data, updated_at = now()`
+  const patch = membershipAgendaPatch(previous?.agenda, state.agenda, membershipDay)
+  let savedAgenda = false
+  if (patch) {
+    const rows = await sql`update pignus_agendas set data = data || ${sql.json(patch.mirror)}::jsonb ||
+      jsonb_build_object('weekly', coalesce(data->'weekly', '{}'::jsonb) || ${sql.json(patch.weekly)}::jsonb),
+      updated_at = now() where id = 'current' returning id`
+    savedAgenda = rows.length > 0
+  }
+  if (!savedAgenda && changed('agenda')) await sql`insert into pignus_agendas (id, data, updated_at) values ('current', ${sql.json(state.agenda || {})}, now()) on conflict (id) do update set data = excluded.data, updated_at = now()`
   if (changed('preferences')) await sql`insert into pignus_preferences (key, value, updated_at) values ('theme', ${state.preferences?.theme || 'light'}, now()) on conflict (key) do update set value = excluded.value, updated_at = now()`
 }
 
