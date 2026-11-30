@@ -29,7 +29,7 @@ function render(tab, data = fixture()) { const html = renderToStaticMarkup(React
 
 test('la ficha muestra la solapa de tickets, el requerimiento y una trazabilidad distinta por autor', () => {
   const { html, document } = render('general')
-  assert.equal(nodes(document, node => node.attribs?.role === 'tab').length, 7)
+  assert.equal(nodes(document, node => node.attribs?.role === 'tab').length, 6)
   assert.match(render('tickets').html, /Cargando tickets de la cuenta/)
   assert.match(html, /Requiere llave de ingreso/)
   assert.match(html, /Supervisión CCTV/)
@@ -43,7 +43,7 @@ test('la ficha muestra la solapa de tickets, el requerimiento y una trazabilidad
 test('cada solapa describe su contenido al seleccionarla, también en una ficha de consulta', () => {
   const topics = {
     general: /dirección.*contacto/, news: /informes en PDF/, maintenance: /poda y mantenimiento/,
-    plans: /croquis/, improvements: /prioridad/, equipment: /marca, el modelo/, tickets: /reclamos y solicitudes/
+    plans: /marca y modelo.*ubicarlos en el plano.*croquis/i, improvements: /prioridad/, tickets: /reclamos y solicitudes/
   }
   for (const [tab, topic] of Object.entries(topics)) {
     const { document } = render(tab, fixture(false, true))
@@ -52,6 +52,23 @@ test('cada solapa describe su contenido al seleccionarla, también en una ficha 
     assert.equal(descriptions.length, 1, tab)
     assert.equal(panel.attribs['aria-describedby'], descriptions[0].attribs.id, tab)
     assert.match(descriptions[0].children[0].data, topic, tab)
+  }
+})
+
+test('ambos accesos abren una misma solapa con el inventario y el plano en formularios independientes', () => {
+  for (const entry of ['plans', 'equipment']) {
+    const { document } = render(entry)
+    const [panel] = nodes(document, node => node.attribs?.role === 'tabpanel')
+    const active = nodes(document, node => node.attribs?.role === 'tab' && node.attribs['aria-selected'] === 'true')
+    assert.equal(active.length, 1)
+    assert.equal(active[0].children[0].data, 'Ficha técnica y planimetría')
+    assert.equal(active[0].attribs['aria-controls'], panel.attribs.id)
+    const forms = nodes(panel, node => node.name === 'form')
+    assert.equal(forms.length, 2)
+    for (const [index, label] of ['Guardar ficha técnica', 'Guardar nueva versión'].entries()) {
+      const buttons = nodes(forms[index], node => node.name === 'button' && node.children.some(child => child.data === label))
+      assert.equal(buttons.length, 1, label)
+    }
   }
 })
 
@@ -112,11 +129,16 @@ test('los formularios mantienen los datos actuales y los planos anteriores queda
   const { document } = render('maintenance')
   assert.equal(nodes(document, node => node.name === 'textarea').length, 1)
   assert.equal(nodes(document, node => node.name === 'input' && node.attribs?.type === 'date')[0].attribs.value, '2026-12-10')
-  const { html } = render('plans', fixture(false, true))
-  assert.match(html, /Sector norte/)
-  assert.match(html, /Versión 1/)
-  assert.match(html, /attachmentId=plan-file/)
-  assert.doesNotMatch(html, /Guardar nueva versión/)
+  for (const download of [true, false]) {
+    const data = fixture(false, download)
+    data.dossier.equipment = [{ id: 'cam-1', category: 'cctv', kind: 'ip_camera', model: 'Cámara del portón', quantity: 1 }]
+    const readonly = render('plans', data)
+    assert.match(readonly.html, /Cámara del portón/)
+    assert.match(readonly.html, /Sector norte/)
+    assert.match(readonly.html, /Versión 1/)
+    assert.equal(readonly.html.includes('attachmentId=plan-file'), download)
+    assert.equal(nodes(readonly.document, node => node.name === 'form').length, 0)
+  }
 })
 
 test('las búsquedas ignoran acentos y las fechas de novedades respetan Buenos Aires', () => {
@@ -168,17 +190,20 @@ test('Ficha técnica y Planimetría muestran el mismo código y nombre completo 
   const data = fixture()
   const item = { id: 'grabador-1', category: product.category, kind: product.kind, label: 'Grabador de portería', brand: product.brand, model: product.model, location: 'Sala norte', quantity: 2 }
   data.dossier.equipment = [item]
-  const choiceText = (tab, id) => {
-    const [option] = nodes(render(tab, data).document, node => node.name === 'option' && node.attribs.value === id)
+  const choiceText = (form, id) => {
+    const [option] = nodes(form, node => node.name === 'option' && node.attribs.value === id)
     assert.ok(option, id)
     return option.children.map(child => child.data).join('')
   }
   const expected = product.model + ' · ' + productName(product)
-  assert.equal(choiceText('equipment', product.id), expected)
-  assert.equal(choiceText('plans', item.id), expected + ' · Grabador de portería · Sala norte · 2 de 2 por ubicar')
+  const editorForms = () => nodes(render('plans', data).document, node => node.name === 'form')
+  const [inventory, plan] = editorForms()
+  assert.equal(choiceText(inventory, product.id), expected)
+  assert.equal(choiceText(plan, item.id), expected + ' · Grabador de portería · Sala norte · 2 de 2 por ubicar')
   item.model = 'Modelo manual'
-  assert.match(choiceText('equipment', 'saved-model'), /^Modelo manual · Hikvision · Grabador NVR$/)
-  assert.match(choiceText('plans', item.id), /^Modelo manual · Hikvision · Grabador NVR · Grabador de portería/)
+  const [manualInventory, manualPlan] = editorForms()
+  assert.match(choiceText(manualInventory, 'saved-model'), /^Modelo manual · Hikvision · Grabador NVR$/)
+  assert.match(choiceText(manualPlan, item.id), /^Modelo manual · Hikvision · Grabador NVR · Grabador de portería/)
 })
 
 test('una nueva versión conserva ubicaciones e historial al cambiar el modelo, reducir la cantidad o quitar un equipo de la ficha', async () => {
@@ -232,14 +257,14 @@ test('Datos generales permite editar el requerimiento guardado y conserva la vis
 test('los nombres accesibles de selectores y observaciones no dependen del contenido guardado', () => {
   const data = fixture()
   data.dossier.equipment = [{ id: 'cam-1', category: 'cctv', kind: 'camera', quantity: 1, notes: 'Ingreso revisado', details: { technology: 'IP' } }]
-  for (const tab of ['news', 'maintenance', 'plans', 'improvements', 'equipment']) {
+  for (const tab of ['news', 'maintenance', 'plans', 'improvements']) {
     const fields = nodes(render(tab, data).document, node => node.name === 'textarea' || node.name === 'select')
     assert.ok(fields.length > 0)
     for (const field of fields) assert.ok(field.attribs['aria-label'], `${tab}: ${field.name} requiere un nombre estable`)
   }
   const maintenance = nodes(render('maintenance', data).document, node => node.name === 'textarea')[0]
   assert.equal(maintenance.attribs['aria-label'], 'Observaciones')
-  const type = nodes(render('equipment', data).document, node => node.name === 'select' && node.attribs['aria-label'] === 'Tipo de equipo')
+  const type = nodes(render('plans', data).document, node => node.name === 'select' && node.attribs['aria-label'] === 'Tipo de equipo')
   assert.equal(type.length, 1)
 })
 
@@ -285,4 +310,10 @@ test('guardar una sección limpia su borrador, renueva los apartados intactos y 
   const savedEquipment = ui.rebaseCctvDrafts({ drafts: { ...drafts, equipment: [{ id: 'local', model: 'Guardando' }] }, baseline, dossier, savedSection: 'equipment' })
   assert.deepEqual(savedEquipment.drafts.equipment, dossier.equipment)
   assert.deepEqual(savedEquipment.baseline.equipment, dossier.equipment)
+  assert.deepEqual(savedEquipment.drafts.plans, drafts.plans)
+  const unsavedEquipment = [{ id: 'local', model: 'Cambio de modelo sin guardar' }]
+  const savedPlan = ui.rebaseCctvDrafts({ drafts: { ...drafts, equipment: unsavedEquipment }, baseline, dossier, savedSection: 'plans' })
+  assert.deepEqual(savedPlan.drafts.plans, baseline.plans)
+  assert.deepEqual(savedPlan.drafts.equipment, unsavedEquipment)
+  assert.deepEqual(savedPlan.baseline.equipment, baseline.equipment)
 })
