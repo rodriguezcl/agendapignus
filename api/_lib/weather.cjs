@@ -1,8 +1,11 @@
 const URL = 'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-31.4201&lon=-64.1888'
 const USER_AGENT = 'PignusAgenda/1.0 https://github.com/rodriguezcl/agendapignus'
 const dateFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Cordoba' })
+const HOUR_MS = 60 * 60 * 1000
+const precipitationKinds = new Set(['rain', 'snow', 'storm'])
 
-function conditionFor(symbol = '') {
+function conditionFor(symbol) {
+  if (typeof symbol !== 'string') return null
   if (symbol.includes('thunder')) return { kind: 'storm', label: 'Tormentas', rank: 6 }
   if (/snow|sleet/.test(symbol)) return { kind: 'snow', label: 'Nieve / aguanieve', rank: 5 }
   if (/rain/.test(symbol)) return { kind: 'rain', label: 'Lluvias', rank: 4 }
@@ -13,23 +16,68 @@ function conditionFor(symbol = '') {
   return null
 }
 
+// MET gives symbols for overlapping 1, 6 or 12 hour periods. Each forecast
+// hour belongs to the shortest available period that covers it.
+function collectForecastHours(hours, start, data) {
+  for (const length of [1, 6, 12]) {
+    const condition = conditionFor(data?.[`next_${length}_hours`]?.summary?.symbol_code)
+    if (!condition) continue
+    const period = { condition, start, length }
+    for (let offset = 0; offset < length; offset++) {
+      const time = start + offset * HOUR_MS
+      const previous = hours.get(time)
+      if (!previous || length < previous.length || (length === previous.length && start > previous.start)) {
+        hours.set(time, period)
+      }
+    }
+  }
+}
+
+function summarizeDay({ date, min, max, hoursByKind }) {
+  const conditions = [...hoursByKind.values()].sort((a, b) => b.hours - a.hours || b.rank - a.rank)
+  let wetHours = 0, dryHours = 0, strongestPrecipitation
+  for (const condition of conditions) {
+    if (precipitationKinds.has(condition.kind)) {
+      wetHours += condition.hours
+      if (!strongestPrecipitation || condition.rank > strongestPrecipitation.rank) strongestPrecipitation = condition
+    } else {
+      dryHours += condition.hours
+    }
+  }
+  // Different cloud covers can together represent most of a dry day.
+  const predominantlyWet = wetHours >= dryHours
+  const main = conditions.find(condition => precipitationKinds.has(condition.kind) === predominantlyWet)
+  const day = { date, min: Math.round(min), max: Math.round(max), kind: main.kind, label: main.label }
+  if (strongestPrecipitation && strongestPrecipitation.rank > main.rank) {
+    day.intermittent = `${strongestPrecipitation.label} por momentos`
+  }
+  return day
+}
+
 // Temperatures are a range of forecast samples, not observed daily extrema.
 function summarizeForecast(payload) {
   const groups = new Map()
+  const hours = new Map()
   for (const point of payload?.properties?.timeseries || []) {
-    const time = new Date(point.time)
+    const time = Date.parse(point?.time)
+    if (!Number.isFinite(time)) continue
+    collectForecastHours(hours, time, point.data)
     const temperature = point.data?.instant?.details?.air_temperature
-    if (!Number.isFinite(time.getTime()) || !Number.isFinite(temperature)) continue
+    if (!Number.isFinite(temperature)) continue
     const date = dateFormatter.format(time)
-    const period = point.data.next_1_hours || point.data.next_6_hours || point.data.next_12_hours
-    const condition = conditionFor(period?.summary?.symbol_code)
-    const group = groups.get(date) || { date, min: temperature, max: temperature, condition: null }
+    const group = groups.get(date) || { date, min: temperature, max: temperature, hoursByKind: new Map() }
     group.min = Math.min(group.min, temperature)
     group.max = Math.max(group.max, temperature)
-    if (condition && (!group.condition || condition.rank > group.condition.rank)) group.condition = condition
     groups.set(date, group)
   }
-  const days = [...groups.values()].filter(day => day.condition).map(({ date, min, max, condition }) => ({ date, min: Math.round(min), max: Math.round(max), kind: condition.kind, label: condition.label }))
+  for (const [time, { condition }] of hours) {
+    const group = groups.get(dateFormatter.format(time))
+    if (!group) continue
+    const tally = group.hoursByKind.get(condition.kind)
+    if (tally) tally.hours++
+    else group.hoursByKind.set(condition.kind, { ...condition, hours: 1 })
+  }
+  const days = [...groups.values()].filter(group => group.hoursByKind.size).map(summarizeDay)
   if (!days.length) throw new Error('Pronóstico no disponible')
   return { location: 'Córdoba capital', updatedAt: payload.properties.meta?.updated_at || null, days }
 }

@@ -44,11 +44,12 @@ export function WeatherArt({ kind }) {
 export function WeeklyWeather({ day, today, weather }) {
   const forecast = day >= today && weather.days.find(item => item.date === day)
   if (!forecast) return <small className="weekly-weather-line">{day < today ? 'Sin pronóstico histórico' : weather.loading ? 'Consultando clima…' : weather.unavailable ? 'Clima no disponible' : 'Sin pronóstico disponible'}</small>
-  return <div className="weekly-weather-copy" title="Córdoba capital · Rango aproximado de temperaturas de los períodos disponibles; para hoy incluye las horas restantes. La condición destaca el fenómeno más relevante previsto.">
+  return <div className="weekly-weather-copy" title="Pronóstico para Córdoba capital. El ícono muestra el tiempo predominante durante el período cubierto. Las temperaturas indican el rango aproximado para ese período.">
     <small className="weekly-weather-line">{forecast.label} · {forecast.min}–{forecast.max} °C · Córdoba{weather.stale ? ' · Sin actualizar' : ''}</small>
+    {forecast.intermittent && <small className="weekly-weather-line">{forecast.intermittent}</small>}
   </div>
 }
 
 export function WeatherCredit() {
-  return <details className="weekly-weather-attribution"><summary title="Fuente y licencia del pronóstico" aria-label="Información del pronóstico">ⓘ</summary><p className="weekly-weather-credit">Clima en Córdoba capital · <a href="https://www.met.no/" target="_blank" rel="noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · Resumen diario de períodos previstos.</p></details>
+  return <details className="weekly-weather-attribution"><summary title="Información del pronóstico" aria-label="Información del pronóstico">ⓘ</summary><p className="weekly-weather-credit">El ícono indica si predomina el tiempo seco o con precipitaciones en Córdoba capital. Debajo se indican las lluvias o tormentas previstas por momentos. Datos de <a href="https://www.met.no/" target="_blank" rel="noreferrer">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p></details>
 }
