@@ -79,6 +79,25 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.ok(reply)
       assert.match(reply.body, /Equipo de soporte/)
       assert.equal((await queued()).length, before.length + 1)
+
+      await t.test('permite cerrar mientras se confirma el envío y detecta las gestiones concurrentes', async () => {
+        const pending = await detail(id)
+        const delivery = { ticket_id: id, entry_id: reply.id, message_id: reply.messageId, mailbox_key: channel.mailboxKey, finished_at: new Date().toISOString() }
+        const close = version => env.store.run(administrator, state, command('resolve', { id, version, resolutionMethod: 'email', note: 'Consulta resuelta por correo.' }))
+        await env.store.applyDelivery({ ...delivery, status: 'retry' })
+        await env.store.applyDelivery({ ...delivery, status: 'sent' })
+        await env.store.applyDelivery({ ...delivery, status: 'sent' })
+        const closed = (await close(pending.version)).ticket
+        assert.equal(closed.status, 'Resuelto')
+        assert.equal(closed.sla.firstResponseAt, delivery.finished_at)
+        assert.equal(closed.messages.filter(message => message.id === reply.id && message.deliveryStatus === 'sent').length, 1)
+
+        const reopened = (await env.store.run(administrator, state, command('reopen', { id, version: closed.version, note: 'Se requiere otro seguimiento.' }))).ticket
+        const colleague = user('soporte', ['tickets.scope.all'])
+        await env.store.run(colleague, state, command('comment', { id, version: reopened.version, note: 'La consulta sigue abierta.', visibility: 'public' }))
+        await rejectsStatus(() => close(reopened.version), 409, /ticket cambió/)
+        assert.equal((await detail(id)).status, 'En gestión')
+      })
     } finally { await env.close() }
   })
   test(`Tickets ${engine}: spam cierra sin observación, medio ni aviso al cliente y conserva permisos`, async () => {

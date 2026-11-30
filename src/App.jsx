@@ -1136,7 +1136,7 @@ export default function App() {
       if (confirmedSaveRef.current || loggingOutRef.current || refreshing || pendingStateSaves.current > 0 || document.visibilityState === 'hidden') return
       const canRefresh = remote => canRefreshRemote({
         saving: confirmedSaveRef.current || pendingStateSaves.current > 0,
-        draft: hasUnsavedFormFields() || Boolean(weeklyNavigationGuard.current?.hasDraft?.()),
+        draft: hasUnsavedFormFields({ excludeScope: 'ticket' }) || Boolean(weeklyNavigationGuard.current?.hasDraft?.()),
         current: isReadOnly ? lastPersistedSnapshotRef.current : currentSnapshotRef.current,
         baseline: lastPersistedSnapshotRef.current,
         remote

@@ -10,7 +10,7 @@ const end = source.indexOf('const refreshWhenVisible =')
 const start = source.lastIndexOf('const refreshRemoteState = async () => {', end)
 assert.ok(start >= 0 && end > start)
 
-async function refresh({ dirty = false, fail = false, repeatThenDiscard = false } = {}) {
+async function refresh({ dirty = false, fail = false, repeatThenDiscard = false, hasUnsavedFormFields = () => dirty } = {}) {
   const notices = []
   const applied = []
   const state = { revision: 2 }
@@ -19,7 +19,7 @@ async function refresh({ dirty = false, fail = false, repeatThenDiscard = false 
   let downloads = 0
   const context = {
     pendingRemoteSnapshot: createRevisionSnapshotCache(),
-    canRefreshRemote, REMOTE_EDIT_NOTICE, isReadOnly: false, hasUnsavedFormFields: () => dirty, weeklyNavigationGuard: { current: null },
+    canRefreshRemote, REMOTE_EDIT_NOTICE, isReadOnly: false, hasUnsavedFormFields, weeklyNavigationGuard: { current: null },
     confirmedSaveRef: { current: false }, loggingOutRef: { current: false },
     refreshing: false, stopped: false, pendingStateSaves: { current: 0 },
     document: { visibilityState: 'visible', activeElement: null },
@@ -55,6 +55,40 @@ test('remote refresh applies updates silently', async () => {
   const { notices, applied, state } = await refresh()
   assert.deepEqual(applied, [state])
   assert.deepEqual(notices, [])
+})
+
+test('una revisión global permite seguir escribiendo en el ticket y protege los demás borradores', async () => {
+  const { transformSync } = require('esbuild')
+  const hook = fs.readFileSync(path.join(__dirname, '../src/features/state/application/useUnsavedFormFields.js'), 'utf8')
+  const listeners = new Map()
+  const context = {
+    module: { exports: {} },
+    require: () => ({ useRef: current => ({ current }), useEffect: start => { start() } }),
+    document: { addEventListener: (event, handler) => listeners.set(event, handler) }
+  }
+  vm.runInNewContext(transformSync(hook, { format: 'cjs' }).code, context)
+  const hasUnsavedFormFields = context.module.exports.useUnsavedFormFields()
+  function editTextarea(scope, text) {
+    const field = {
+      value: '', isConnected: true, matches: selector => selector.includes('.modal textarea'),
+      closest: selector => scope && selector === '[data-draft-scope]' ? { dataset: { draftScope: scope } } : null
+    }
+    listeners.get('focusin')({ target: field })
+    field.value = text
+    listeners.get('input')({ target: field })
+    return field
+  }
+  const response = editTextarea('ticket', 'Resuelto por correo')
+  const ticketOnly = await refresh({ hasUnsavedFormFields })
+  assert.deepEqual(ticketOnly.notices, [])
+  assert.deepEqual(ticketOnly.applied, [ticketOnly.state])
+  assert.equal(response.value, 'Resuelto por correo')
+  assert.equal(hasUnsavedFormFields(), true, 'la recarga manual sigue reconociendo el borrador del ticket')
+
+  editTextarea(null, 'Observación sin guardar de la agenda')
+  const withAgenda = await refresh({ hasUnsavedFormFields })
+  assert.deepEqual(withAgenda.applied, [])
+  assert.match(withAgenda.notices[0], /edición en curso/)
 })
 
 test('remote refresh keeps local conflict warnings', async () => {

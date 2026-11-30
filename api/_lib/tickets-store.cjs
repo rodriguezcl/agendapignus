@@ -614,7 +614,9 @@ function createTicketStore({ sql, db }) {
       if(!item||wasSent||!sameCycle||!sameTicket||entry.automatic&&!entry.humanInitiated)return
       const deliveredAt=result.finished_at||new Date().toISOString(),before=d.clone(item),config=(await settings(q)).config
       sla.transitionSla(item,before,'reply',config,deliveredAt,{humanUpdate:true,actorId:entry.triggeredById||entry.byId})
-      if(JSON.stringify(item.sla)!==JSON.stringify(before.sla)){item.version++;await save(q,item)}
+      // The delivery receipt only updates SLA tracking. The ticket row is locked,
+      // so the next user command will read these dates before applying its edits.
+      if(JSON.stringify(item.sla)!==JSON.stringify(before.sla))await save(q,item)
     })
   }
   async function registrationInbox(q, state, user) {
