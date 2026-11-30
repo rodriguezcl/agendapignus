@@ -37,6 +37,50 @@ async function rejectsStatus(fn, statusCode, pattern) {
 }
 
 for (const engine of ['sqlite', 'postgres']) {
+  test(`Tickets ${engine}: el detalle habilita la respuesta con el canal real aunque la bandeja omita el estado del correo`, async t => {
+    const env = await fixture(engine), state = stateFixture()
+    const channel = { enabled: true, mode: 'live', mailboxKey: 'current', address: 'soporte@example.test', signature: { enabled: true, html: '<b>Equipo de soporte</b>' } }
+    const runtime = t.mock.fn(async () => channel)
+    t.mock.method(require('../api/_lib/ticket-mail-channel.cjs'), 'createMailChannelStore', () => ({ runtime }))
+    const receive = async (overrides = {}) => (await env.store.ingestMail({
+      mode: 'live', mailboxKey: 'current', messageId: `<${crypto.randomUUID()}@example.test>`,
+      sender: { name: 'Cliente', email: 'cliente@example.test' }, subject: 'Consulta técnica', text: 'Quisiera hacer una consulta.',
+      references: [], headerTicketNumbers: [], ...overrides
+    })).ticketId
+    const detail = async (id, actor = administrator) => (await env.store.query(actor, state, { mode: 'detail', id })).ticket
+    const queued = () => env.query('SELECT id, status FROM pignus_ticket_mail_outbox ORDER BY id')
+    try {
+      const id = await receive()
+      const formId = await receive({ subject: 'Alta de servicio - Docta Urbanización' })
+      const testId = await receive({ mode: 'test' })
+      const before = await queued()
+      const initialCalls = runtime.mock.callCount()
+      await env.store.query(administrator, state, { mode: 'metadata', includeMailStatus: 'false' })
+      const observer = user('observer', ['tickets.scope.all'])
+      assert.equal((await detail(id, observer)).replyMail, undefined)
+      assert.equal(runtime.mock.callCount(), initialCalls)
+
+      const ticket = await detail(id)
+      assert.deepEqual(ticket.replyMail, { available: true, signatureEnabled: true })
+      assert.match((await detail(formId)).replyMail.reason, /confirmá.*formulario/i)
+      assert.match((await detail(testId)).replyMail.reason, /prueba/i)
+      for (const [key, value, reason] of [['mailboxKey', 'another', /otra configuración/i], ['enabled', false, /habilitado/i], ['mode', 'test', /prueba/i]]) {
+        const original = channel[key]
+        channel[key] = value
+        const blocked = (await detail(id)).replyMail
+        assert.equal(blocked.available, false)
+        assert.match(blocked.reason, reason)
+        channel[key] = original
+      }
+      assert.deepEqual(await queued(), before)
+
+      const result = await env.store.run(administrator, state, command('reply', { id, version: ticket.version, note: 'Nos comunicamos por tu consulta.' }))
+      const reply = result.ticket.messages.find(message => message.byId === administrator.id && message.deliveryStatus === 'queued')
+      assert.ok(reply)
+      assert.match(reply.body, /Equipo de soporte/)
+      assert.equal((await queued()).length, before.length + 1)
+    } finally { await env.close() }
+  })
   test(`Tickets ${engine}: spam cierra sin observación, medio ni aviso al cliente y conserva permisos`, async () => {
     const env = await fixture(engine), state = stateFixture()
     const resolver = user('spam-closer', ['tickets.resolve'])

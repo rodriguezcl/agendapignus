@@ -108,19 +108,23 @@ function ticketParticipantEmails(ticket) {
   return [...new Set([ticket.requesterEmail, ticket.requester?.email, ...(ticket.externalParticipants || []).map(item => typeof item === 'string' ? item : item?.email)].map(emailAddress).filter(Boolean))]
 }
 
-function prepareTicketReply(ticket, input, user, env = process.env) {
-  const config = env.mailboxKey ? env : ticketMailConfig(env)
+function replyRecipient(ticket, config, requested) {
   if(ticket.mailMode==='test')throw error('Los tickets de prueba no pueden enviar respuestas al cliente.', 'MAIL_TEST_NO_SEND',409)
   if (!config.enabled) throw error('El correo de Tickets todavía no está habilitado.', 'MAIL_DISABLED', 409)
   if (config.mode !== 'live') throw error('El modo de prueba no permite enviar correos. Podés registrar una nota interna.', 'MAIL_TEST_NO_SEND', 409)
   if (ticket.mailboxKey && ticket.mailboxKey !== config.mailboxKey) throw error('Este ticket pertenece a otra configuración de correo. Revisá la cuenta antes de responder.', 'MAIL_ACCOUNT_MISMATCH', 409)
+  const to = emailAddress(requested || ticket.requesterEmail || ticket.requester?.email)
+  if (!to || !ticketParticipantEmails(ticket).includes(to) || to === config.address) throw error('Seleccioná un destinatario externo vinculado al ticket.', 'MAIL_RECIPIENT_FORBIDDEN', 403)
+  return to
+}
+
+function prepareTicketReply(ticket, input, user, env = process.env) {
+  const config = env.mailboxKey ? env : ticketMailConfig(env)
+  const to = replyRecipient(ticket, config, input?.to)
   const replyText = String(input?.text || input?.body || input?.note || '').trim()
   if (!replyText || replyText.length > MAX_TEXT_LENGTH) throw error('La respuesta debe contener entre 1 y 40000 caracteres.', 'MAIL_INVALID_REPLY')
   // La cola guarda el contenido firmado: cambios posteriores o reintentos no alteran lo enviado.
   const content = appendSignature(replyText, config.signature), text = content.text
-  const allowed = ticketParticipantEmails(ticket)
-  const to = emailAddress(input?.to || ticket.requesterEmail || ticket.requester?.email)
-  if (!to || !allowed.includes(to) || to === config.address) throw error('Seleccioná un destinatario externo vinculado al ticket.', 'MAIL_RECIPIENT_FORBIDDEN', 403)
   const now = new Date().toISOString(), id = randomUUID(), entryId = randomUUID()
   const messageId = `<agentec-${id}@${config.address.split('@')[1]}>`
   const previous = (ticket.entries || ticket.messages || []).filter(entry => entry.messageId && (entry.visibility === 'public' || entry.channel === 'email' || entry.kind === 'email_inbound' || entry.kind === 'email_outbound'))
@@ -149,4 +153,4 @@ function classifyDeliveryError(failure) {
   return 'uncertain'
 }
 
-module.exports = { MAX_MESSAGE_BYTES, MAX_TEXT_LENGTH, ticketMailConfig, safeMailError, emailAddress, messageIds, normalizedMail, parseTicketMail, ticketParticipantEmails, prepareTicketReply, outboxOperation, classifyDeliveryError }
+module.exports = { MAX_MESSAGE_BYTES, MAX_TEXT_LENGTH, ticketMailConfig, safeMailError, emailAddress, messageIds, normalizedMail, parseTicketMail, ticketParticipantEmails, replyRecipient, prepareTicketReply, outboxOperation, classifyDeliveryError }

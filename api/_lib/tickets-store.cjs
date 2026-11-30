@@ -36,6 +36,10 @@ function sameMailContext(ticket, namespace, mode) {
   // Las conversaciones manuales pueden recibir correo real, nunca tráfico de prueba.
   return !ticket.mailMode && mode === 'live'
 }
+function pendingFormReply(ticket) {
+  return !ticket.registrationForm?.confirmedAt && (ticket.registrationForm || registration.detectRegistrationForm(ticket.title, ticket.description))
+}
+const confirmFormBeforeReply = 'Confirmá el correo de la respuesta del formulario antes de responder.'
 function createTicketStore({ sql, db }) {
   const pg = Boolean(sql)
   let readiness, businessDefaultsReady, serviceDefaultsReady, queue = Promise.resolve()
@@ -210,6 +214,22 @@ function createTicketStore({ sql, db }) {
     await q('UPDATE pignus_ticket_settings SET data=? WHERE id=?', [JSON.stringify(configuration),'config'])
     return String(number).padStart(5,'0')
   }
+  async function replyAvailability(item, detail) {
+    if (pendingFormReply(item)) return { available: false, reason: confirmFormBeforeReply }
+    if (!(detail.requesterEmail || detail.requester?.email)) return { available: false, reason: 'Sin correo de contacto disponible.' }
+    let channel
+    try {
+      channel = await require('./ticket-mail-channel.cjs').createMailChannelStore({ query: execute }).runtime()
+    } catch {
+      return { available: false, reason: 'No se pudo verificar el canal de correo.' }
+    }
+    try {
+      require('./ticket-mail.cjs').replyRecipient(item, channel)
+    } catch (error) {
+      return { available: false, reason: error.statusCode ? error.message : 'No se pudo verificar el destinatario.' }
+    }
+    return { available: true, signatureEnabled: channel.signature?.enabled === true }
+  }
   async function detailed(q, item, user, state = {}, config) {
     const aliases = (await q('SELECT number FROM pignus_ticket_aliases WHERE ticket_id=? ORDER BY number',[item.id])).map(row=>row.number)
     const conversation = await entries(q,item.id)
@@ -254,7 +274,20 @@ function createTicketStore({ sql, db }) {
       if(mode==='services'){if(!d.can(user,'linkService'))d.fail('No tenés permiso para vincular servicios.',403);return {items:(state.history||[]).filter(r=>read.serviceReadable(r,user,state)&&(!params.customerId||String(read.customerForRecord(r,state)?.customerId||r.customerId)===String(params.customerId))).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,100).map(r=>({id:String(r.id),date:r.date,label:`${r.date||''} · ${r.client||r.clientAccount||''} · ${r.service||r.serviceType||r.detail||'Servicio'}`}))}}
       if(mode==='duplicates') { const customer=d.duplicateCustomer(params,user,state,{allowNoCustomer:true});const customerId=String(customer?.customerId||customer?.id||''); return customerId?{...await duplicates(execute,customerId,user,state,config),customerId}:{customerId:'',candidates:[],duplicateToken:''} }
       if(mode==='duplicateDetail') { const item=await ticket(execute,params.id);d.assertDuplicate(item,params,user,state);return {ticket:d.duplicatePreview(item,await entries(execute,item.id))} }
-      if(mode==='detail') { let item=await ticket(execute,params.id);if(!item){const alias=(await execute('SELECT ticket_id FROM pignus_ticket_aliases WHERE number=?',[String(params.id||'').replace(/^Ticket#/i,'')]))[0];if(alias)item=await ticket(execute,alias.ticket_id)}item=await principal(execute,item);d.assertVisible(item,user,state,config);return {ticket:await detailed(execute,item,user,state,config)} }
+      if (mode === 'detail') {
+        let item = await ticket(execute, params.id)
+        if (!item) {
+          const [alias] = await execute('SELECT ticket_id FROM pignus_ticket_aliases WHERE number=?', [String(params.id || '').replace(/^Ticket#/i, '')])
+          if (alias) item = await ticket(execute, alias.ticket_id)
+        }
+        item = await principal(execute, item)
+        d.assertVisible(item, user, state, config)
+        const detail = await detailed(execute, item, user, state, config)
+        if (d.can(user, 'reply') && d.OPEN_STATUSES.includes(item.status)) {
+          detail.replyMail = await replyAvailability(item, detail)
+        }
+        return { ticket: detail }
+      }
       const field=key=>pg?`(data::jsonb ->> '${key}')`:`json_extract(data,'$.${key}')`
       let where=[],args=[]
       if(d.personalScope(user)) {
@@ -382,7 +415,7 @@ function createTicketStore({ sql, db }) {
           const context=input.context?{categoryId:d.text(input.context.categoryId,80,'Categoría'),subcategoryId:d.text(input.context.subcategoryId,80,'Subcategoría'),eventId:d.text(input.context.eventId,120,'Evento'),zone:d.text(input.context.zone,200,'Zona'),occurredAt:d.timestamp(input.context.occurredAt)}:undefined
           if(action==='contribute')item.coRequesterIds=[...new Set([...(item.coRequesterIds||[]),String(user.id)])]
           if(action==='reply') {
-            if(registration.detectRegistrationForm(item.title,item.description)&&!item.registrationForm?.confirmedAt)d.fail('Confirmá el correo de la respuesta del formulario antes de responder.',409)
+            if (pendingFormReply(item)) d.fail(confirmFormBeforeReply, 409)
             await q(`SELECT data FROM pignus_ticket_settings WHERE id=?${pg?' FOR UPDATE':''}`,['mail-channel'])
             const channel=await require('./ticket-mail-channel.cjs').createMailChannelStore({query:q}).runtime()
             const mail=require('./ticket-mail.cjs'),prepared=mail.prepareTicketReply({...item,entries:await entries(q,item.id)},{...input,attachments:input.attachments},user,channel)

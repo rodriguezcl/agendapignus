@@ -15,6 +15,8 @@ const settings = () => ({
 
 async function fixture(overrides = {}) {
   const db = new DatabaseSync(':memory:'), ticketStore = createTicketStore({ db })
+  db.exec(`CREATE TABLE work_history (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE customers (account TEXT PRIMARY KEY, data TEXT NOT NULL);`)
   await ticketStore.ensure()
   const seen = []
   const service = createMailService({ db, ticketStore, env,
