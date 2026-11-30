@@ -12,6 +12,7 @@
     "schema:supabase": "node --env-file-if-exists=.env.local scripts/apply-supabase-schema.cjs",
     "migrate:supabase": "node --env-file-if-exists=.env.local scripts/migrate-sqlite-to-supabase.cjs",
     "migrate:legacy-durations": "node --env-file-if-exists=.env.local scripts/migrate-legacy-estimated-minutes.cjs",
+    "migrate:alarm-addition": "node --env-file-if-exists=.env.local scripts/migrate-alarm-addition.cjs",
     "analyze:normalization": "node --env-file-if-exists=.env.local scripts/analyze-normalization.cjs",
     "inventory:normalization": "node --env-file-if-exists=.env.local scripts/inventory-normalization-fields.cjs --production-read-only",
     "inventory:database-schema": "node --env-file-if-exists=.env.local scripts/inventory-database-schema.cjs --production-read-only",

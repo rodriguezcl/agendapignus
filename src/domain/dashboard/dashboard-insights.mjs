@@ -1,4 +1,7 @@
-import { serviceTypesFor } from '../services/multi-service.mjs'
+import { serviceChargesMatchAmount, serviceTypesFor } from '../services/multi-service.mjs'
+import { collectionNeedsReview, collectionVoided } from '../collections/collections.mjs'
+import { createRecordReadFilter } from '../access/record-scope.mjs'
+import { amountInCents } from './collection-chart-model.mjs'
 
 const rounded = value => Math.round(value) || 0
 
@@ -129,16 +132,72 @@ export function dashboardNetProjection(records = [], {
   }
 }
 
+// Confirmations saved before the service split was preserved may still have it
+// in the technical report. Use it only for the reported completed types when
+// every recorded payment change confirms the same total.
+function historicalCharges(record, owner, types) {
+  const report = record.workCompletion
+  const events = owner.collection?.events
+  if (!Array.isArray(report?.originalCharges) || !Array.isArray(report.items) ||
+      !Array.isArray(events) || !events.length || events.some(event =>
+        !['confirm', 'correct', 'receipt'].includes(event?.action) ||
+        Number(event.before?.amount) !== Number(owner.amount) || Number(event.after?.amount) !== Number(owner.amount))) return null
+  const completedIds = new Set(report.items.filter(item => item?.status === 'completed').map(item => String(item.id)))
+  if (completedIds.size !== types.length || types.some(type => !completedIds.has(String(type?.id)))) return null
+  return report.originalCharges.filter(row => completedIds.has(String(row?.id)))
+}
+
+function addWorkBilling(record, owner, types, names, categories, readable) {
+  const affected = [...new Set(names)].map(name => categories.get(name))
+  if (!owner || !readable(record) || !readable(owner) || collectionNeedsReview(owner)) {
+    for (const bucket of affected) bucket.missingAmountCount++
+    return 0
+  }
+  const zero = collectionVoided(owner) || owner.paymentMethod === 'No aplica' || owner.vehicleControl ||
+    /^0+(?:\.0+)?$/.test(String(owner.amount ?? '').trim())
+  const cents = zero ? 0 : amountInCents(owner.amount)
+  if (cents === null) {
+    for (const bucket of affected) bucket.missingAmountCount++
+    return 0
+  }
+  if (affected.length === 1 || cents === 0) {
+    affected[0].billedCents += cents
+  } else {
+    const charges = owner.serviceCharges ?? historicalCharges(record, owner, types)
+    if (!serviceChargesMatchAmount({ serviceTypes: types, serviceCharges: charges }, cents / 100)) {
+      for (const bucket of affected) bucket.unallocatedCount++
+      return cents
+    }
+    const byType = new Map(charges.map(row => [String(row.id), Math.round(Number(row.amount) * 100)]))
+    types.forEach((type, index) => { categories.get(names[index]).billedCents += byType.get(String(type.id)) })
+  }
+  for (const bucket of affected) bucket.billedCount++
+  return 0
+}
+
 /**
  * A completed work record may contain several service types. Donut shares
  * represent those service occurrences; workCount remains a separate total.
  * Uncategorized work still contributes one occurrence, avoiding a missing arc.
+ * Revenue is the recorded value of that completed work, irrespective of when
+ * it is collected. A multi-day service earns its shared price upon completion.
  */
-export function buildWorkComposition(records = []) {
-  const counts = new Map()
+export function buildWorkComposition(records = [], { includeBilling = false, history = records, user, customers = [] } = {}) {
+  const categories = new Map()
+  const owners = new Map(), closingVisits = new Map()
+  const readable = includeBilling && createRecordReadFilter(user, customers)
+  if (includeBilling) {
+    for (const visit of history || []) {
+      const group = visit?.serviceJourney
+      if (!group?.id) continue
+      if (String(visit.id) === String(group.id)) owners.set(group.id, visit)
+      if (visit.status === 'Completado' && group.index > (closingVisits.get(group.id)?.serviceJourney.index ?? 0)) closingVisits.set(group.id, visit)
+    }
+  }
   let workCount = 0
   let serviceCount = 0
   let hasMultipleServices = false
+  let unallocatedCents = 0
   for (const record of records || []) {
     if (record?.status !== 'Completado') continue
     workCount++
@@ -146,9 +205,20 @@ export function buildWorkComposition(records = []) {
     const names = types.length ? types.map(type => String(type?.name || '').trim() || 'Sin especificar') : ['Sin especificar']
     if (names.length > 1) hasMultipleServices = true
     serviceCount += names.length
-    for (const name of names) counts.set(name, (counts.get(name) || 0) + 1)
+    for (const name of names) {
+      if (!categories.has(name)) categories.set(name, { name, count: 0, billedCents: 0, billedCount: 0, missingAmountCount: 0, unallocatedCount: 0 })
+      categories.get(name).count++
+    }
+    if (!includeBilling) continue
+    const journeyId = record.serviceJourney?.id
+    if (journeyId && closingVisits.get(journeyId)?.id !== record.id) continue
+    const owner = journeyId ? owners.get(journeyId) : record
+    unallocatedCents += addWorkBilling(record, owner, types, names, categories, readable)
   }
-  const items = [...counts].map(([name, count]) => ({ name, count, share: count / serviceCount, percentage: count / serviceCount * 100 }))
+  const items = [...categories.values()].map(({ name, count, billedCents, billedCount, missingAmountCount, unallocatedCount }) => ({
+    name, count, share: count / serviceCount, percentage: count / serviceCount * 100,
+    ...(includeBilling && { billedAmount: billedCents / 100, billedCount, missingAmountCount, unallocatedCount })
+  }))
     .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, 'es'))
-  return { workCount, serviceCount, items, hasMultipleServices }
+  return { workCount, serviceCount, items, hasMultipleServices, ...(includeBilling && { unallocatedAmount: unallocatedCents / 100 }) }
 }

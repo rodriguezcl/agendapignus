@@ -43,7 +43,7 @@ function calendarFor(month) {
 
 // API amounts have at most two decimals. Decimal parsing also rounds any older
 // finer-precision value without the floating-point 1.005 * 100 rounding error.
-function amountInCents(value) {
+export function amountInCents(value) {
   const numeric = Number(value)
   if (!Number.isFinite(numeric) || numeric <= 0) return null
   const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim())

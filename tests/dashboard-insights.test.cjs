@@ -186,3 +186,69 @@ test('composition handles unknown labels safely and empty completed work without
   assert.equal(model.items.find(item => item.name === '__proto__').count, 1)
   assert(model.items.every(item => Number.isFinite(item.percentage)))
 })
+
+test('composition bills completed service prices including unpaid work, outside the collections rollout, without recurring fees', async () => {
+  const { buildWorkComposition } = await helpers()
+  const repair = (amount, changes = {}) => alarm('2026-08-12', { service: 'Service de alarma', amount, ...changes })
+  const records = [
+    repair('0.10', { collection: { status: 'confirmed', original: { amount: '200' } } }),
+    repair('0.20', { paymentMethod: 'A confirmar', monthlyFee: '5000' }),
+    repair('10', { collectionCancellation: { reason: 'Sin deuda' } }),
+    repair('0.00'), repair('', { paymentMethod: 'No aplica' }), repair(''),
+    repair('80', { collectionReview: { reason: 'Importe a revisar' } }),
+    repair('25', { service: 'Adicional de alarma' }),
+    ...['Cancelado', 'Pendiente', 'Requiere revisión'].map(status => repair('999', { status }))
+  ]
+  const countsOnly = buildWorkComposition(records)
+  assert.equal('unallocatedAmount' in countsOnly, false)
+  assert.equal('billedAmount' in countsOnly.items[0], false)
+  const model = buildWorkComposition(records, { includeBilling: true })
+  assert.deepEqual(model.items.map(row => [row.name, row.count, row.billedCount, row.billedAmount, row.missingAmountCount]), [
+    ['Service de alarma', 7, 5, 0.30, 2], ['Adicional de alarma', 1, 1, 25, 0]
+  ])
+  assert.equal(model.items[0].percentage, countsOnly.items[0].percentage)
+  assert.equal(model.unallocatedAmount, 0)
+})
+
+test('composition assigns multi-service prices by service ID and counts a shared price without a reliable split just once', async () => {
+  const { buildWorkComposition } = await helpers()
+  const types = [{ id: 'a', name: 'Alarma' }, { id: 'b', name: 'Cámaras' }]
+  const charges = [{ id: 'b', amount: '28.01' }, { id: 'a', amount: '1.99' }]
+  const job = (data = {}) => alarm('2026-11-10', { amount: '30.00', serviceTypes: types, ...data })
+  const workCompletion = { items: types.map(({ id }) => ({ id, status: 'completed' })), originalCharges: charges }
+  const event = (action, before, after) => ({ action, before: { amount: before }, after: { amount: after } })
+  const model = buildWorkComposition([
+    job({ serviceCharges: charges }),
+    job({ workCompletion, collection: { events: [event('confirm', '30', '30')] } }),
+    job({ workCompletion, collection: { events: [event('correct', '30', '15'), event('correct', '15', '30')] } }),
+    job(), job({ amount: '10', serviceCharges: charges }),
+    job({ serviceCharges: [{ id: 'a', amount: '15' }, { id: 'a', amount: '15' }] }),
+    job({ amount: '12', serviceTypes: [{ id: 'a', name: 'Alarma' }, { id: 'a2', name: 'Alarma' }] }),
+    job({ amount: '', collectionReview: {} })
+  ], { includeBilling: true })
+  assert.equal(model.unallocatedAmount, 100)
+  assert.deepEqual(model.items.map(row => [row.name, row.billedAmount, row.billedCount, row.unallocatedCount, row.missingAmountCount]), [
+    ['Alarma', 15.98, 3, 4, 1], ['Cámaras', 56.02, 2, 4, 1]
+  ])
+})
+
+test('a multi-day job earns its shared price only upon closing, using the financial owner and the reader scope', async () => {
+  const { buildWorkComposition } = await helpers()
+  const visit = (id, index, date, data) => alarm(date, { id, amount: '1000', serviceJourney: { id: 'first', index, total: 3 }, technicianIds: ['other'], ...data })
+  const first = visit('first', 1, '2026-10-31', { amount: '125.49', status: 'Avance registrado' })
+  const last = visit('second', 2, '2026-11-02', { technicianIds: ['tech'] })
+  const cancelled = visit('third', 3, '2026-11-03', { status: 'Cancelado' })
+  const history = [first, last, cancelled]
+  const options = { includeBilling: true, history }
+  assert.deepEqual(buildWorkComposition([first], options).items, [])
+  assert.equal(buildWorkComposition([last, cancelled], options).items[0].billedAmount, 125.49)
+  const scoped = { id: 'tech', roleCode: 'custom', permissions: { __catalogV2: true, 'scope.services.read.assigned': true } }
+  const restricted = buildWorkComposition([last], { ...options, user: scoped }).items[0]
+  assert.deepEqual([restricted.billedAmount, restricted.billedCount, restricted.missingAmountCount], [0, 0, 1])
+  const orphan = buildWorkComposition([last], { includeBilling: true }).items[0]
+  assert.equal(orphan.missingAmountCount, 1)
+  const duplicated = { ...first, status: 'Completado' }
+  const both = buildWorkComposition([duplicated, last], { includeBilling: true })
+  assert.equal(both.items[0].billedAmount, 125.49)
+  assert.equal(both.items[0].billedCount, 1)
+})

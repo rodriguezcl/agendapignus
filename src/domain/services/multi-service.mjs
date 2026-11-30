@@ -19,6 +19,12 @@ export function serviceChargesComplete(task) {
   return Array.isArray(rows) && rows.length === types.length && types.every(type => rows.filter(row => String(row?.id) === String(type.id)).length === 1) && rows.every(row => /^\d+(\.\d{1,2})?$/.test(String(row?.amount)) && Number.isSafeInteger(Math.round(Number(row.amount) * 100))) && serviceChargesTotal(rows) !== ''
 }
 
+export function serviceChargesMatchAmount(task, amount) {
+  const ids = serviceTypesFor(task).map(type => String(type?.id ?? ''))
+  return ids.length > 0 && ids.every(Boolean) && new Set(ids).size === ids.length &&
+    serviceChargesComplete(task) && Number(serviceChargesTotal(task.serviceCharges)) === Number(amount)
+}
+
 export function serviceChargePatch(task, id, amount) {
   const serviceCharges = serviceTypesFor(task).map(type => ({ id: type.id, amount: String(type.id) === String(id) ? amount : task.serviceCharges?.find(row => String(row.id) === String(type.id))?.amount ?? '' }))
   return { serviceCharges, amount: serviceChargesTotal(serviceCharges) }

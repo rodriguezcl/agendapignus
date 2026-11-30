@@ -292,6 +292,7 @@ function migrateServiceReferences() {
 }
 
 migrateServiceReferences()
+require('./scripts/migrate-alarm-addition.cjs').migrateSqliteAlarmCatalog(db)
 
 function normalizedCustomerValue(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ')

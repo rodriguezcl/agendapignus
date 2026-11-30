@@ -43,6 +43,13 @@ const records=[
 ];
 const scenarios={
   current:records, past:records, future:records, empty:[],
+  composition:[
+    record('repair-paid','2026-10-15',4200,{service:'Service de alarma',serviceId:'repair',collection:{status:'confirmed',events:[]}}),
+    record('repair-due','2026-10-19',1800,{service:'Service de alarma',serviceId:'repair'}),
+    record('expansion','2026-10-14',9500,{service:'Adicional de alarma',serviceId:'expansion'}),
+    record('outside-period','2026-09-10',2000,{service:'Adicional de alarma',serviceId:'expansion'}),
+    record('not-completed','2026-10-17',1200,{service:'Service de alarma',serviceId:'repair',status:'Pendiente'})
+  ],
   large:[record('large-paid','2026-10-14',999999999.99,{collection:{status:'confirmed',events:[]}}),record('large-due','2026-10-19',888888888.88),record('large-future','2026-10-25',777777777.77,{status:'Pendiente'})]
 };
 const permissionSet=ids=>({__catalogV2:true,...Object.fromEntries(policy.CATALOG.map(item=>[item.id,ids.includes(item.id)]))});
@@ -98,6 +105,7 @@ const js = built.outputFiles.find(file => file.path.endsWith('.js')).text
 const shellCSS = '.qa-dashboard-brand{font:600 26px Georgia,serif;text-align:center;padding:22px 12px;border-bottom:1px solid #ffffff14}'
 const widths = (process.env.DASHBOARD_COLLECTIONS_WIDTHS || '2560,1920,1440,1024,390,320').split(',').map(Number)
 const themes = (process.env.DASHBOARD_COLLECTIONS_THEMES || 'light,dark').split(',')
+const compositionOnly = process.argv.includes('--composition')
 const results = [], errors = [], attemptedRequests = []
 
 async function render(page, scenario, theme, access = 'administrator') {
@@ -145,11 +153,15 @@ async function measureGrid(page, name, collectionsVisible = true) {
   assert(geometry.scrollWidth <= geometry.viewport + 1, `${name}: no page overflow`)
   assert.deepEqual(geometry.invalidPaths, [], `${name}: all chart coordinates are finite`)
   assert.deepEqual(geometry.overflow, [], `${name}: all controls and graphics fit the viewport`)
-  assert.equal(geometry.cards.length, collectionsVisible ? 6 : 5, `${name}: expected direct card count`)
+  const expectedCards = collectionsVisible
+    ? ['net-projection-card', 'work-composition-card', 'annual-evolution-card', 'collections-overview-card', 'zone-summary', 'subscriber-distribution']
+    : ['net-projection-card', 'work-composition-card', 'annual-evolution-card', 'zone-summary']
+  const visibleCards = geometry.cards.map(card => expectedCards.find(expected => card.className.split(' ').includes(expected)))
+  assert.deepEqual(visibleCards, expectedCards, `${name}: only cards available to the current role are rendered in dashboard order`)
   assert(geometry.cards.every(card => card.tag === 'ARTICLE'), `${name}: grid contains direct article cards`)
   assert(geometry.cards.every(card => card.width > 200 && card.height > 100), `${name}: cards retain useful dimensions`)
   if (geometry.columns === 2) {
-    const rowPairs = collectionsVisible ? [[0, 1], [2, 3], [4, 5]] : [[0, 1], [3, 4]]
+    const rowPairs = collectionsVisible ? [[0, 1], [2, 3], [4, 5]] : [[0, 1]]
     for (const [leftIndex, rightIndex] of rowPairs) {
       const left = geometry.cards[leftIndex], right = geometry.cards[rightIndex]
       close(left.width, right.width, 'both columns have identical width')
@@ -159,7 +171,7 @@ async function measureGrid(page, name, collectionsVisible = true) {
       close(left.bottom, right.bottom, 'cards in a row share the same bottom')
       close(right.left - left.right, geometry.gap, 'column gutter is consistent')
     }
-    const rows = collectionsVisible ? [[0, 1], [2, 3], [4, 5]] : [[0, 1], [2], [3, 4]]
+    const rows = collectionsVisible ? [[0, 1], [2, 3], [4, 5]] : [[0, 1], [2], [3]]
     for (let index = 1; index < rows.length; index++) {
       close(geometry.cards[rows[index][0]].top - geometry.cards[rows[index - 1][0]].bottom, geometry.gap, 'row gutter is consistent')
     }
@@ -279,6 +291,36 @@ async function checkNavigation(page, theme) {
   assert.equal(await page.locator('[data-segment="future"] tbody tr').count(), 1, 'Future-month navigation lists its payment in future')
 }
 
+async function checkCompositionBilling(page, theme) {
+  await render(page, 'composition', theme, 'reader')
+  const card = page.locator('.work-composition-card')
+  const panel = card.locator('.work-composition-billing')
+  const repair = card.getByRole('button', { name: /Service de alarma/ })
+  assert.match(await panel.innerText(), /Seleccioná un tipo de servicio/)
+  await repair.focus()
+  await page.keyboard.press('Enter')
+  assert.match(await panel.innerText(), /6\.000,00/)
+  assert.match(await panel.innerText(), /pendientes de cobro/)
+  assert.equal(await repair.getAttribute('aria-pressed'), 'true')
+  const expansionArc = card.locator('.work-donut-segment').filter({ hasText: 'Adicional de alarma' })
+  await expansionArc.scrollIntoViewIfNeeded()
+  const point = await expansionArc.evaluate(segment => {
+    const midpoint = segment.getPointAtLength(segment.getTotalLength() / 2).matrixTransform(segment.getScreenCTM())
+    return { x: midpoint.x, y: midpoint.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  assert.match(await panel.innerText(), /Adicional de alarma[\s\S]*9\.500,00/)
+  assert.equal(await repair.getAttribute('aria-pressed'), 'false')
+  await page.getByLabel('Mes de análisis').fill('2026-09')
+  assert.match(await panel.innerText(), /Seleccioná un tipo de servicio/)
+  await card.getByRole('button', { name: /Adicional de alarma/ }).click()
+  assert.match(await panel.innerText(), /2\.000,00/)
+  await page.evaluate(() => window.setDashboardCollectionsAccess('noFinancial'))
+  await page.waitForFunction(() => document.querySelector('.app-shell')?.dataset.qaAccess === 'noFinancial')
+  assert.equal(await panel.count(), 0)
+  assert(!/2\.000|facturaci[oó]n/i.test(await card.innerText()))
+}
+
 async function checkPermissions(page, theme, width) {
   for (const access of ['summary', 'noFinancial', 'noCollections']) {
     await render(page, 'current', theme, access)
@@ -324,6 +366,9 @@ async function checkPermissions(page, theme, width) {
       await page.addScriptTag({ content: js })
       await page.waitForFunction(() => typeof window.renderDashboardCollections === 'function')
       for (const theme of themes) {
+        await checkCompositionBilling(page, theme)
+        assert.deepEqual(await page.evaluate(() => window.__qaWrites), [], 'Inspecting billing never changes a service or payment')
+        if (compositionOnly) continue
         const scenarios = [1440, 390, 320].includes(width) ? ['current', 'past', 'future', 'empty', 'large'] : ['current']
         for (const scenario of scenarios) {
           await render(page, scenario, theme)
@@ -339,6 +384,10 @@ async function checkPermissions(page, theme, width) {
       await context.close()
     }
     assert.deepEqual(errors, [], 'No browser runtime errors')
+    if (compositionOnly) {
+      console.log(`Work composition: monthly category billing, chart and keyboard interactions and permission revocation passed for ${widths.length * themes.length} viewport/theme combinations.`)
+      return
+    }
     fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({ results, errors, attemptedRequests }, null, 2))
     console.log(`Dashboard collections: ${results.length} layout/theme/scenario checks passed; month navigation, permission revocation and assignment scope preserved; no browser errors or writes.`)
   } finally { await browser.close() }

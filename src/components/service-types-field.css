@@ -17,3 +17,4 @@
 :is(body.dark, [data-theme='dark']) .service-types-options > label:hover { background: #284936; }
 
 .service-types-options > label > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.service-types-options .service-type-description { display: block; margin-top: 2px; color: var(--ap-muted, inherit); font-size: 11px; font-weight: 400; }

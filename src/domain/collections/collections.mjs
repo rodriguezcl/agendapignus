@@ -1,4 +1,5 @@
 import { serviceRecordFingerprint } from '../history/service-concurrency.mjs'
+import { serviceChargesMatchAmount } from '../services/multi-service.mjs'
 
 // Fixed rollout date agreed with administration. Never use a moving "today"
 // cutoff: an unpaid service must remain visible on subsequent days.
@@ -119,7 +120,11 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
     ...(receiptUploaded ? { receipt, receipts } : {}),
     ...(input.action === 'confirm' ? { confirmedAt: now, confirmedBy: actor } : {})
   }
-  const patch = input.action === 'receipt' ? {} : { amount, paymentMethod: next.paymentMethod, serviceCharges: undefined, collectionReview: undefined }
+  // Confirming the same total (or changing only the payment method) does not
+  // change what each service earned. A new total or review needs a new split.
+  const keepCharges = Number(before.amount) === Number(amount) && !collectionNeedsReview(before) &&
+    serviceChargesMatchAmount(before, amount)
+  const patch = input.action === 'receipt' ? {} : { amount, paymentMethod: next.paymentMethod, serviceCharges: keepCharges ? before.serviceCharges : undefined, collectionReview: undefined }
   const after = { ...before, ...patch, collection }
   const related = state.history.filter(record => record === before || (input.action !== 'receipt' && before.serviceJourney && record.serviceJourney?.id === before.serviceJourney.id))
   const recordIds = new Set(related.map(record => String(record.id)))

@@ -6,8 +6,11 @@ const source = fs.readFileSync(path.join(__dirname, '../src/components/ServiceTy
 
 test('el nombre y la casilla comparten una asociación explícita y única por selector', () => {
   assert.ok(source.includes('const id = useId()'))
-  assert.ok(source.includes('htmlFor={`${id}-service-${service.id}`}'))
-  assert.ok(source.includes('id={`${id}-service-${service.id}`} type="checkbox"'))
+  assert.ok(source.includes('const optionId = `${id}-service-${service.id}`'))
+  assert.ok(source.includes('htmlFor={optionId}'))
+  assert.ok(source.includes('id={optionId} type="checkbox"'))
+  assert.ok(source.includes('aria-labelledby={`${optionId}-name`}'))
+  assert.ok(source.includes('id={`${optionId}-name`}>{service.name}'))
   assert.ok(source.includes('disabled={disabled}'))
 })
 

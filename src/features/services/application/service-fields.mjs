@@ -5,6 +5,7 @@ import { serviceTypesFor, serviceChargesComplete } from "../../../domain/service
 import { isEquipmentRetirementName } from "../../../domain/services/equipment-retirement.mjs";
 import { normalizeServiceEstimatedMinutes } from "../../../domain/agenda/service-scheduling.mjs";
 import addressChange from '../../../../api/_lib/address-change.cjs'
+import alarmAddition from '../../../../api/_lib/alarm-addition.cjs'
 
 export const INSTALLATION_ZONES = [
   ['docta', 'Docta Urbanización'],
@@ -86,9 +87,10 @@ export const normalizeFormValue = value => {
 export const serviceExtraAvailability = (service, installationZone = '') => {
   const alarmInstallation = serviceCode(service) === 'alarm-installation'
   const residentialAlarm = alarmInstallation && installationZone === 'residencial'
+  const billableAlarmService = alarmAddition.isAlarmRepair(service) || alarmAddition.isAlarmAddition(service)
   const ownershipChange = normalizeServiceName(service?.name).includes('titularidad')
   return {
-    paymentMethod: residentialAlarm || PAYMENT_SERVICE_NAMES.has(normalizeServiceName(service?.name)),
+    paymentMethod: residentialAlarm || billableAlarmService || PAYMENT_SERVICE_NAMES.has(normalizeServiceName(service?.name)),
     monthlyFee: residentialAlarm,
     freezeMonthlyFee: residentialAlarm,
     form: alarmInstallation || ownershipChange
@@ -147,6 +149,7 @@ export const weeklyTaskMissingFields = (task, service) => {
 
 export const serviceColorClass = service => {
   const normalized = String(service || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (alarmAddition.isAlarmAddition(service)) return 'service-upgrade'
   if (isEquipmentRetirementName(normalized)) return 'service-retirement'
   if (normalized.includes('titularidad')) return 'service-ownership'
   if (normalized.includes('camara')) return 'service-cameras'

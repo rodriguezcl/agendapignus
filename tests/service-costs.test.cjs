@@ -3,6 +3,36 @@ const assert = require('node:assert/strict')
 const types = [{ id: 4, name: 'Service de alarma' }, { id: 5, name: 'Service de cámaras' }, { id: 6, name: 'Otro service' }]
 const base = { serviceId: 4, service: types[0].name, serviceTypes: types.slice(0, 2), paymentMethod: 'Efectivo' }
 
+test('un adicional de alarma permite cobrar la ampliación por separado de una reparación', async () => {
+  const { multiServicePatch, serviceChargePatch } = await import('../src/domain/services/multi-service.mjs')
+  const { serviceExtraAvailability, weeklyTaskMissingFields, applicableServiceExtras, serviceColorClass } = await import('../src/features/services/application/service-fields.mjs')
+  const { isAlarmInstallationRecord } = await import('../src/domain/services/installation-metrics.mjs')
+  const { validateCharges, applyResults } = require('../api/_lib/work-completion.cjs')
+  const addition = { id: 'alarm-addition', code: 'alarm-addition', category: 'service', name: 'Adicional de alarma', status: 'Activo' }
+  const repair = types[0]
+  const catalog = [repair, addition]
+  const single = { time: '09:00', customerId: 'c', address: 'Córdoba', phone: '123', detail: 'Agregar un sensor',
+    serviceId: addition.id, service: addition.name, paymentMethod: 'Transferencia', amount: '25000' }
+  assert.deepEqual(serviceExtraAvailability(addition), serviceExtraAvailability(repair))
+  assert.equal(serviceExtraAvailability(addition).paymentMethod, true)
+  assert.deepEqual(weeklyTaskMissingFields({ ...single, amount: '' }, addition), ['monto'])
+  assert.deepEqual(weeklyTaskMissingFields(single, addition), [])
+  assert.equal(applicableServiceExtras(single, addition).amount, '25000')
+  assert.equal(isAlarmInstallationRecord(single, catalog), false)
+  assert.notEqual(serviceColorClass(addition.name), serviceColorClass(repair.name))
+
+  let combined = { ...single, ...multiServicePatch(single, [repair.id, addition.id], catalog) }
+  combined = { ...combined, ...serviceChargePatch(combined, repair.id, '10000') }
+  assert.deepEqual(weeklyTaskMissingFields(combined, repair), [])
+  assert.equal(applicableServiceExtras(combined, repair).amount, '35000')
+  assert.deepEqual(validateCharges(combined), [{ id: repair.id, amount: '10000' }, { id: addition.id, amount: '25000' }])
+  const completed = applyResults(combined, { ...combined, status: 'Completado' }, [
+    { id: repair.id, status: 'pending' }, { id: addition.id, status: 'completed' }
+  ], { id: 't', name: 'Técnico' }, '2026-11-30T13:00:00Z')
+  assert.equal(completed.service, 'Adicional de alarma')
+  assert.equal(completed.amount, '25000')
+})
+
 test('el total surge de los costos, distingue vacío de cero y suma centavos exactos', async () => {
   const { serviceChargePatch, serviceChargesComplete, serviceChargesTotal } = await import('../src/domain/services/multi-service.mjs')
   let task = { ...base, ...serviceChargePatch(base, 4, '0') }

@@ -62,6 +62,27 @@ test('rechaza formularios obsoletos, doble confirmación y montos o medios invá
   assert.throws(() => manageCollection(result.state, fresh, actor), /ya fue confirmado/)
 })
 
+test('conserva el desglose válido al cambiar solo el medio o confirmar, y descarta un desglose obsoleto al rectificar', async () => {
+  const { manageCollection } = await domain
+  const state = fixture()
+  const serviceTypes = [{ id: 's', name: 'Service técnico' }, { id: 'a', name: 'Adicional de alarma' }]
+  const serviceCharges = [{ id: 's', amount: '4000.25' }, { id: 'a', amount: '5999.75' }]
+  Object.assign(state.history[0], { serviceTypes, serviceCharges })
+  Object.assign(state.agenda.teams[0].tasks[0], { serviceTypes, serviceCharges })
+  const corrected = manageCollection(state, await command(state, 'correct', { amount: '10000.00' }), actor)
+  const confirmed = manageCollection(corrected.state, await command(corrected.state, 'confirm', { amount: '10000' }), actor)
+  assert.deepEqual(confirmed.after.serviceCharges, serviceCharges)
+  assert.deepEqual(confirmed.state.agenda.teams[0].tasks[0].serviceCharges, serviceCharges)
+  const changed = manageCollection(confirmed.state, await command(confirmed.state, 'correct', { amount: '9900' }), actor)
+  assert.equal(changed.after.serviceCharges, undefined)
+  for (const extra of [{ collectionReview: {} }, { serviceCharges: [{ id: 's', amount: '10000' }] }]) {
+    const invalid = structuredClone(state)
+    Object.assign(invalid.history[0], extra)
+    const result = manageCollection(invalid, await command(invalid, 'correct', { amount: '10000' }), actor)
+    assert.equal(result.after.serviceCharges, undefined)
+  }
+})
+
 test('el guardado común no puede falsificar, borrar ni cambiar una cobranza gestionada', async () => {
   const { manageCollection } = await domain
   const state = fixture(), result = manageCollection(state, await command(state), actor)

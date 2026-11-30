@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { selectedServiceIds, multiServicePatch } from '../domain/services/multi-service.mjs'
+import alarmAddition from '../../api/_lib/alarm-addition.cjs'
 import './service-types-field.css'
 import { shouldDismissSelector } from './selector-dismiss.mjs'
 
@@ -40,10 +41,17 @@ export default function ServiceTypesField({ task, services, onChange, disabled =
     </button>
     {open && <div id={`${id}-options`} className="service-types-options" role="group" aria-labelledby={`${id}-label`}>
       <small>Marcá una o varias opciones.</small>
-      {options.map(service => <label key={service.id} htmlFor={`${id}-service-${service.id}`}>
-      <input id={`${id}-service-${service.id}`} type="checkbox" checked={selected.includes(String(service.id))} onChange={event => onChange(multiServicePatch(task, event.target.checked ? [...selected, String(service.id)] : selected.filter(id => id !== String(service.id)), services))} />
-      <span>{service.name}</span>
-    </label>)}
+      {options.map(service => {
+        const optionId = `${id}-service-${service.id}`
+        const hasDescription = service.description && (alarmAddition.isAlarmAddition(service) || alarmAddition.isAlarmRepair(service))
+        return <label key={service.id} htmlFor={optionId}>
+          <input id={optionId} type="checkbox" aria-labelledby={`${optionId}-name`} aria-describedby={hasDescription ? `${optionId}-description` : undefined}
+            checked={selected.includes(String(service.id))} onChange={event => onChange(multiServicePatch(task, event.target.checked ? [...selected, String(service.id)] : selected.filter(id => id !== String(service.id)), services))} />
+          <span><span id={`${optionId}-name`}>{service.name}</span>
+            {hasDescription && <small id={`${optionId}-description`} className="service-type-description">{service.description}</small>}
+          </span>
+        </label>
+      })}
       <small>Una sola duración, inicio e informe para todos los tipos seleccionados.</small>
     </div>}
   </fieldset>

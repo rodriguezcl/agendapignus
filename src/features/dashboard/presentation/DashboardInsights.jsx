@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
+import { collectionMoney } from '../../../domain/collections/collections.mjs'
 import './dashboard-insights.css'
 
 const quantity = value => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(value)
@@ -116,17 +117,26 @@ export function WorkCompositionChart({ model, periodLabel }) {
   const id = `work-${useId().replaceAll(':', '')}`
   const [selected, setSelected] = useState(null)
   const [hovered, setHovered] = useState(null)
-  const activeName = hovered ?? selected
+  const selectedItem = model.items.find(item => item.name === selected)
+  const hasBilling = model.items.some(item => item.billedAmount !== undefined)
+  const activeName = selectedItem?.name ?? hovered
   const active = model.items.find(item => item.name === activeName)
-  const circumference = 2 * Math.PI * 76
   const workLabel = model.workCount === 1 ? 'trabajo' : 'trabajos'
-  let offset = 0
+  let angle = 0
   const arcs = model.items.map((item, index) => {
-    const start = offset
-    offset += item.share * circumference
-    return { ...item, index, start, length: item.share * circumference }
+    const start = angle
+    angle += item.share * 2 * Math.PI
+    // Each segment has its own geometry so a click hits only its painted arc.
+    const gap = model.items.length > 1 ? Math.min(1 / 76, (angle - start) / 4) : 0
+    const point = radians => `${100 + 76 * Math.cos(radians)},${100 + 76 * Math.sin(radians)}`
+    const middle = (start + angle) / 2
+    const path = `M${point(start + gap)} A76,76 0 0,1 ${point(middle)} A76,76 0 0,1 ${point(angle - gap)}`
+    return { ...item, index, path }
   })
-  useEffect(() => { setSelected(null); setHovered(null) }, [periodLabel])
+  const toggle = name => {
+    setHovered(null)
+    setSelected(current => current === name ? null : name)
+  }
 
   return <article className="data-card dashboard-chart-card work-composition-card" aria-labelledby={`${id}-title`}>
     <header className="dashboard-chart-heading">
@@ -139,25 +149,34 @@ export function WorkCompositionChart({ model, periodLabel }) {
         <svg className="work-composition-svg" viewBox="0 0 200 200" role="img" aria-labelledby={`${id}-title ${id}-description`} onPointerLeave={() => setHovered(null)}>
           <desc id={`${id}-description`}>{model.workCount} {workLabel} {model.workCount === 1 ? 'completado' : 'completados'}{model.hasMultipleServices ? ` con ${model.serviceCount} prestaciones` : ''}. Las cantidades y porcentajes por tipo se detallan en la leyenda.</desc>
           <circle className="work-donut-track" cx="100" cy="100" r="76" fill="none" strokeWidth="26" />
-          <g transform="rotate(-90 100 100)">{arcs.map(item => <circle key={item.name} className={`work-donut-segment${active && active.name !== item.name ? ' is-muted' : ''}`}
-            style={{ '--slice-color': `var(--insight-slice-${item.index % 8})` }} cx="100" cy="100" r="76" fill="none" strokeWidth={active?.name === item.name ? 32 : 26}
-            strokeDasharray={`${Math.max(.1, item.length - (arcs.length > 1 ? 2 : 0))} ${circumference}`}
-            strokeDashoffset={-item.start} onPointerEnter={() => setHovered(item.name)}>
+          <g transform="rotate(-90 100 100)">{arcs.map(item => <path key={item.name} className={`work-donut-segment${active && active.name !== item.name ? ' is-muted' : ''}`}
+            style={{ '--slice-color': `var(--insight-slice-${item.index % 8})` }} d={item.path} fill="none" strokeWidth={active?.name === item.name ? 32 : 26}
+            onPointerEnter={() => setHovered(item.name)} onClick={() => toggle(item.name)}>
             <title>{item.name}: {quantity(item.count)} ({decimal(item.percentage)}%)</title>
-          </circle>)}</g>
+          </path>)}</g>
           <text className="work-donut-total" x="100" y="99" textAnchor="middle">{quantity(active?.count ?? (model.hasMultipleServices ? model.serviceCount : model.workCount))}</text>
           <text className="work-donut-caption" x="100" y="121" textAnchor="middle">{active ? `${decimal(active.percentage)}% del total` : model.hasMultipleServices ? 'prestaciones' : workLabel}</text>
         </svg>
       </div>
       {model.items.length ? <ul className="work-composition-legend" aria-label="Tipos de servicio">{model.items.map((item, index) => <li key={item.name}>
         <button type="button" className={active?.name === item.name ? 'is-highlighted' : ''} aria-pressed={selected === item.name}
-          title={`Destacar ${item.name}`} style={{ '--slice-color': `var(--insight-slice-${index % 8})` }}
+          title={hasBilling ? `Ver facturación de ${item.name}` : `Destacar ${item.name}`} aria-controls={hasBilling ? `${id}-billing` : undefined}
+          style={{ '--slice-color': `var(--insight-slice-${index % 8})` }}
           onPointerEnter={() => setHovered(item.name)} onPointerLeave={() => setHovered(null)}
-          onClick={() => setSelected(current => current === item.name ? null : item.name)}>
+          onClick={() => toggle(item.name)}>
           <i aria-hidden="true" /><span>{item.name}</span><b>{quantity(item.count)}</b><small>{decimal(item.percentage)}%</small>
         </button>
       </li>)}</ul> : <div className="dashboard-chart-empty"><strong>Sin trabajos completados</strong><span>Los resultados de este mes aparecerán aquí.</span></div>}
     </div>
+    {hasBilling && <div className="work-composition-billing" id={`${id}-billing`} role="status" aria-atomic="true">
+      {selectedItem ? <>
+        <div className="work-billing-summary"><span>Facturación de <b>{selectedItem.name}</b></span><strong>{selectedItem.billedCount ? collectionMoney(selectedItem.billedAmount) : 'Sin importe asignado'}</strong></div>
+        <p>Importes registrados en los trabajos completados del mes, incluidos los pendientes de cobro.</p>
+        {selectedItem.missingAmountCount > 0 && <p>{selectedItem.missingAmountCount === 1 ? 'Un trabajo sin importe determinado.' : `${quantity(selectedItem.missingAmountCount)} trabajos sin importe determinado.`}</p>}
+        {selectedItem.unallocatedCount > 0 && <p>{selectedItem.unallocatedCount === 1 ? 'Un trabajo de este tipo tiene' : `${quantity(selectedItem.unallocatedCount)} trabajos de este tipo tienen`} un importe compartido sin desglosar por tipo de servicio.</p>}
+      </> : <p>Seleccioná un tipo de servicio para ver su facturación.</p>}
+      {selectedItem && model.unallocatedAmount > 0 && <p>Quedan <b>{collectionMoney(model.unallocatedAmount)}</b> sin distribuir entre categorías en el período.</p>}
+    </div>}
     <footer className="dashboard-chart-footer"><p>{model.hasMultipleServices
       ? `${quantity(model.serviceCount)} prestaciones en ${quantity(model.workCount)} ${workLabel}. Un trabajo puede incluir varios tipos; los porcentajes corresponden a las prestaciones.`
       : 'Distribución de los trabajos completados por tipo de servicio.'}</p></footer>

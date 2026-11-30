@@ -44,9 +44,9 @@ export default function DashboardStatusView({ history = [], services = [], custo
       retirements: records.filter(isEquipmentRetirementRecord),
       months: annualChartMonths(history, options),
       projection: dashboardNetProjection(history, options),
-      composition: buildWorkComposition(records)
+      composition: buildWorkComposition(records, { includeBilling: canViewCollections, history, user, customers })
     }
-  }, [history, services, month, year, todayKey])
+  }, [history, services, month, year, todayKey, canViewCollections, user, customers])
   const collections = useMemo(() => canViewCollections
     ? buildCollectionOverview(history, { month, today: todayKey, user, customers })
     : null, [canViewCollections, history, month, todayKey, user, customers])
@@ -68,7 +68,7 @@ export default function DashboardStatusView({ history = [], services = [], custo
     </div>
     <div className={`dashboard-block-grid${canViewCollections ? '' : ' without-collections'}`}>
       <NetProjectionChart model={projection} periodLabel={periodLabel} growthReference={projection.period === 'current' && hasPermission('accounts.view') ? subscriberGrowthPercentages({ baseCount: subscriberCount, netGrowth: projection.netGrowth, projectedNetGrowth: projection.projectedNetGrowth }) : null} />
-      <WorkCompositionChart model={composition} periodLabel={periodLabel} />
+      <WorkCompositionChart key={month} model={composition} periodLabel={periodLabel} />
       <AnnualEvolutionChart months={months} year={year} subtitle="Servicios completados por mes" />
       {collections && <CollectionsOverviewChart model={collections} periodLabel={periodLabel} onOpenCollections={onOpenCollections} />}
       <article className="data-card zone-summary">
