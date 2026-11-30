@@ -703,9 +703,16 @@ if (agendaAfterRebuild) {
   if (JSON.stringify(teams) !== JSON.stringify(agenda.teams)) db.prepare('UPDATE agendas SET data = ? WHERE id = ?').run(JSON.stringify({ ...agenda, teams }), 'current')
 }
 
-function writeAudit(user, action, entity, entityId, before, after) {
+function writeAudit(user, action, entity, entityId, before, after, weekly) {
   const entry = { id: crypto.randomUUID(), at: new Date().toISOString(), user: { id: user.id, name: user.name, email: user.email, role: user.role }, action, entity, entityId, before: auditSafe(before), after: auditSafe(after) }
   db.prepare('INSERT INTO audit_log (id, data) VALUES (?, ?)').run(entry.id, JSON.stringify(entry))
+  const changes = require('./api/_lib/technician-agenda-changes.cjs').agendaChangesForAudit([entry])
+  if (changes.length) {
+    const paused = changes[0].vehicleControl && (weekly
+      ? require('./api/_lib/vehicle-controls-pause.cjs').vehicleControlsPaused(weekly)
+      : db.prepare("SELECT json_extract(data, '$.weekly._vehicleControls.paused') AS paused FROM agendas WHERE id='current'").get()?.paused)
+    if (!paused) require('./api/_lib/technician-agenda-notices.cjs').persistLocalAgendaChanges(db, changes)
+  }
   trimAuditLog()
 }
 
@@ -723,16 +730,16 @@ function savePasswordResetRequests(requests) {
   db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)').run(PASSWORD_RESET_REQUESTS_KEY, JSON.stringify(requests.slice(0, PASSWORD_RESET_REQUESTS_LIMIT)))
 }
 
-function auditChanges(table, records, key, entity, user) {
+function auditChanges(table, records, key, entity, user, weekly) {
   const storedRecords = Array.isArray(table) ? table : rows(table)
   const previous = new Map(storedRecords.map(record => [String(record[key]), record]))
   const incoming = new Map((records || []).map(record => [String(record[key]), record]))
   for (const [id, record] of incoming) {
     const old = previous.get(id)
-    if (!old) writeAudit(user, 'Creó', entity, id, null, record)
-    else if (JSON.stringify(auditSafe(old)) !== JSON.stringify(auditSafe(record))) writeAudit(user, 'Modificó', entity, id, old, record)
+    if (!old) writeAudit(user, 'Creó', entity, id, null, record, weekly)
+    else if (JSON.stringify(auditSafe(old)) !== JSON.stringify(auditSafe(record))) writeAudit(user, 'Modificó', entity, id, old, record, weekly)
   }
-  for (const [id, record] of previous) if (!incoming.has(id)) writeAudit(user, 'Eliminó', entity, id, record, null)
+  for (const [id, record] of previous) if (!incoming.has(id)) writeAudit(user, 'Eliminó', entity, id, record, null, weekly)
 }
 
 /** Devuelve el estado completo que consume la interfaz React al iniciar. */
@@ -1199,7 +1206,7 @@ async function saveState(state, user) {
       const next = applyEmployeeOperation(current, state.operations, user)
       auditChanges(current.employees, next.employees, 'id', 'Empleado', user)
       replaceRows('employees', next.employees, 'id', current.employees)
-      auditChanges(current.history, next.history, 'id', 'Servicio / historial', user)
+      auditChanges(current.history, next.history, 'id', 'Servicio / historial', user, next.agenda?.weekly)
       for (const record of require('./api/_lib/record-changes.cjs').recordChanges(current.history, next.history).changed) db.prepare('INSERT INTO work_history (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data').run(String(record.id), JSON.stringify(record))
       if (JSON.stringify(current.agenda) !== JSON.stringify(next.agenda)) {
         writeAudit(user, 'Modificó', 'Agenda técnica', 'agenda-actual', current.agenda, next.agenda)
@@ -1373,7 +1380,7 @@ async function saveState(state, user) {
     auditChanges([...previousEmployees.values()], securedEmployees, 'id', 'Empleado', user)
     auditChanges(previousState.services, state.services, 'id', 'Tipo de servicio', user)
     auditChanges(previousState.vehicles, state.vehicles, 'id', 'Vehículo', user)
-    auditChanges(previousHistory, normalizedHistory, 'id', 'Servicio / historial', user)
+    auditChanges(previousHistory, normalizedHistory, 'id', 'Servicio / historial', user, nextAgenda.weekly)
     auditChanges(previousState.customers, state.customers, 'customerId', 'Abonado / Cliente', user)
     auditChanges(previousState.reviews, state.reviews, 'id', 'Reseña', user)
     if (JSON.stringify(previousAgenda) !== JSON.stringify(nextAgenda)) writeAudit(user, 'Modificó', 'Agenda técnica', 'agenda-actual', previousAgenda, nextAgenda)
@@ -1879,6 +1886,16 @@ const server = http.createServer((req, res) => {
     if (!isGranular(user) && user.roleCode === 'technician') return exportHistory(res, url.searchParams.get('month') || new Date().toISOString().slice(0, 7), url.searchParams.get('category') || 'residencial', user.id, url.searchParams.get('format') || 'excel')
     if (!isGranular(user) && (user.roleCode === 'supervisor' || !userCan(user, 'history'))) return send(res, 403, { error: 'No tenés permiso para exportar el historial.' })
     return exportHistory(res, url.searchParams.get('month') || new Date().toISOString().slice(0, 7), url.searchParams.get('category') || 'residencial', null, url.searchParams.get('format') || 'excel', user)
+  }
+  if (url.pathname === '/api/technician/agenda-notices') {
+    const user = requireSession(req, res)
+    if (!user) return
+    res.setHeader('Cache-Control', 'private, no-store')
+    const { handleAgendaNotices } = require('./api/_lib/technician-agenda-notices.cjs')
+    const body = req.method === 'POST' ? readJson(req, 1024) : Promise.resolve()
+    return body.then(input => handleAgendaNotices(db, 'db', user, req.method, input))
+      .then(result => send(res, 200, result))
+      .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudieron consultar los avisos de tu agenda.' }))
   }
   if (req.method === 'GET' && url.pathname === '/api/technician/state') {
     const user = requireSession(req, res)

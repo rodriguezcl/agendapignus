@@ -98,7 +98,7 @@ export default function NotificationCenter({ notifications = [], onSelect, userK
           <span className="notification-copy"><strong>{notification.title}</strong><span>{notification.detail}</span></span>
         </button>}) : <div className="notification-empty"><Icon name="check" size={24} /><strong>No hay avisos activos</strong><p>Acá aparecerán los avisos que requieran seguimiento.</p></div>}
       </div>
-      <footer className="notification-footer"><WebPushControls push={push} /><small>Las novedades de Tickets se marcan como leídas al abrir el caso. Los pendientes se mantienen hasta su resolución.</small></footer>
+      <footer className="notification-footer"><WebPushControls push={push} /><small>{readySources?.technicianAgenda ? 'Las novedades de Tickets y los cambios en tu agenda de hoy se marcan como leídos al abrirlos.' : 'Las novedades de Tickets se marcan como leídas al abrir el caso.'} Los demás pendientes se mantienen hasta su resolución.</small></footer>
     </section>}
   </div>
 }

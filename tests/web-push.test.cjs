@@ -24,6 +24,46 @@ test('push detects grouped additions and new ticket messages without re-alerting
   assert.equal(push.newNotices([{id:'ticket:t',target:message.target}],ticketSeen).length,0)
   assert.equal(push.newNotices([{...message,id:'ticket-notice:2'}],ticketSeen).length,1)
 })
+test('los avisos de agenda son privados, identifican cada cambio una vez y vencen a medianoche en Córdoba', () => {
+  const day = '2026-11-30'
+  const change = id => ({ id, title: 'Cuenta privada', detail: 'Domicilio privado', target: { type: 'technician-agenda', day } })
+  const added = change('change-1'), removed = change('change-2')
+  const seen = push.snapshotKeys([added])
+  assert.deepEqual(push.newNotices([added, removed], seen), [removed])
+  const beforeMidnight = new Date('2026-12-01T02:59:40Z')
+  const delivery = push.deviceDelivery([added, removed], 'tech', beforeMidnight)
+  assert.equal(delivery.ttl, 20)
+  assert.equal(delivery.payload.noticeId, added.id)
+  assert.match(delivery.payload.body, /tu agenda de hoy/)
+  assert.doesNotMatch(JSON.stringify(delivery.payload), /Cuenta privada|Domicilio privado/)
+  const afterMidnight = new Date('2026-12-01T03:00:01Z')
+  assert.equal(push.deviceDelivery([removed], 'tech', afterMidnight), null)
+  const ticket = { id: 'ticket:t', target: { type: 'ticket' } }
+  const mixed = push.deviceDelivery([removed, ticket], 'tech', afterMidnight)
+  assert.equal(mixed.payload.noticeId, ticket.id)
+  assert.equal(mixed.ttl, 300)
+})
+test('Push conserva los avisos del técnico al quitarle su último servicio y comprueba su habilitación', async () => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const { persistAgendaChanges } = require('../api/_lib/technician-agenda-notices.cjs')
+  const { argentinaToday } = require('../api/_lib/past-agenda.cjs')
+  const pg = await PGlite.create(), sql = pgliteAdapter(pg)
+  try {
+    await pg.exec('create role anon; create role authenticated;')
+    const now = new Date(), day = argentinaToday(now)
+    const event = { id: 'evt-a', userId: 'tech-a', day, at: now.toISOString(), kind: 'removed', time: '12:30', previousTime: '12:30' }
+    await sql.begin(tx => persistAgendaChanges(tx, [event, { ...event, id: 'evt-b', userId: 'tech-b' }]))
+    const state = { roles: [], employees: [], history: [], agenda: { weekly: {} } }
+    const user = { id: event.userId, roleCode: 'technician', permissions: { __catalogV2: true, 'technical.view': true, 'records.read': true } }
+    const ids = async (actor, when = now) => (await push.notificationsFor(sql, state, actor, when)).map(item => item.id)
+    assert.deepEqual(await ids(user), ['technician-agenda:evt-a'])
+    assert.deepEqual(await ids({ ...user, id: 'tech-b', roleCode: 'custom', technicalEnabled: true }), ['technician-agenda:evt-b'])
+    assert.deepEqual(await ids({ ...user, id: 'tech-c' }), [])
+    assert.deepEqual(await ids({ ...user, roleCode: 'custom', technicalEnabled: false }), [])
+    assert.deepEqual(await ids({ ...user, permissions: { __catalogV2: true } }), [])
+    assert.deepEqual(await ids(user, new Date(now.getTime() + 86400000)), [])
+  } finally { await pg.close() }
+})
 test('PostgreSQL subscriptions: silent enrollment, due dates, ownership, retries, expiry, revocation and inactive users',async()=>{
   const {PGlite}=await import('@electric-sql/pglite'),pg=await PGlite.create(),sql=pgliteAdapter(pg)
   try{

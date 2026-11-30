@@ -12,6 +12,12 @@ async function normalizedShadowIsPrepared(sql) {
 
 async function appendOperationalAudit(sql, entries, { shadowPrepared = false } = {}) {
   if (!entries.length) return
+  let agendaChanges = require('./technician-agenda-changes.cjs').agendaChangesForAudit(entries)
+  if (agendaChanges.some(change => change.vehicleControl)) {
+    const [agenda] = await queryRows(sql, "select (data->'weekly'->'_vehicleControls'->'paused') = 'true'::jsonb as paused from pignus_agendas where id = 'current'")
+    if (agenda?.paused) agendaChanges = agendaChanges.filter(change => !change.vehicleControl)
+  }
+  if (agendaChanges.length) await require('./technician-agenda-notices.cjs').persistAgendaChanges(sql, agendaChanges)
   // One round trip per model, rather than one per event while holding the
   // state revision lock. Preserve first-write legacy / last-write shadow semantics.
   const first = new Map(), last = new Map()

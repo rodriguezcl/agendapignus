@@ -27,7 +27,7 @@ function assertEndpointPermission(user, method, route) {
   }
   if (route === '/cctv') return require(method === 'GET' ? 'cctv.view' : 'cctv.edit')
   if (route === '/followups') return write.requireAny(user, ['followups.view', 'tickets.view'])
-  if (route === '/technician/state') return require('technical.view')
+  if (route === '/technician/state' || route === '/technician/agenda-notices') return require('technical.view')
   if (route === '/technician/start') return require('technical.start')
   if (route === '/technician/status') return write.requireAny(user, ['technical.complete', 'technical.progress', 'technical.cancel', 'technical.reschedule', 'technical.vehicleControl'])
   if (route === '/technician/advance-request') return require('technical.advance')

@@ -1,5 +1,6 @@
 // Stable category colors: independent of urgency, wording and destination permissions.
 export const notificationCategories = {
+  'technician-agenda': { label: 'Cambios en mi agenda', icon: 'calendar', light: '#235db5', dark: '#82b6ff' },
   relocation: { label: 'Cambios de domicilio', icon: 'map', light: '#9a4c20', dark: '#ffc297' },
   registration: { label: 'Formularios de alta', icon: 'audit', light: '#775523', dark: '#eac488' },
   collection: { label: 'Cobranzas', icon: 'wallet', light: '#187047', dark: '#76d6a3' },
@@ -33,6 +34,7 @@ export function notificationAppearance(notification = {}) {
   }[prefix]
   if (prefix === 'pending') category = id.split(':')[1]
   if (!category) category = {
+    'technician-agenda': 'technician-agenda',
     collection: 'collection', ticket: 'ticket', reservation: 'reservation', vehicle: 'insurance',
     'alarm-zones': 'zones', 'softguard-retirement': 'retirement', softguard: 'softguard',
     followup: 'followup', 'advance-request': 'advance', 'password-reset': 'password', 'experience-mail': 'experience'

@@ -70,6 +70,32 @@ test('a specialized shadow failure rolls back its legacy counterpart', async () 
   } finally { await pg.close() }
 })
 
+test('la auditoría del servicio guarda los avisos de hoy y respeta la pausa de Flota', async () => {
+  const pg = await database()
+  try {
+    await pg.exec(`create role anon; create role authenticated;
+      create table pignus_agendas (id text primary key, data jsonb);
+      insert into pignus_agendas values ('current', '{"weekly":{"_vehicleControls":{"paused":true}}}')`)
+    const at = '2026-09-11T18:00:00Z'
+    const job = { ...fixture().history[0], status: 'Pendiente', vehicleControl: false }
+    const create = (id, after) => ({ id, at, action: 'Creó', entity: 'Servicio / historial', entityId: after.id, before: null, after })
+    const service = create('33333333-3333-4333-8333-333333333331', job)
+    const control = create('33333333-3333-4333-8333-333333333332', { ...job, id: 'control', vehicleControl: true })
+    const future = create('33333333-3333-4333-8333-333333333333', { ...job, id: 'future', date: '2026-09-12' })
+    const inbox = () => require('../api/_lib/technician-agenda-notices.cjs').readAgendaNotices(pg, 'sql', 'e', new Date(at))
+    await pg.exec('begin')
+    await appendOperationalAudit(pg, [service, control, future])
+    assert.equal((await inbox()).notifications.length, 1)
+    await pg.exec('rollback')
+    assert.deepEqual((await inbox()).notifications, [])
+    await pg.exec("update pignus_agendas set data = '{}'::jsonb")
+    await pg.exec('begin')
+    await appendOperationalAudit(pg, [service, control, future])
+    await pg.exec('commit')
+    assert.equal((await inbox()).notifications.length, 2)
+  } finally { await pg.close() }
+})
+
 for (const shadowPrepared of [false, true]) test(`audit batches keep exact payloads, retention and replay safety (prepared=${shadowPrepared})`, async () => {
   const pg = await database()
   try {

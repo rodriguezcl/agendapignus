@@ -1,6 +1,8 @@
 const { createHash, hkdfSync, timingSafeEqual, ECDH } = require('node:crypto')
 const policy = require('./permission-catalog.cjs')
 const { userForEmployee, visibleStateForUser } = require('./core.cjs')
+const { canPerformTechnicalServices } = require('./technical-capability.cjs')
+const { argentinaToday } = require('./past-agenda.cjs')
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }) }
 const hash = value => createHash('sha256').update(String(value)).digest('hex')
 
@@ -32,10 +34,23 @@ function newNotices(notices, seen = []) {
   const known = new Set(seen)
   return notices.filter(notice => noticeKeys(notice).some(key => !known.has(key)))
 }
+const isAgendaNotice = notice => notice.target?.type === 'technician-agenda'
 function payloadFor(notices, userId) {
   // No financial amounts, addresses, client names or internal notes on a lock screen.
-  return { title: 'Agenda Pignus', body: notices.length === 1 ? 'Tenés un nuevo aviso pendiente. Tocá para consultarlo.' : `Tenés ${notices.length} nuevos avisos. Tocá para consultarlos.`,
+  const agendaOnly = notices.length > 0 && notices.every(isAgendaNotice)
+  const body = agendaOnly ? 'Cambió tu agenda de hoy. Abrí Mis servicios para ver los cambios.'
+    : notices.length === 1 ? 'Tenés un nuevo aviso pendiente. Tocá para consultarlo.' : `Tenés ${notices.length} nuevos avisos. Tocá para consultarlos.`
+  return { title: 'Agenda Pignus', body,
     noticeId: notices[0]?.id || '', userId: String(userId), tag: `pignus-${hash(userId).slice(0, 20)}` }
+}
+function deviceDelivery(notices, userId, now = new Date()) {
+  // A worker pass can span midnight. Recheck the day immediately before delivery.
+  const today = argentinaToday(now)
+  const current = notices.filter(notice => !isAgendaNotice(notice) || notice.target.day === today)
+  if (!current.length) return null
+  const midnight = Date.parse(`${today}T24:00:00-03:00`)
+  const ttl = current.some(isAgendaNotice) ? Math.min(300, Math.floor((midnight - now.getTime()) / 1000)) : 300
+  return { payload: payloadFor(current, userId), ttl }
 }
 async function notificationsFor(sql, state, user, now = new Date()) {
   const { selectDashboardNotifications } = require('../_vendor/push-notifications.cjs')
@@ -47,12 +62,14 @@ async function notificationsFor(sql, state, user, now = new Date()) {
     const [row] = await sql`select value from pignus_preferences where key='password_reset_requests'`
     try { passwordResetRequests = JSON.parse(row?.value || '[]') } catch { /* malformed legacy preference */ }
   }
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  const today = argentinaToday(now)
   const operational = technicalOnly ? [] : selectDashboardNotifications({ ...projected, weekly: state.agenda?.weekly, user, today, now: now.getTime(), passwordResetRequests })
   const tickets = policy.can(user, 'notifications.tickets') && policy.can(user, 'tickets.view')
     ? (await require('./tickets-http.cjs').storeFor(sql, 'sql').query(user, state, { mode: 'notifications' })).notifications : []
   const registrations=await require('./native-registration.cjs').notices(sql,'sql',state,user)
-  return (await import('../../shared/registration/notifications.mjs')).combineRegistrationNotifications(operational,tickets,registrations)
+  const agenda = canPerformTechnicalServices(user)
+    ? (await require('./technician-agenda-notices.cjs').readAgendaNotices(sql, 'sql', user.id, now)).notifications : []
+  return [...(await import('../../shared/registration/notifications.mjs')).combineRegistrationNotifications(operational,tickets,registrations), ...agenda]
 }
 function currentUser(state, id) {
   const employee = state.employees?.find(item => String(item.id) === String(id) && item.status === 'Activo')
@@ -64,8 +81,8 @@ async function configured(sql) {
   const [config] = await sql`select * from pignus_push_config where id=true`
   return config || null
 }
-async function sendPush(config, subscription, payload) {
-  return require('web-push').sendNotification(subscription, JSON.stringify(payload), { TTL: 300, urgency: 'normal', timeout: 5000,
+async function sendPush(config, subscription, payload, ttl = 300) {
+  return require('web-push').sendNotification(subscription, JSON.stringify(payload), { TTL: ttl, urgency: 'normal', timeout: 5000,
     vapidDetails: { subject: config.subject, publicKey: config.public_key, privateKey: config.private_key } })
 }
 async function request({ sql, user, sessionHash, method, input = {}, readState }) {
@@ -135,8 +152,11 @@ async function processPush({ sql, readState, send = sendPush, select = notificat
       if (fresh.length) {
         const [stillEnabled] = await sql`select id from pignus_push_subscriptions where id=${row.id} and lease_token=${token}`
         if (!stillEnabled) continue
-        await send(config, row.subscription, payloadFor(fresh, user.id))
-        sent++
+        const delivery = deviceDelivery(fresh, user.id)
+        if (delivery) {
+          await send(config, row.subscription, delivery.payload, delivery.ttl)
+          sent++
+        }
       }
       // Retain identities while they remain actionable; resolved notices may become actionable again later.
       await sql`update pignus_push_subscriptions set seen=${sql.json(snapshotKeys(notices))},checked_at=now(),next_attempt_at=now()+interval '55 seconds',lease_until=null,lease_token=null where id=${row.id} and lease_token=${token}`
@@ -148,4 +168,4 @@ async function processPush({ sql, readState, send = sendPush, select = notificat
   }
   return { configured: true, checked, sent, removed, failed }
 }
-module.exports = { hash, workerSecret, workerAuthorized, validateSubscription, noticeKeys, snapshotKeys, newNotices, payloadFor, notificationsFor, currentUser, configured, request, revokeSession, processPush }
+module.exports = { hash, workerSecret, workerAuthorized, validateSubscription, noticeKeys, snapshotKeys, newNotices, payloadFor, deviceDelivery, notificationsFor, currentUser, configured, request, revokeSession, processPush }

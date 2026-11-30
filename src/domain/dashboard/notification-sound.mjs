@@ -1,12 +1,20 @@
-export const notificationSource = notice => notice.target?.type === 'registration' ? 'registration' : notice.target?.type === 'experience-mail' ? 'experience' : notice.target?.type === 'ticket' ? 'tickets' : notice.target?.type === 'password-reset' ? 'password' : 'operational'
+const targetSources = {
+  'technician-agenda': 'technicianAgenda',
+  registration: 'registration',
+  'experience-mail': 'experience',
+  ticket: 'tickets',
+  'password-reset': 'password'
+}
+const readyByDefault = { operational: true, tickets: true, password: true, experience: true, registration: true, technicianAgenda: true }
+export const notificationSource = notice => targetSources[notice.target?.type] || 'operational'
 
 // Track identities, not text or counts: resolving a notice is not a new event.
 // Each independent request establishes its own silent initial snapshot.
 export function createNotificationSoundTracker() {
   const initialized = new Set(), seen = new Set()
-  return (notifications, ready = { operational: true, tickets: true, password: true, experience: true, registration: true }) => {
+  return (notifications, ready = readyByDefault) => {
     let arrivals = 0
-    for (const source of ['operational', 'tickets', 'password', 'experience', 'registration']) {
+    for (const source of Object.keys(readyByDefault)) {
       if (!ready[source]) { initialized.delete(source); continue }
       for (const notice of notifications.filter(item => notificationSource(item) === source)) {
         const keys = notice.soundKeys || [notice.id]

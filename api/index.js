@@ -1486,6 +1486,12 @@ module.exports = async function handler(req, res) {
     }
     if (req.method === 'GET' && ['/state', '/state/revision'].includes(route)) await processExpiredMonthlyMeetings(sql)
     if (req.method === 'GET' && route === '/state/revision') return send(res, 200, { revision: await readRevision(sql) })
+    if (route === '/technician/agenda-notices') {
+      res.setHeader('Cache-Control', 'private, no-store')
+      const { handleAgendaNotices } = require('./_lib/technician-agenda-notices.cjs')
+      try { return send(res, 200, await handleAgendaNotices(sql, 'sql', session.user, req.method, req.method === 'POST' ? requestBody(req) : null)) }
+      catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudieron consultar los avisos de tu agenda.' }) }
+    }
     if (req.method === 'GET' && route === '/technician/state') {
       if (!canPerformTechnicalServices(session.user)) return send(res, 403, { error: 'La cuenta no está habilitada para realizar servicios técnicos.' })
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())

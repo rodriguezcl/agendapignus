@@ -7,6 +7,7 @@ La campana permite activar, desactivar y enviar una prueba desde **Notificacione
 - La primera activación solicita el permiso del sistema mediante un clic. No se solicita al iniciar sesión.
 - El sistema operativo controla la presentación, el sonido y las restricciones de entrega. No se garantiza entrega instantánea ni que un modo de concentración permita mostrar el aviso.
 - La primera suscripción toma los pendientes existentes como referencia silenciosa. Se avisan las novedades posteriores; abrir la bandeja no confirma cobranzas ni resuelve servicios.
+- En **Mis servicios**, el técnico encuentra en la campana los cambios en sus asignaciones del día. Para recibir el aviso también con la aplicación cerrada, debe activar **Notificaciones del dispositivo** en ese navegador. Las novedades de agenda vencen al terminar el día en Córdoba.
 - La plataforma permite una sola sesión activa por cuenta. El cierre explícito de esa sesión revoca sus suscripciones, incluidas las que quedaron asociadas a una sesión anterior vencida. El reemplazo de una sesión al ingresar en otro dispositivo revoca las suscripciones de la sesión desplazada. La caducidad por inactividad permite seguir recibiendo avisos genéricos mientras la cuenta continúe activa.
 
 ## Servidor
