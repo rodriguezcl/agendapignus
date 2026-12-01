@@ -87,6 +87,7 @@
 .cctv-form { display: grid; gap: 16px; padding: 18px; border: 1px solid var(--ap-border, #d6dde5); border-radius: 8px; background: var(--ap-surface-alt, #f7f8fa); min-width: 0; }
 .cctv-form > fieldset { display: grid; gap: 16px; min-width: 0; padding: 0; margin: 0; border: 0; }
 .cctv-form > button, .cctv-form > fieldset > button { justify-self: start; }
+.cctv-contact-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
 .cctv-file-field { display: grid; gap: 8px; min-width: 0; }
 .cctv-file-field input[type='file'] { padding: 8px; }
 .cctv-file-field .cctv-inline-actions > span { overflow-wrap: anywhere; }

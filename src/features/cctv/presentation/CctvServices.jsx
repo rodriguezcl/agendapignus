@@ -12,6 +12,13 @@ import EquipmentEditor from './EquipmentEditor.jsx'
 import CctvAccountTickets from './CctvAccountTickets.jsx'
 import './cctv.css'
 
+const CONTACT_FIELDS = [
+  ['phone', 'Teléfono de la cuenta', 'tel', 80],
+  ['email', 'Correo electrónico', 'email', 254],
+  ['contactName', 'Nombre del contacto', 'text', 160],
+  ['contactPhone', 'Teléfono del contacto', 'tel', 80]
+]
+
 const TABS = {
   general: {
     label: 'Datos generales',
@@ -132,12 +139,14 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
   const [newsSearch, setNewsSearch] = useState(''), [newsFrom, setNewsFrom] = useState(''), [newsTo, setNewsTo] = useState('')
   const [planToReplace, setPlanToReplace] = useState(null)
   const [requirementDraft, setRequirementDraft] = useState(null)
+  const [contactDraft, setContactDraft] = useState({})
   const planForm = useRef(null)
   const [busy, setBusy] = useState(false), [fileBusy, setFileBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [conflict, setConflict] = useState(false)
   const baseline = useRef(draftsFor(initialData?.dossier)), busyRef = useRef(false), alive = useRef(true), attempts = useRef(null)
   const tabId = useId()
   if (!attempts.current) attempts.current = createCctvCommandSession()
-  const dirty = Boolean(requirementDraft) || serialize(drafts) !== serialize(baseline.current)
+  const contactDirty = Object.keys(contactDraft).length > 0
+  const dirty = Boolean(requirementDraft) || contactDirty || serialize(drafts) !== serialize(baseline.current)
   useEffect(() => { onDraftStateChange?.({ dirty, busy: busy || fileBusy || loading }); return () => onDraftStateChange?.({ dirty: false, busy: false }) }, [dirty, busy, fileBusy, loading, onDraftStateChange])
   const load = async (preserveDraft = false) => {
     if (busyRef.current) return
@@ -151,6 +160,9 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
       setRequirementDraft(previous => preserveDraft && previous &&
         (previous.value !== currentRequirement || previous.detail.trim() !== currentDetail)
         ? { ...previous, expected: currentRequirement, expectedDetail: currentDetail } : null)
+      setContactDraft(previous => preserveDraft ? Object.fromEntries(Object.entries(previous)
+        .filter(([key, field]) => field.value.trim() !== (result.customer[key] || ''))
+        .map(([key, field]) => [key, { ...field, expected: result.customer[key] || '' }])) : {})
       if (!preserveDraft) { const next = draftsFor(result.dossier); baseline.current = structuredClone(next); setDrafts(next) }
       else {
         const next = rebaseCctvDrafts({ drafts, baseline: baseline.current, dossier: result.dossier })
@@ -181,6 +193,7 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
   }
   const dossier = data?.dossier || {}, customer = data?.customer || {}
   const canEdit = can('cctv.edit') && data?.capabilities?.edit !== false
+  const canEditContact = canEdit && can('records.contact') && data?.capabilities?.editContact === true
   const canDownload = can('cctv.download') && data?.capabilities?.download !== false
   const pending = (dossier.improvements || []).filter(item => !item.completed).length
   const visibleNews = filterCctvNews(dossier.news, { search: newsSearch, from: newsFrom, to: newsTo })
@@ -191,32 +204,51 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
   }, [data])
   const disabled = busy || fileBusy || loading
   const saveDisabled = disabled || conflict
-  const saveRequirement = async event => {
-    event.preventDefault()
-    if (!canEdit || saveDisabled || busyRef.current || !requirementDraft) return
+  const saveAccountFields = async (command, onSuccess, message) => {
+    if (saveDisabled || busyRef.current) return
     busyRef.current = true; setBusy(true); setError(''); setNotice('')
     try {
-      const result = await persistRequirement({
-        customerId,
-        expectedRequirement: requirementDraft.expected,
-        expectedDetail: requirementDraft.expectedDetail,
-        cctvRequirement: requirementDraft.value,
-        cctvRequirementDetail: requirementDraft.detail.trim()
-      })
+      const result = await persistRequirement({ customerId, ...command })
       if (!alive.current) return
       setData(previous => ({ ...previous, customer: result.customer }))
-      setRequirementDraft(null)
-      setNotice('El requerimiento de CCTV se guardó en la cuenta.')
+      onSuccess()
+      setNotice(message)
       onSaved?.()
     } catch (cause) {
       if (!alive.current) return
       const stale = cause.status === 409
       setConflict(stale)
-      setError(stale ? 'El requerimiento cambió. Actualizá la ficha para revisar el valor guardado antes de volver a guardar.' : cause.message || 'No se pudo guardar el requerimiento.')
+      setError(stale ? 'La cuenta cambió. Actualizá la ficha para revisar los valores guardados antes de volver a guardar.' : cause.message || 'No se pudieron guardar los cambios.')
     } finally {
       busyRef.current = false
       if (alive.current) setBusy(false)
     }
+  }
+  const saveRequirement = event => {
+    event.preventDefault()
+    if (!canEdit || !requirementDraft) return
+    void saveAccountFields({
+      expectedRequirement: requirementDraft.expected, expectedDetail: requirementDraft.expectedDetail,
+      cctvRequirement: requirementDraft.value, cctvRequirementDetail: requirementDraft.detail.trim()
+    }, () => setRequirementDraft(null), 'El requerimiento de CCTV se guardó en la cuenta.')
+  }
+  const saveContact = event => {
+    event.preventDefault()
+    if (!canEditContact || !contactDirty) return
+    const fields = Object.entries(contactDraft)
+    const expectedContact = Object.fromEntries(fields.map(([key, field]) => [key, field.expected]))
+    const contact = Object.fromEntries(fields.map(([key, field]) => [key, field.value]))
+    void saveAccountFields({ action: 'saveContact', contact, expectedContact },
+      () => setContactDraft({}), 'Se guardaron los datos de contacto en la cuenta.')
+  }
+  const editContact = (key, value) => {
+    setContactDraft(previous => {
+      const next = { ...previous }
+      if (value === (customer[key] || '')) delete next[key]
+      else next[key] = { value, expected: previous[key]?.expected ?? (customer[key] || '') }
+      return next
+    })
+    setNotice('')
   }
   const usePlan = item => {
     if (!canEdit || disabled) return
@@ -243,7 +275,13 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
     })
     setNotice('')
   }
-  const generalFields = [['Cuenta', customer.account], ['Cliente', customer.name], ['Dirección', customer.address], ['Teléfono', customer.phone], ['Correo electrónico', customer.email], ...[['Contacto', customer.contact], ['Nombre del contacto', customer.contactName], ['Teléfono del contacto', customer.contactPhone]].filter(([, value]) => typeof value === 'string' && value.trim())]
+  const generalFields = [['Cuenta', customer.account], ['Cliente', customer.name], ['Dirección', customer.address]]
+  if (customer.contact?.trim()) generalFields.push(['Contacto', customer.contact])
+  if (!canEditContact) {
+    generalFields.push(['Teléfono', customer.phone], ['Correo electrónico', customer.email])
+    if (customer.contactName?.trim()) generalFields.push(['Nombre del contacto', customer.contactName])
+    if (customer.contactPhone?.trim()) generalFields.push(['Teléfono del contacto', customer.contactPhone])
+  }
   if (!canEdit) {
     generalFields.push(['Requerimiento de CCTV', currentRequirement || 'Sin especificar'])
     if (currentDetail) generalFields.push(['Detalle del requerimiento', currentDetail])
@@ -268,6 +306,17 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
         {tab === 'general' && <>
           <h3>Datos generales</h3>
           <dl className="cctv-data-grid">{generalFields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Sin registrar'}</dd></div>)}</dl>
+          {canEditContact && <form className="cctv-form" onSubmit={saveContact}>
+            <h4>Datos de contacto</h4>
+            <div className="cctv-contact-fields">
+              {CONTACT_FIELDS.map(([key, label, type, limit]) => <label key={key}>{label}
+                <input type={type} maxLength={limit} value={contactDraft[key]?.value ?? customer[key] ?? ''} disabled={disabled}
+                  onChange={event => editContact(key, event.target.value)} />
+                {contactDraft[key] && <small>Valor guardado: {customer[key] || 'Sin registrar'}</small>}
+              </label>)}
+            </div>
+            <button type="submit" className="primary" disabled={saveDisabled || !contactDirty}><Icon name="check" />Guardar datos de contacto</button>
+          </form>}
           {canEdit && <form className="cctv-form" onSubmit={saveRequirement}>
             <CctvRequirementSelect value={selectedRequirement} detail={requirementDraft?.detail ?? currentDetail} disabled={disabled}
               onChange={event => editRequirement(event.target.value, event.target.value === 'Otro' ? currentDetail : '')}

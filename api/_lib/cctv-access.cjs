@@ -26,7 +26,10 @@ function assertCctvAccess(user, state = {}, customerId, { write = false, downloa
   return customer
 }
 function cctvCapabilities(user) {
-  return { edit: policy.roleCode(user) !== 'technician' && policy.can(user, 'cctv.edit'), download: policy.can(user, 'cctv.download') }
+  return { edit: policy.roleCode(user) !== 'technician' && policy.can(user, 'cctv.edit'), download: policy.can(user, 'cctv.download'), editContact: canEditCctvContact(user) }
+}
+function canEditCctvContact(user) {
+  return ['administrator', 'supervisor'].includes(policy.roleCode(user)) && policy.can(user, 'cctv.edit') && policy.can(user, 'records.contact')
 }
 function presentCctvCustomer(customer, user) {
   const result = { customerId: customer.customerId, account: customer.account, name: customer.name, cctvService: true, cctvRequirement: customer.cctvRequirement || '', type: customer.type || '', kind: customer.kind || '' }
@@ -36,4 +39,4 @@ function presentCctvCustomer(customer, user) {
   }
   return result
 }
-module.exports = { assertCctvAccess, listCctvCustomers, cctvCapabilities, presentCctvCustomer }
+module.exports = { assertCctvAccess, listCctvCustomers, cctvCapabilities, canEditCctvContact, presentCctvCustomer }

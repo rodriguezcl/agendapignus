@@ -162,6 +162,27 @@ test('CCTV HTTP real: permisos, expediente privado, PDF, CAS y reintentos por cu
     assert.equal((await api(`/api/cctv/attachments?customerId=a&attachmentId=${attachmentId}`, tech)).status, 404)
     updateFlag(true)
     assert.equal((await json(await api('/api/cctv?customerId=a', admin))).dossier.version, 2)
+    await t.test('Supervisión edita el contacto de cuentas CCTV desde la ficha', async () => {
+      const edit = (cookie, input) => api('/api/cctv/requirement', cookie, {
+        method: 'POST', body: JSON.stringify({ action: 'saveContact', customerId: 'a', ...input })
+      })
+      const contact = { phone: '3519000000', email: 'contacto@ejemplo.test', contactName: 'Portería' }
+      const expectedContact = { phone: '3510000000', email: '', contactName: '' }
+      assert.equal((await edit(tech, { contact, expectedContact })).status, 403)
+      assert.equal((await edit(supervisor, { customerId: 'off', contact, expectedContact })).status, 404)
+      assert.equal((await edit(supervisor, { contact: { account: 'otro' }, expectedContact: { account: 'PIG-9901' } })).status, 400)
+      const saved = await json(await edit(supervisor, { contact, expectedContact }))
+      assert.equal(saved.customer.phone, contact.phone)
+      assert.equal(saved.customer.email, contact.email)
+      assert.equal(saved.customer.contactName, contact.contactName)
+      const account = (await json(await api('/api/state', admin))).customers.find(item => item.customerId === 'a')
+      assert.equal(account.email, contact.email)
+      assert.equal(account.account, 'PIG-9901')
+      const retry = await json(await edit(supervisor, { contact, expectedContact }))
+      assert.equal(retry.revision, saved.revision)
+      assert.equal((await edit(supervisor, { contact: { phone: '3512000000' }, expectedContact })).status, 409)
+    })
+
     await t.test('el requerimiento comparte el dato de Abonados y clientes y del técnico, y detecta ediciones cruzadas', async () => {
       const key = 'Requiere llave de ingreso'
       const save = (cookie, expectedRequirement, cctvRequirement, customerId = 'a', detail = {}) => api('/api/cctv/requirement', cookie, {

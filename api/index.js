@@ -1192,17 +1192,15 @@ async function handleFollowups(req, res, sql, user) {
 }
 
 async function handleCctvRequirement(req, res, sql, user) {
-  const { applyCctvRequirement } = require('./_lib/cctv-requirement.cjs')
+  const { applyCctvAccountEdit } = require('./_lib/cctv-account-edit.cjs')
   const { presentCctvCustomer } = require('./_lib/cctv-access.cjs')
   try {
     const input = requestBody(req)
     const result = await require('./_lib/prepared-catalog-write.cjs').executePreparedCatalogWrite(sql, {
       snapshots: saveSnapshots, audit: appendAudit,
       prepare: current => {
-        const { before, after, state } = applyCctvRequirement(current, input, user)
-        const entries = [auditEntry(user, 'Actualizó el requerimiento de CCTV', 'Abonado / Cliente', String(after.customerId),
-          { cctvRequirement: before.cctvRequirement || '', cctvRequirementDetail: before.cctvRequirementDetail || '' },
-          { cctvRequirement: after.cctvRequirement || '', cctvRequirementDetail: after.cctvRequirementDetail || '' })]
+        const { before, after, state, auditFields, auditAction } = applyCctvAccountEdit(current, input, user)
+        const entries = before === after ? [] : [auditEntry(user, auditAction, 'Abonado / Cliente', String(after.customerId), auditFields(before), auditFields(after))]
         return { next: state, entries, response: { customer: presentCctvCustomer(after, user), state } }
       },
       persist: async (transaction, current, next, revision, projection) => {

@@ -2167,12 +2167,10 @@ const server = http.createServer((req, res) => {
     return readJson(req, 20_000).then(input => {
       db.exec('BEGIN IMMEDIATE')
       try {
-        const { before, after } = require('./api/_lib/cctv-requirement.cjs').applyCctvRequirement(readState(), input, user)
+        const { before, after, auditFields, auditAction } = require('./api/_lib/cctv-account-edit.cjs').applyCctvAccountEdit(readState(), input, user)
         if (before !== after) {
           db.prepare('UPDATE customers SET data = ? WHERE account = ?').run(JSON.stringify(after), before.account)
-          writeAudit(user, 'Actualizó el requerimiento de CCTV', 'Abonado / Cliente', String(before.customerId),
-            { cctvRequirement: before.cctvRequirement || '', cctvRequirementDetail: before.cctvRequirementDetail || '' },
-            { cctvRequirement: after.cctvRequirement, cctvRequirementDetail: after.cctvRequirementDetail || '' })
+          writeAudit(user, auditAction, 'Abonado / Cliente', String(before.customerId), auditFields(before), auditFields(after))
           db.prepare('DELETE FROM preferences WHERE key = ?').run(CUSTOMER_IMPORT_BACKUP_KEY)
           db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)').run('state_revision', String(currentStateRevision() + 1))
         }
