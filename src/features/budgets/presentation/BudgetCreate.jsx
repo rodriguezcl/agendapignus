@@ -3,11 +3,12 @@ import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
 import { accountLabel } from '../budget-api.mjs'
 
-export default function BudgetCreate({ customers, assignees, api, onSaved, onClose }) {
+export default function BudgetCreate({ customers, assignees, api, onSaved, onClose, sourceTicket }) {
   const [search, setSearch] = useState('')
-  const [customer, setCustomer] = useState(null)
+  const [customer, setCustomer] = useState(() => customers.find(item => item.customerId === String(sourceTicket?.customerId)) || null)
   const [responsibles, setResponsibles] = useState([])
-  const [observations, setObservations] = useState('')
+  const [observations, setObservations] = useState(() => sourceTicket?.title || '')
+  const initialDraft = useRef({ customer, observations })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const attempt = useRef(null)
@@ -32,6 +33,7 @@ export default function BudgetCreate({ customers, assignees, api, onSaved, onClo
     setError('')
     try {
       const draft = { customerId: customer?.customerId || '', observations: observations.trim(), assigneeIds: [...responsibles].sort() }
+      if (sourceTicket) draft.ticketId = sourceTicket.id
       const key = JSON.stringify(draft)
       if (attempt.current?.key !== key) attempt.current = { key, commandId: crypto.randomUUID() }
       const { request } = await api.create({ ...draft, commandId: attempt.current.commandId })
@@ -45,8 +47,9 @@ export default function BudgetCreate({ customers, assignees, api, onSaved, onClo
   }
 
   return <EditorModal active title="Nueva solicitud de presupuesto" eyebrow="PRESUPUESTOS" onClose={onClose}
-    busy={busy} dirty={Boolean(observations || responsibles.length || customer || search)}>
+    busy={busy} dirty={Boolean(observations !== initialDraft.current.observations || responsibles.length || customer !== initialDraft.current.customer || search)}>
     {({ requestClose }) => <form className="budget-form" onSubmit={submit}>
+      {sourceTicket && <p className="budget-notice">Solicitud vinculada a {sourceTicket.number}</p>}
       <div className="budget-field">
         {customer ? <>
           <span>Cuenta vinculada</span>

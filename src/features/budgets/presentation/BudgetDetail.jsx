@@ -11,7 +11,7 @@ export function BudgetStatus({ status }) {
 }
 
 export default function BudgetDetail({ id, api, onSaved, onSeen, onClose }) {
-  const { user } = usePermissions()
+  const { user, can } = usePermissions()
   const [request, setRequest] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -71,6 +71,11 @@ export default function BudgetDetail({ id, api, onSaved, onSeen, onClose }) {
     {request && <div className="budget-detail">
       <div className="budget-detail-heading"><strong>{accountLabel(request.customer)}</strong><BudgetStatus status={request.status} /></div>
       <dl className="budget-metadata">
+        {request.ticket && <div><dt>Ticket de origen</dt><dd>
+          {can('tickets.view') && user?.roleCode === 'administrator'
+            ? <button type="button" className="secondary" onClick={() => window.dispatchEvent(new CustomEvent('open-ticket', { detail: { ticketId: request.ticket.id } }))}>Ticket#{request.ticket.number}</button>
+            : `Ticket#${request.ticket.number}`}
+        </dd></div>}
         <div><dt>Solicitada por</dt><dd>{request.createdBy.name}</dd></div>
         <div><dt>Fecha de solicitud</dt><dd>{budgetDate(request.createdAt)}</dd></div>
         <div><dt>Responsables</dt><dd>{request.assignees.map(person => person.name).join(', ')}</dd></div>

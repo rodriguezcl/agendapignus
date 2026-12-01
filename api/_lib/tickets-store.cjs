@@ -628,6 +628,14 @@ function createTicketStore({ sql, db }) {
       .map(item=>({id:item.id,number:item.number,status:item.status,updatedAt:item.updatedAt,form:item.registrationForm||registration.detectRegistrationForm(item.title,item.description)}))
       .filter(item=>item.form)
   }
-  return {ensure,query,run,syncLegacy,syncServices,processSla,attachment,ingestMail,applyDelivery,transaction,registrationInbox}
+  async function budgetSource(user, id) {
+    if (policy.roleCode(user) !== 'administrator') d.fail('Solo Administración puede solicitar presupuestos desde Tickets.', 403)
+    await ensure()
+    const item = await ticket(execute, id)
+    if (!item || String(item.id) !== id) d.fail('Ticket no disponible.', 404)
+    if (item.mergedIntoId || item.status === 'Fusionado') d.fail('Abrí el ticket principal para solicitar un presupuesto.', 409)
+    return { id: String(item.id), number: String(item.number), title: String(item.title || '') }
+  }
+  return {ensure,query,run,syncLegacy,syncServices,processSla,attachment,ingestMail,applyDelivery,transaction,registrationInbox,budgetSource}
 }
 module.exports={createTicketStore,SCHEMA}

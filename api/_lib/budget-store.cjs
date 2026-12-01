@@ -104,7 +104,7 @@ function createBudgetStore(connection, kind) {
     return { ...JSON.parse(row.resolution).file, data: Buffer.from(row.pdf_content) }
   }
 
-  async function create(user, state, input) {
+  async function create(user, state, input, loadTicket) {
     const values = creationFields(input)
     const hash = createHash('sha256').update(JSON.stringify(values)).digest('hex')
     const actor = person(user)
@@ -115,11 +115,12 @@ function createBudgetStore(connection, kind) {
     }
     const previous = await existing()
     if (previous) return previous
+    const ticket = values.ticketId ? await loadTicket(values.ticketId) : null
     const assignees = assigneeOptions(state).filter(assignee => values.assigneeIds.includes(assignee.id))
     if (assignees.length !== values.assigneeIds.length) fail('Seleccioná responsables habilitados para recibir presupuestos.')
     const customer = values.customerId ? customerOptions(user, state).find(customer => customer.customerId === values.customerId) : null
     if (values.customerId && !customer) fail('La cuenta seleccionada no está disponible.', 404)
-    const creation = { observations: values.observations, createdBy: actor, createdAt: new Date().toISOString(), assignees, customer }
+    const creation = { observations: values.observations, createdBy: actor, createdAt: new Date().toISOString(), assignees, customer, ...(ticket ? { ticket } : {}) }
     const id = randomUUID()
     const insert = 'INSERT INTO pignus_budget_requests(id,creator_id,command_id,creation_hash,created_at,creation) VALUES (?,?,?,?,?,?) ON CONFLICT(creator_id,command_id) DO NOTHING RETURNING id'
     const params = [id, actor.id, input.commandId, hash, creation.createdAt, JSON.stringify(creation)]

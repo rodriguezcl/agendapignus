@@ -200,5 +200,24 @@ for (const engine of ['sqlite', 'postgres']) {
       await post(colleague, { action: 'process', id: request.id, file })
       assert.equal((await detail(creator, request.id)).processedBy.id, colleague.id)
     })
+
+    await t.test('Administración puede crear una solicitud vinculada a un ticket existente', async () => {
+      const { storeFor } = require('../api/_lib/tickets-http.cjs')
+      const store = storeFor(connection, kind)
+      await store.ensure()
+      const ticket = { id: 'ticket-budget', number: '1000501', title: 'Cotizar ampliación', status: 'Nuevo', customerId: customer.customerId }
+      const statement = 'INSERT INTO pignus_tickets(id,number,status,updated_at,search_text,data) VALUES (?,?,?,?,?,?)'
+      const params = [ticket.id, ticket.number, ticket.status, new Date().toISOString(), ticket.title, JSON.stringify(ticket)]
+      if (kind === 'db') connection.prepare(statement).run(...params)
+      else await connection.unsafe(require('../api/_lib/ticket-mail-store.cjs').sqlParameters(statement), params)
+      const input = creation({ ticketId: ticket.id, customerId: customer.customerId, ticket: { number: 'inventado' } })
+      await expectStatus(() => post(creator, input), 403)
+      await expectStatus(() => post(otherAdmin, { ...input, ticketId: 'no-existe' }), 404)
+      const request = await post(otherAdmin, input)
+      const reference = { id: ticket.id, number: ticket.number, title: ticket.title }
+      assert.deepEqual(request.ticket, reference)
+      assert.deepEqual((await detail(martin, request.id)).ticket, reference)
+      assert.equal((await post(otherAdmin, input)).id, request.id)
+    })
   })
 }

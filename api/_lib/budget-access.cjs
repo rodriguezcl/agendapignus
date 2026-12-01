@@ -61,7 +61,8 @@ function creationFields(input) {
   })
   if (new Set(ids).size !== ids.length) fail('Seleccioná cada responsable una sola vez.')
   if (input.customerId != null && (!['string', 'number'].includes(typeof input.customerId) || String(input.customerId).length > 200)) fail('La cuenta no es válida.')
-  return { observations, assigneeIds: ids.sort(), customerId: String(input.customerId ?? '').trim() }
+  if (input.ticketId != null && (typeof input.ticketId !== 'string' || !input.ticketId.trim() || input.ticketId.length > 150)) fail('El ticket no es válido.')
+  return { observations, assigneeIds: ids.sort(), customerId: String(input.customerId ?? '').trim(), ...(input.ticketId ? { ticketId: input.ticketId } : {}) }
 }
 
 module.exports = { assertBudgetAccess, assigneeOptions, customerOptions, budgetCustomerScope, creationFields, person, fail }

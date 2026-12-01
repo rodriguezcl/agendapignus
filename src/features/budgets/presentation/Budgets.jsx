@@ -6,21 +6,24 @@ import BudgetCreate from './BudgetCreate.jsx'
 import BudgetDetail, { BudgetStatus } from './BudgetDetail.jsx'
 import './budgets.css'
 
-export default function Budgets({ initialRequestId = '', openRequestKey, onChange, api = budgetApi }) {
+export default function Budgets({ initialRequestId = '', sourceTicket, openRequestKey, onChange, api = budgetApi }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
   const [filter, setFilter] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => sourceTicket || false)
   const [selectedId, setSelectedId] = useState(initialRequestId)
   const [notice, setNotice] = useState('')
   useEffect(() => {
     if (initialRequestId) {
       setCreating(false)
       setSelectedId(initialRequestId)
+    } else if (sourceTicket) {
+      setSelectedId('')
+      setCreating(sourceTicket)
     }
-  }, [initialRequestId, openRequestKey])
+  }, [initialRequestId, openRequestKey, sourceTicket])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -83,7 +86,7 @@ export default function Budgets({ initialRequestId = '', openRequestKey, onChang
       </table>
       {!visible.length && !error && <p className="budget-empty" role="status">{loading ? 'Cargando solicitudes…' : filter ? 'No hay solicitudes con este estado.' : 'Todavía no hay solicitudes de presupuesto.'}</p>}
     </div>
-    {creating && data && <BudgetCreate customers={data.customers} assignees={data.assignees} api={api} onSaved={saved} onClose={() => setCreating(false)} />}
+    {creating && data && <BudgetCreate key={creating?.id || 'new'} sourceTicket={creating === true ? undefined : creating} customers={data.customers} assignees={data.assignees} api={api} onSaved={saved} onClose={() => setCreating(false)} />}
     {selectedId && <BudgetDetail key={selectedId} id={selectedId} api={api} onSaved={saved} onSeen={onChange} onClose={() => setSelectedId('')} />}
   </div>
 }
