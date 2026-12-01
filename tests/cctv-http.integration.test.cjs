@@ -42,7 +42,8 @@ function createFixtureDatabase(filename) {
     const service = { id: 'camera-service', name: 'Service de cámaras', code: 'camera-service', status: 'Activo', category: 'service', estimatedMinutes: 15 }
     put(db, 'services', 'id', service)
     for (const [id, account, cctvService] of [['a', 'PIG-9901', true], ['b', 'PIG-9902', true], ['off', 'PIG-9903', false]]) put(db, 'customers', 'account', {
-      customerId: id, account, cctvService, kind: 'subscriber', type: 'Residencial', name: `CUENTA SINTÉTICA ${id}`, address: 'Calle ficticia 123', street: 'Calle ficticia 123', locality: 'Córdoba', province: 'Córdoba', phone: '3510000000', monthlyFee: 99999, fields: {}
+      customerId: id, account, cctvService, kind: 'subscriber', type: 'Residencial', name: `CUENTA SINTÉTICA ${id}`, address: 'Calle ficticia 123', street: 'Calle ficticia 123', locality: 'Córdoba', province: 'Córdoba', phone: '3510000000', monthlyFee: 99999, fields: {},
+      ...(id === 'b' ? { phone: '-', contactPhone: '3513330000' } : {})
     })
     put(db, 'work_history', 'id', { id: 'assigned-work', customerId: 'a', clientAccount: 'PIG-9901', client: 'PIG-9901 CUENTA SINTÉTICA a', date: '2020-01-07', time: '09:00', estimatedMinutes: service.estimatedMinutes, serviceId: service.id, service: service.name, technicianIds: ['tech'], technicians: ['CCTV tech'], status: 'Completado', technicalStatus: 'Completado', technicalObservation: 'Informe sintético', completedAt: '2020-01-07T13:00:00Z', team: 'Equipo 1' })
     put(db, 'agendas', 'id', { id: 'current', date: '2020-01-07', teams: [], weekly: {} })
@@ -181,6 +182,12 @@ test('CCTV HTTP real: permisos, expediente privado, PDF, CAS y reintentos por cu
       const retry = await json(await edit(supervisor, { contact, expectedContact }))
       assert.equal(retry.revision, saved.revision)
       assert.equal((await edit(supervisor, { contact: { phone: '3512000000' }, expectedContact })).status, 409)
+      assert.equal((await json(await api('/api/cctv?customerId=b', supervisor))).customer.phone, '3513330000')
+      const unified = await json(await edit(supervisor, { customerId: 'b', contact: { phone: '3514440000' }, expectedContact: { phone: '3513330000' } }))
+      assert.equal(unified.customer.phone, '3514440000')
+      const updatedAccount = (await json(await api('/api/state', admin))).customers.find(item => item.customerId === 'b')
+      assert.equal(updatedAccount.phone, '3514440000')
+      assert.equal(updatedAccount.contactPhone, undefined)
     })
 
     await t.test('el requerimiento comparte el dato de Abonados y clientes y del técnico, y detecta ediciones cruzadas', async () => {

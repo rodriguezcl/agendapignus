@@ -31,12 +31,22 @@ function cctvCapabilities(user) {
 function canEditCctvContact(user) {
   return ['administrator', 'supervisor'].includes(policy.roleCode(user)) && policy.can(user, 'cctv.edit') && policy.can(user, 'records.contact')
 }
+function cctvContactPhone(customer) {
+  const phone = typeof customer.phone === 'string' ? customer.phone : ''
+  if (phone.trim() && phone.trim() !== '-') return phone
+  const previous = typeof customer.contactPhone === 'string' ? customer.contactPhone : ''
+  return previous.trim() && previous.trim() !== '-' ? previous : phone
+}
 function presentCctvCustomer(customer, user) {
   const result = { customerId: customer.customerId, account: customer.account, name: customer.name, cctvService: true, cctvRequirement: customer.cctvRequirement || '', type: customer.type || '', kind: customer.kind || '' }
   if (result.cctvRequirement === 'Otro' && customer.cctvRequirementDetail) result.cctvRequirementDetail = customer.cctvRequirementDetail
-  if (policy.can(user, 'records.contact')) for (const key of ['address', 'street', 'locality', 'province', 'phone', 'email', 'contact', 'contactName', 'contactPhone']) {
-    if (typeof customer[key] === 'string') result[key] = customer[key]
+  if (policy.can(user, 'records.contact')) {
+    for (const key of ['address', 'street', 'locality', 'province', 'email', 'contact', 'contactName']) {
+      if (typeof customer[key] === 'string') result[key] = customer[key]
+    }
+    const phone = cctvContactPhone(customer)
+    if (phone || typeof customer.phone === 'string') result.phone = phone
   }
   return result
 }
-module.exports = { assertCctvAccess, listCctvCustomers, cctvCapabilities, canEditCctvContact, presentCctvCustomer }
+module.exports = { assertCctvAccess, listCctvCustomers, cctvCapabilities, canEditCctvContact, cctvContactPhone, presentCctvCustomer }

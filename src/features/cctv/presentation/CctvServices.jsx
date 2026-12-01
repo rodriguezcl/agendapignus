@@ -13,10 +13,9 @@ import CctvAccountTickets from './CctvAccountTickets.jsx'
 import './cctv.css'
 
 const CONTACT_FIELDS = [
-  ['phone', 'Teléfono de la cuenta', 'tel', 80],
-  ['email', 'Correo electrónico', 'email', 254],
   ['contactName', 'Nombre del contacto', 'text', 160],
-  ['contactPhone', 'Teléfono del contacto', 'tel', 80]
+  ['phone', 'Teléfono del contacto', 'tel', 80],
+  ['email', 'Correo electrónico', 'email', 254]
 ]
 
 const TABS = {
@@ -278,9 +277,8 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
   const generalFields = [['Cuenta', customer.account], ['Cliente', customer.name], ['Dirección', customer.address]]
   if (customer.contact?.trim()) generalFields.push(['Contacto', customer.contact])
   if (!canEditContact) {
-    generalFields.push(['Teléfono', customer.phone], ['Correo electrónico', customer.email])
     if (customer.contactName?.trim()) generalFields.push(['Nombre del contacto', customer.contactName])
-    if (customer.contactPhone?.trim()) generalFields.push(['Teléfono del contacto', customer.contactPhone])
+    generalFields.push(['Teléfono del contacto', customer.phone], ['Correo electrónico', customer.email])
   }
   if (!canEdit) {
     generalFields.push(['Requerimiento de CCTV', currentRequirement || 'Sin especificar'])

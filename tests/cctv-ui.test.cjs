@@ -228,9 +228,21 @@ test('datos generales incluye contactos y el historial conserva ambos inventario
   const base = { id: 'camera-1', category: 'cctv', kind: 'camera', quantity: 1, details: {}, label: 'Ingreso' }
   data.dossier.activity.push({ id: 'equipment-history', action: 'saveEquipment', at: '2026-11-25T15:05:00Z', author, details: { before: [{ ...base, model: 'Modelo anterior' }], after: [{ ...base, model: 'Modelo nuevo' }] } })
   const { html, document } = render('general', data)
-  for (const text of ['Guardia', 'Persona del ingreso', '222', 'Inventario registrado', 'Inventario anterior', 'Modelo anterior', 'Modelo nuevo']) assert.ok(html.includes(text), text)
+  for (const text of ['Guardia', 'Persona del ingreso', 'Teléfono del contacto', '111', 'Inventario registrado', 'Inventario anterior', 'Modelo anterior', 'Modelo nuevo']) assert.ok(html.includes(text), text)
+  assert.doesNotMatch(html, />222</)
   assert.equal(nodes(document, node => node.name === 'input' || node.name === 'textarea' || node.name === 'select').length, 0)
   assert.doesNotMatch(html, /Quitar equipo|Agregar equipo/)
+})
+
+test('Datos generales ofrece un solo teléfono editable', () => {
+  const data = fixture()
+  data.capabilities.editContact = true
+  data.customer.phone = '3510000000'
+  const { html, document } = render('general', data)
+  const phones = nodes(document, node => node.name === 'input' && node.attribs.type === 'tel')
+  assert.deepEqual(phones.map(node => node.attribs.value), ['3510000000'])
+  assert.match(html, /Teléfono del contacto/)
+  assert.doesNotMatch(html, /Teléfono de la cuenta/)
 })
 
 test('Datos generales permite editar el requerimiento guardado y conserva la vista de consulta', () => {
