@@ -283,6 +283,7 @@ function assertActiveAdministrator(state, previous) {
 }
 
 function assertEmployeeChange(before, after, user, state) {
+  require('./budget-eligibility.cjs').assertBudgetEmployeeChange(before, after, user)
   if (!after) requirePermission(user, 'employees.delete')
   else if (!before) requirePermission(user, 'employees.create')
   const oldRole = state.roles.find(role => id(role.id) === id(before?.roleId))

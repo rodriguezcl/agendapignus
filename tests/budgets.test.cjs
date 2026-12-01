@@ -61,9 +61,21 @@ test('una revocación expresa en el rol quita al responsable de las nuevas solic
   const enabled = { id: 'available', name: 'Habilitado', code: 'custom-enabled', permissions: { __catalogV2: true, 'budgets.view': true } }
   const denied = { id: 'unavailable', name: 'Sin presupuestos', code: 'custom-denied', permissions: { __catalogV2: true, 'accounts.view': true, 'budgets.view': false } }
   const directory = { ...state, roles: [enabled, denied], employees: [
-    { ...martin, roleId: denied.id }, { ...benjamin, roleId: enabled.id }
+    { ...martin, roleId: denied.id, canManageBudgets: true }, { ...benjamin, roleId: enabled.id, canManageBudgets: true }
   ] }
   assert.deepEqual(ids(assigneeOptions(directory)), [benjamin.id])
+})
+
+test('Administración habilita nuevos responsables y puede desmarcar a un responsable inicial', () => {
+  const { assertBudgetEmployeeChange } = require('../api/_lib/budget-eligibility.cjs')
+  const enabled = { ...colleague, canManageBudgets: true }
+  const disabled = { ...martin, canManageBudgets: false }
+  assert.doesNotThrow(() => assertBudgetEmployeeChange(colleague, enabled, otherAdmin))
+  assert.doesNotThrow(() => assertBudgetEmployeeChange(martin, disabled, otherAdmin))
+  assert.throws(() => assertBudgetEmployeeChange(colleague, enabled, creator), { statusCode: 403 })
+  assert.throws(() => assertBudgetEmployeeChange(undefined, enabled, creator), { statusCode: 403 })
+  assert.throws(() => assertBudgetEmployeeChange(enabled, { ...enabled, canManageBudgets: false }, creator), { statusCode: 403 })
+  assert.deepEqual(new Set(ids(assigneeOptions({ employees: [disabled, benjamin, enabled, { ...former, canManageBudgets: true }] }))), new Set([enabled.id, benjamin.id]))
 })
 
 for (const engine of ['sqlite', 'postgres']) {
@@ -72,7 +84,9 @@ for (const engine of ['sqlite', 'postgres']) {
     t.after(close)
     const call = (user, params = {}) => budgetRequest({ connection, kind, state, user, method: 'GET', route: '/budgets', ...params })
     const list = async user => (await call(user)).body
-    const pending = async user => (await call(user, { route: '/budgets/pending' })).body.requests
+    const notices = async user => (await call(user, { route: '/budgets/pending' })).body
+    const pending = async user => (await notices(user)).requests
+    const seen = (user, id) => call(user, { method: 'POST', input: { action: 'markSeen', id } })
     const post = async (user, input) => (await call(user, { method: 'POST', input })).body.request
     const detail = async (user, id) => (await call(user, { query: { id } })).body.request
     const download = async (user, id) => (await call(user, { route: '/budgets/attachment', query: { id } })).file
@@ -134,6 +148,8 @@ for (const engine of ['sqlite', 'postgres']) {
       await expectStatus(() => download(martin, request.id), 404)
       assert.equal((await detail(creator, request.id)).status, 'pending')
       assert.deepEqual(ids(await pending(benjamin)), [request.id])
+      assert.equal((await notices(creator)).completed.some(item => item.id === request.id), false)
+      await seen(creator, request.id)
 
       const completed = await process(benjamin)
       assert.equal(completed.status, 'processed')
@@ -143,6 +159,16 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.equal(completed.file.byteSize, pdf.length)
       assert.equal((await process(benjamin)).processedAt, completed.processedAt)
       await expectStatus(() => process(martin), 409)
+      const readyNotice = (await notices(creator)).completed.find(item => item.id === request.id)
+      assert.equal(readyNotice?.processedBy.id, benjamin.id)
+      for (const user of [martin, benjamin, colleague, otherAdmin]) {
+        assert.deepEqual((await notices(user)).completed, [])
+        await seen(user, request.id)
+      }
+      assert.ok((await notices(creator)).completed.some(item => item.id === request.id))
+      await seen(creator, request.id)
+      await seen(creator, request.id)
+      assert.equal((await notices(creator)).completed.some(item => item.id === request.id), false)
       for (const user of [creator, martin, benjamin, otherAdmin]) {
         assert.deepEqual(await pending(user), [])
         assert.equal(JSON.stringify((await list(user)).requests).includes(file.data), false)
@@ -162,6 +188,17 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.deepEqual(Buffer.from((await download(creator, request.id)).data), pdf)
       assert.deepEqual(await pending(martin), [])
       assert.deepEqual(await pending(benjamin), [])
+    })
+
+    await t.test('una solicitud se puede asignar a tres colaboradores habilitados', async () => {
+      const assigneeIds = [martin.id, benjamin.id, colleague.id]
+      const directory = { ...state, employees: state.employees.map(employee => employee.id === colleague.id
+        ? { ...employee, canManageBudgets: true } : employee) }
+      const { body: { request } } = await call(creator, { state: directory, method: 'POST', input: creation({ assigneeIds }) })
+      assert.deepEqual(new Set(ids(request.assignees)), new Set(assigneeIds))
+      assert.deepEqual(ids(await pending(colleague)), [request.id])
+      await post(colleague, { action: 'process', id: request.id, file })
+      assert.equal((await detail(creator, request.id)).processedBy.id, colleague.id)
     })
   })
 }

@@ -3,7 +3,7 @@ const { storageMode } = require('./storage-router.cjs')
 
 const columns = {
   roles: ['id', 'name', 'code', 'permissions'],
-  employees: ['id', 'name', 'firstName', 'lastName', 'status', 'role', 'roleId', 'technicalEnabled'],
+  employees: ['id', 'name', 'firstName', 'lastName', 'status', 'role', 'roleId', 'technicalEnabled', 'canManageBudgets'],
   customers: ['customerId', 'name', 'account', 'cctvService', 'softguardPresence']
 }
 

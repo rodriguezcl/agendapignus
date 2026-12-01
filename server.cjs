@@ -904,6 +904,10 @@ function authorizedIncomingState(state, user, current = readState()) {
   const canPlan = userCan(user, 'agenda') || userCan(user, 'weekly')
   assertVehicleControlOmissionAuthorized(state, current, user)
   let employees = current.employees
+  if (administrator || userCan(user, 'employees')) {
+    const previousById = new Map(current.employees.map(employee => [String(employee.id), employee]))
+    for (const employee of state.employees || []) require('./api/_lib/budget-eligibility.cjs').assertBudgetEmployeeChange(previousById.get(String(employee.id)), employee, user)
+  }
   if (administrator) employees = state.employees
   else if (userCan(user, 'employees')) {
     const previousById = new Map(current.employees.map(employee => [String(employee.id), employee]))

@@ -13,6 +13,7 @@ export const budgetApi = {
   list: signal => requestJson(endpoint, { signal }, 'No se pudieron cargar las solicitudes de presupuesto.'),
   detail: (id, signal) => requestJson(`${endpoint}?${query(id)}`, { signal }, 'No se pudo abrir la solicitud.'),
   create: command => save({ ...command, action: 'create' }),
+  markSeen: id => save({ action: 'markSeen', id }),
   async process(id, pdf) {
     const { fileName, mimeType, data } = await encodeCctvFile(pdf)
     return save({ action: 'process', id, file: { name: fileName, mimeType, data } })

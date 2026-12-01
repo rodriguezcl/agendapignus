@@ -8,10 +8,17 @@ async function budgetRequest({ connection, kind, user, state, method, route, inp
   if (!stores.has(connection)) stores.set(connection, createBudgetStore(connection, kind))
   const store = stores.get(connection)
   await store.ensure()
-  if (method === 'GET' && route === '/budgets/pending') return { body: { requests: await store.pending(user) } }
+  if (method === 'GET' && route === '/budgets/pending') {
+    const [requests, completed] = await Promise.all([store.pending(user), store.completedNotices(user)])
+    return { body: { requests, completed } }
+  }
   if (method === 'GET' && route === '/budgets/attachment') return { file: await store.attachment(user, query.id) }
   if (route !== '/budgets') fail('Ruta de Presupuestos no disponible.', 404)
   if (method === 'GET' && query.id != null) return { body: { request: await store.detail(user, query.id) } }
+  if (method === 'POST' && input?.action === 'markSeen') {
+    await store.markSeen(user, input.id)
+    return { body: { ok: true } }
+  }
   if (method === 'POST' && input?.action === 'process') return { body: { request: await store.processRequest(user, input) } }
   if (method !== 'GET' && !(method === 'POST' && input?.action === 'create')) fail('Acción de Presupuestos no disponible.', 405)
   const directory = typeof state === 'function' ? await state({ includeCustomers: method === 'GET' || Boolean(input.customerId), customerId: method === 'POST' ? input.customerId : '' }) : state

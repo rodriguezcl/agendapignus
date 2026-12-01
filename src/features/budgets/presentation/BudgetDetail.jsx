@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { accountLabel, budgetDate } from '../budget-api.mjs'
+import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
 
 export function BudgetStatus({ status }) {
   const processed = status === 'processed'
@@ -9,7 +10,8 @@ export function BudgetStatus({ status }) {
   </span>
 }
 
-export default function BudgetDetail({ id, api, onSaved, onClose }) {
+export default function BudgetDetail({ id, api, onSaved, onSeen, onClose }) {
+  const { user } = usePermissions()
   const [request, setRequest] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -32,6 +34,13 @@ export default function BudgetDetail({ id, api, onSaved, onClose }) {
     })
     return () => controller.abort()
   }, [id, api, retry])
+
+  useEffect(() => {
+    if (request?.status !== 'processed' || String(user?.id) !== request.createdBy.id) return
+    void api.markSeen(id).then(onSeen).catch(() => {
+      // If acknowledgment fails, the notice stays available for a later visit.
+    })
+  }, [api, id, onSeen, request, user?.id])
 
   async function process(event) {
     event.preventDefault()

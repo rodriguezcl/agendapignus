@@ -16,7 +16,11 @@ const SCHEMA = [
     request_id TEXT NOT NULL REFERENCES pignus_budget_requests(id), employee_id TEXT NOT NULL,
     PRIMARY KEY(request_id, employee_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS pignus_budget_seen (
+    request_id TEXT PRIMARY KEY REFERENCES pignus_budget_requests(id)
+  )`,
   'CREATE INDEX IF NOT EXISTS pignus_budget_assigned_employee ON pignus_budget_assignees(employee_id, request_id)',
+  'CREATE INDEX IF NOT EXISTS pignus_budget_ready_creator ON pignus_budget_requests(creator_id) WHERE resolution IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS pignus_budget_created ON pignus_budget_requests(created_at, id)'
 ]
 const membership = 'EXISTS (SELECT 1 FROM pignus_budget_assignees a WHERE a.request_id=b.id AND a.employee_id=?)'
@@ -35,10 +39,10 @@ function createBudgetStore(connection, kind) {
   const read = (statement, values = []) => pg ? connection.unsafe(sqlParameters(statement), values) : connection.prepare(statement).all(...values)
   let ready = false
   async function ensure() {
-    if (pg) return ensureCommittedSchema(connection, 'budgets-v1', async tx => {
+    if (pg) return ensureCommittedSchema(connection, 'budgets-v2', async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-budgets-schema-v1'))")
       for (const statement of SCHEMA) await tx.unsafe(statement.replace('pdf_content BLOB', 'pdf_content BYTEA'))
-      for (const table of ['pignus_budget_requests', 'pignus_budget_assignees']) {
+      for (const table of ['pignus_budget_requests', 'pignus_budget_assignees', 'pignus_budget_seen']) {
         await tx.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)
         await tx.unsafe(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`)
         await tx.unsafe(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${table} FROM anon; END IF; IF EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${table} FROM authenticated; END IF; END $$`)
@@ -68,6 +72,21 @@ function createBudgetStore(connection, kind) {
       const { observations, customer, createdBy, createdAt } = JSON.parse(row.creation)
       return { id: row.id, observations, customer, createdBy, createdAt }
     })
+  }
+  async function completedNotices(user) {
+    const rows = await read(`SELECT ${fields} FROM pignus_budget_requests b
+      WHERE b.creator_id=? AND b.resolution IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pignus_budget_seen s WHERE s.request_id=b.id)${newest}`, [String(user.id)])
+    return rows.map(row => {
+      const { id, customer, processedBy, processedAt } = present(row, user)
+      return { id, customer, processedBy, processedAt }
+    })
+  }
+  async function markSeen(user, id) {
+    if (typeof id !== 'string' || !id || id.length > 150) fail('Solicitud de presupuesto no disponible.', 404)
+    await read(`INSERT INTO pignus_budget_seen(request_id)
+      SELECT id FROM pignus_budget_requests WHERE id=? AND creator_id=? AND resolution IS NOT NULL
+      ON CONFLICT(request_id) DO NOTHING RETURNING request_id`, [id, String(user.id)])
   }
   async function lookup(user, id, columns = fields) {
     if (typeof id !== 'string' || !id || id.length > 150) fail('Solicitud de presupuesto no disponible.', 404)
@@ -137,6 +156,6 @@ function createBudgetStore(connection, kind) {
     if (request.processedBy?.id === String(user.id) && pdf.digest === saved.pdf_digest && pdf.fileName === request.file.fileName) return request
     fail('Este presupuesto ya fue procesado. Actualizá la solicitud para consultar el PDF.', 409)
   }
-  return { ensure, list, pending, detail, attachment, create, processRequest }
+  return { ensure, list, pending, completedNotices, markSeen, detail, attachment, create, processRequest }
 }
 module.exports = { createBudgetStore }

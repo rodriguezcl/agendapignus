@@ -84,6 +84,6 @@ export default function Budgets({ initialRequestId = '', openRequestKey, onChang
       {!visible.length && !error && <p className="budget-empty" role="status">{loading ? 'Cargando solicitudes…' : filter ? 'No hay solicitudes con este estado.' : 'Todavía no hay solicitudes de presupuesto.'}</p>}
     </div>
     {creating && data && <BudgetCreate customers={data.customers} assignees={data.assignees} api={api} onSaved={saved} onClose={() => setCreating(false)} />}
-    {selectedId && <BudgetDetail key={selectedId} id={selectedId} api={api} onSaved={saved} onClose={() => setSelectedId('')} />}
+    {selectedId && <BudgetDetail key={selectedId} id={selectedId} api={api} onSaved={saved} onSeen={onChange} onClose={() => setSelectedId('')} />}
   </div>
 }

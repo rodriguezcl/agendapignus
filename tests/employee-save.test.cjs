@@ -50,6 +50,13 @@ test('el guardado de empleado valida permisos, contraseña y duplicados sin toca
   assert.equal(next.employees[0].password, undefined)
   assert.ok(next.employees[0].passwordHash)
   assert.equal(next.employees[0].technicalEnabled, false)
+  assert.equal(applyEmployeeOperation(current, op({ ...record, canManageBudgets: true }), admin).employees[0].canManageBudgets, true)
+  const editor = { roleCode: 'user', permissions: { employees: true } }
+  const granularEditor = { ...editor, permissions: { __catalogV2: true, 'employees.view': true, 'employees.create': true, 'employees.role': true } }
+  for (const actor of [editor, granularEditor]) {
+    assert.throws(() => applyEmployeeOperation(current, op({ ...record, canManageBudgets: true }), actor),
+      { statusCode: 403, message: /Solo Administración/ })
+  }
   assert.throws(() => applyEmployeeOperation(current, op(record), { roleCode: 'operator' }), { statusCode: 403 })
   assert.throws(() => applyEmployeeOperation(current, op({ ...record, password: 'weak' }), admin), /contraseñas/)
   assert.throws(() => applyEmployeeOperation(next, op({ ...record, id: 'another' }), admin), /Ya existe/)

@@ -250,6 +250,10 @@ function authorizeIncomingState(incoming, current, user) {
   const canPlan = userCan(user, 'agenda') || userCan(user, 'weekly')
   assertVehicleControlOmissionAuthorized(incoming, current, user)
   let employees = current.employees
+  if (administrator || userCan(user, 'employees')) {
+    const previousById = new Map(current.employees.map(employee => [String(employee.id), employee]))
+    for (const employee of incoming.employees || []) require('./budget-eligibility.cjs').assertBudgetEmployeeChange(previousById.get(String(employee.id)), employee, user)
+  }
   if (administrator) employees = incoming.employees
   else if (userCan(user, 'employees')) {
     const previousById = new Map(current.employees.map(employee => [String(employee.id), employee]))

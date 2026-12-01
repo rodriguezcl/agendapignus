@@ -1,14 +1,13 @@
 const policy = require('./permission-catalog.cjs')
 const read = require('./granular-read-policy.cjs')
 const { userForEmployee } = require('./core.cjs')
+const { canManageBudgets } = require('./budget-eligibility.cjs')
 
-const responsibleNames = ['martin french', 'benjamin french']
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }) }
 const person = user => ({
   id: String(user.id),
   name: String(user.firstName && user.lastName ? [user.firstName, user.lastName].join(' ') : user.name || 'Usuario')
 })
-const normalizedName = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ')
 
 function assertBudgetAccess(user, state) {
   const employee = state?.employees?.find(item => String(item.id) === String(user?.id))
@@ -19,14 +18,12 @@ function assertBudgetAccess(user, state) {
 
 function assigneeOptions(state) {
   const active = (state.employees || []).filter(employee => employee.id != null && employee.status === 'Activo')
-  return responsibleNames.flatMap(name => {
-    const matches = active.filter(employee => normalizedName(person(employee).name) === name)
-    // A homonym must not silently acquire access to a colleague's requests.
-    if (matches.length !== 1) return []
-    const employee = matches[0]
+  const roles = state.roles || []
+  return active.filter(employee => {
+    if (!canManageBudgets(employee, active, roles)) return false
     const subject = state.roles?.length ? userForEmployee(employee, state.roles) : employee
-    return subject && policy.can(subject, 'budgets.view') ? [person(employee)] : []
-  })
+    return subject && policy.can(subject, 'budgets.view')
+  }).map(person).sort((left, right) => left.name.localeCompare(right.name, 'es', { sensitivity: 'base' }))
 }
 
 function budgetCustomerScope(user) {
@@ -57,7 +54,7 @@ function creationFields(input) {
   if (typeof input.commandId !== 'string' || !/^[\w.-]{1,150}$/.test(input.commandId)) fail('El identificador de la solicitud no es válido.')
   const observations = typeof input.observations === 'string' ? input.observations.trim() : ''
   if (!observations || observations.length > 10000) fail('Completá las observaciones con un máximo de 10.000 caracteres.')
-  if (!Array.isArray(input.assigneeIds) || !input.assigneeIds.length || input.assigneeIds.length > responsibleNames.length) fail('Seleccioná uno o dos responsables.')
+  if (!Array.isArray(input.assigneeIds) || !input.assigneeIds.length) fail('Seleccioná al menos un responsable.')
   const ids = input.assigneeIds.map(id => {
     if (!['string', 'number'].includes(typeof id) || !String(id).trim() || String(id).length > 200) fail('Revisá los responsables seleccionados.')
     return String(id)

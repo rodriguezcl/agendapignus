@@ -19,7 +19,7 @@ export default function useBudgetNotifications({ enabled, userKey }) {
       if (loading || document.hidden) return
       loading = true
       try {
-        const { requests } = await requestJson('/api/budgets/pending', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        const { requests, completed = [] } = await requestJson('/api/budgets/pending', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
         if (controller.signal.aborted) return
         const items = requests.map(request => ({
           id: `budget:${request.id}`,
@@ -27,7 +27,13 @@ export default function useBudgetNotifications({ enabled, userKey }) {
           detail: [request.createdBy?.name, request.observations?.slice(0, 120)].filter(Boolean).join(' · '),
           target: { type: 'budget', id: request.id }
         }))
-        setSnapshot({ userKey, items })
+        const readyNotices = completed.map(request => ({
+          id: `budget-ready:${request.id}`,
+          title: request.customer?.name ? `Presupuesto listo · ${request.customer.name}` : 'Presupuesto listo para descargar',
+          detail: request.processedBy?.name ? `${request.processedBy.name} adjuntó el PDF. Abrí la solicitud para descargarlo.` : 'Abrí la solicitud para descargar el PDF.',
+          target: { type: 'budget', id: request.id }
+        }))
+        setSnapshot({ userKey, items: [...readyNotices, ...items] })
       } catch (error) {
         if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)
       } finally {
