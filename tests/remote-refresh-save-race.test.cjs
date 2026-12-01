@@ -21,6 +21,7 @@ async function harness() {
     lastPersistedSnapshotRef: ref('{}'), stateRevisionRef: ref(10), remoteConflictRevisionRef: ref(null),
     stateRepository: { revision: () => new Promise(resolve => { revisionResolve = resolve }), load: () => new Promise(resolve => { stateResolve = resolve }) },
     pendingRemoteSnapshot: (_, load) => load(), setAuthUser() {}, authUser: {},
+    remoteCheckStatus: { failed() {}, recovered() {} },
     reconcileSessionUser: (_, next) => next, endInvalidatedSession() {},
     applyRemoteState: state => applied.push(state), setNotice: notice => notices.push(notice)
   }

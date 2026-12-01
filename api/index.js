@@ -15,15 +15,19 @@ let meetingCompletionScan = null
 
 async function processExpiredMonthlyMeetings(sql) {
   if (meetingCompletionScan) return meetingCompletionScan
-  meetingCompletionScan = scanExpiredMonthlyMeetings(sql)
+  // Meeting maintenance must not prevent users from reading the agenda revision.
+  meetingCompletionScan = scanExpiredMonthlyMeetings(sql).catch(error => {
+    console.error('No se pudo completar la revisión de reuniones mensuales', error?.code || 'UNKNOWN')
+  })
   try { await meetingCompletionScan } finally { meetingCompletionScan = null }
 }
 
 async function scanExpiredMonthlyMeetings(sql) {
   const scanTime = Date.now()
   if (scanTime - lastMeetingCompletionScan < 60000) return
+  lastMeetingCompletionScan = scanTime
   const history = await require('./_lib/meeting-candidates.cjs').readMeetingCandidates(sql)
-  if (!completeExpiredMonthlyMeetings({ history }).changes.length) { lastMeetingCompletionScan = scanTime; return }
+  if (!completeExpiredMonthlyMeetings({ history }).changes.length) return
   await sql.begin(async transaction => {
     await transaction`set local lock_timeout = '5s'`
     await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
@@ -35,7 +39,6 @@ async function scanExpiredMonthlyMeetings(sql) {
     const actor = { id: 'system', name: 'Sistema', role: 'Sistema' }
     await appendAudit(transaction, result.changes.map(({ previous, next }) => auditEntry(actor, 'Completó automáticamente al finalizar la jornada', 'Servicio / historial', String(next.id), previous, next)))
   })
-  lastMeetingCompletionScan = scanTime
 }
 const { writeProfessionalPdf } = require('../scripts/professional-pdf.cjs')
 const { subscriptionHeaders, subscriptionColumns } = require('./_lib/subscription-report.cjs')

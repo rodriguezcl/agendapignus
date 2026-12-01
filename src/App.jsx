@@ -61,7 +61,7 @@ import { serviceAdvanceRepository } from "./infrastructure/repositories/service-
 import { isAdvanceRequestActive } from "./domain/agenda/advance-request-active.mjs";
 import { serviceTypesLabel } from "./domain/services/multi-service.mjs";
 import { recoverStateRevisionConflict } from "./features/state/application/state-save-conflict.mjs";
-import { canRefreshRemote, REMOTE_EDIT_NOTICE } from "./features/state/application/remote-refresh-policy.mjs";
+import { canRefreshRemote, createRemoteCheckStatus, REMOTE_EDIT_NOTICE } from "./features/state/application/remote-refresh-policy.mjs";
 import { useUnsavedFormFields } from "./features/state/application/useUnsavedFormFields.js";
 import { compactStateBase } from "./features/state/application/compact-state-base.mjs";
 import { historyRecordRepository } from "./infrastructure/repositories/history-record-repository.mjs";
@@ -1133,6 +1133,7 @@ export default function App() {
     let refreshing = false
     let stopped = false
     const pendingRemoteSnapshot = createRevisionSnapshotCache()
+    const remoteCheckStatus = createRemoteCheckStatus(setNotice)
     const refreshRemoteState = async () => {
       // Un PUT de esta misma pestaña aumenta la revisión del servidor antes de
       // que React alcance a actualizar stateRevision. No debe tratarse como un
@@ -1147,16 +1148,7 @@ export default function App() {
       })
       refreshing = true
       try {
-        let data
-        try {
-          data = await stateRepository.revision()
-        } catch (error) {
-          if (error.status === 401) {
-            if (!stopped) endInvalidatedSession(error.message)
-            return
-          }
-          throw error
-        }
+        const data = await stateRepository.revision()
         // A request can finish after our own save started or was acknowledged.
         if (stopped || loggingOutRef.current || confirmedSaveRef.current || pendingStateSaves.current > 0) return
         const remoteRevision = Number(data.revision)
@@ -1181,8 +1173,11 @@ export default function App() {
           remoteConflictRevisionRef.current = null
           if (!stopped) setNotice(previous => previous.startsWith('Hay cambios guardados desde otra sesión') ? '' : previous)
         }
-      } catch {
-        if (!stopped) setNotice('No se pudo comprobar si existen cambios de otra sesión.')
+        if (!stopped) remoteCheckStatus.recovered()
+      } catch (error) {
+        if (stopped || loggingOutRef.current) return
+        if (error?.status === 401) endInvalidatedSession(error.message)
+        else remoteCheckStatus.failed()
       } finally {
         refreshing = false
       }

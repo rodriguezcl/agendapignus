@@ -721,6 +721,7 @@ test('cuenta mixta conserva gestión, informa solamente lo asignado y no aprueba
 test('protege rutas y agrega cabeceras de seguridad', async () => {
   const response = await api('/api/state')
   assert.equal(response.status, 401)
+  assert.equal((await api('/api/state/revision')).status, 401)
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(response.headers.get('x-frame-options'), 'DENY')
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/)
@@ -729,6 +730,9 @@ test('protege rutas y agrega cabeceras de seguridad', async () => {
 test('Supervisor recibe sólo cuentas e historial CCTV y no puede escribir ni exportar', async () => {
   const cookie = await login('qa-supervisor@pignus.test')
   const visible = await state(cookie)
+  const revision = await api('/api/state/revision', cookie)
+  assert.equal(revision.status, 200)
+  assert.deepEqual(await revision.json(), { revision: visible.revision })
 
   assert.equal(visible.history.some(record => record.id === 'qa-history-included'), true)
   assert.equal(visible.history.some(record => record.id === 'qa-history-excluded'), false)

@@ -1,6 +1,22 @@
 import { stateOperations } from './state-operations.mjs'
 
 export const REMOTE_EDIT_NOTICE = 'Hay cambios guardados desde otra sesión. Tenés una edición en curso: guardala o cancelala para actualizar la información.'
+const REMOTE_CHECK_WARNING = 'La actualización automática está demorada. La agenda volverá a comprobar si hay cambios.'
+
+export function createRemoteCheckStatus(setNotice) {
+  let failures = 0
+  return {
+    failed() {
+      failures++
+      if (failures === 3) setNotice(previous => previous || REMOTE_CHECK_WARNING)
+    },
+    recovered() {
+      if (failures >= 3) setNotice(previous => previous === REMOTE_CHECK_WARNING ? '' : previous)
+      failures = 0
+    }
+  }
+}
+
 export function hasPendingStateChanges(current, baseline) {
   if (current === baseline) return false
   if (!current || !baseline) return true

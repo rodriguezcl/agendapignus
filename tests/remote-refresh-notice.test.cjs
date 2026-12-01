@@ -10,13 +10,19 @@ const end = source.indexOf('const refreshWhenVisible =')
 const start = source.lastIndexOf('const refreshRemoteState = async () => {', end)
 assert.ok(start >= 0 && end > start)
 
-async function refresh({ dirty = false, fail = false, repeatThenDiscard = false, hasUnsavedFormFields = () => dirty } = {}) {
+async function refresh({ dirty = false, failures = 0, attempts = 1, initialNotice = '', repeatThenDiscard = false, hasUnsavedFormFields = () => dirty } = {}) {
   const notices = []
   const applied = []
   const state = { revision: 2 }
-  const { canRefreshRemote, REMOTE_EDIT_NOTICE } = await import('../src/features/state/application/remote-refresh-policy.mjs')
+  const { canRefreshRemote, createRemoteCheckStatus, REMOTE_EDIT_NOTICE } = await import('../src/features/state/application/remote-refresh-policy.mjs')
   const { createRevisionSnapshotCache } = await import('../src/domain/shared/revision-snapshot-cache.mjs')
   let downloads = 0
+  let activeNotice = initialNotice
+  const setNotice = notice => {
+    const value = typeof notice === 'function' ? notice(activeNotice) : notice
+    if (value && value !== activeNotice) notices.push(value)
+    activeNotice = value
+  }
   const context = {
     pendingRemoteSnapshot: createRevisionSnapshotCache(),
     canRefreshRemote, REMOTE_EDIT_NOTICE, isReadOnly: false, hasUnsavedFormFields, weeklyNavigationGuard: { current: null },
@@ -24,25 +30,26 @@ async function refresh({ dirty = false, fail = false, repeatThenDiscard = false,
     refreshing: false, stopped: false, pendingStateSaves: { current: 0 },
     document: { visibilityState: 'visible', activeElement: null },
     stateRepository: {
-      revision: async () => { if (fail) throw new Error('offline'); return { revision: 2 } },
+      revision: async () => { if (failures-- > 0) throw new Error('offline'); return { revision: 2 } },
       load: async () => { downloads++; return state }
     },
     stateRevisionRef: { current: 1 }, isSupervisor: false,
     currentSnapshotRef: { current: dirty ? 'edited' : 'saved' },
     lastPersistedSnapshotRef: { current: 'saved' },
     remoteConflictRevisionRef: { current: null },
-    setNotice: notice => { const value = typeof notice === 'function' ? notice('') : notice; if (value) notices.push(value) },
+    remoteCheckStatus: createRemoteCheckStatus(setNotice),
+    setNotice,
     applyRemoteState: value => applied.push(value)
   }
   const run = vm.runInNewContext(source.slice(start, end) + '\nrefreshRemoteState', context)
-  await run()
+  for (let index = 0; index < attempts; index++) await run()
   if (repeatThenDiscard) {
     await run(); await run()
     dirty = false
     context.currentSnapshotRef.current = 'saved'
     await run()
   }
-  return { notices, applied, state, downloads }
+  return { notices, applied, state, downloads, activeNotice }
 }
 
 test('pending remote state is downloaded once and applied after discarding the draft', async () => {
@@ -98,9 +105,24 @@ test('remote refresh keeps local conflict warnings', async () => {
   assert.match(notices[0], /edición en curso: guardala o cancelala/)
 })
 
-test('remote refresh keeps connection error warnings', async () => {
-  const { notices, applied } = await refresh({ fail: true })
-  assert.deepEqual(applied, [])
+test('un fallo temporal se reintenta en silencio', async () => {
+  const { notices, applied, state } = await refresh({ failures: 1, attempts: 2 })
+  assert.deepEqual(notices, [])
+  assert.deepEqual(applied, [state])
+})
+
+test('una demora continua avisa una vez y limpia su aviso al recuperarse', async () => {
+  const { notices, applied, state, activeNotice } = await refresh({ failures: 6, attempts: 7 })
   assert.equal(notices.length, 1)
-  assert.match(notices[0], /No se pudo comprobar/)
+  assert.match(notices[0], /actualización automática está demorada/)
+  assert.deepEqual(applied, [state])
+  assert.equal(activeNotice, '')
+})
+
+test('la demora de la consulta no sustituye un aviso de guardado', async () => {
+  const initialNotice = 'No se guardó el servicio.'
+  const { notices, applied, activeNotice } = await refresh({ failures: 4, attempts: 4, initialNotice })
+  assert.deepEqual(applied, [])
+  assert.deepEqual(notices, [])
+  assert.equal(activeNotice, initialNotice)
 })

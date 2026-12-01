@@ -49,3 +49,30 @@ test('meeting preflight reads small projections from the active storage model', 
     assert.equal(completeExpiredMonthlyMeetings({ history }, '2026-09-25T23:00:00Z').changes.length, 1)
   }
 })
+
+test('un fallo en la revisión de reuniones no bloquea la agenda ni se reintenta en cada consulta', async () => {
+  const fs = require('node:fs')
+  const vm = require('node:vm')
+  const source = fs.readFileSync(require.resolve('../api/index.js'), 'utf8')
+  const start = source.indexOf('let lastMeetingCompletionScan')
+  const end = source.indexOf('const { writeProfessionalPdf }', start)
+  assert.ok(start >= 0 && end > start)
+  let calls = 0
+  let now = 120000
+  const logged = []
+  const processMeetings = vm.runInNewContext(source.slice(start, end) + '\nprocessExpiredMonthlyMeetings', {
+    Date: { now: () => now },
+    console: { error: (_, code) => logged.push(code) },
+    require: () => ({ readMeetingCandidates: async () => {
+      calls++
+      throw Object.assign(new Error('Fallo simulado en el padrón de reuniones'), { code: 'TEST_FAILURE' })
+    } })
+  })
+  await Promise.all([processMeetings(), processMeetings(), processMeetings()])
+  await processMeetings()
+  assert.equal(calls, 1)
+  assert.deepEqual(logged, ['TEST_FAILURE'])
+  now += 60000
+  await processMeetings()
+  assert.equal(calls, 2)
+})

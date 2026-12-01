@@ -1911,6 +1911,11 @@ const server = http.createServer((req, res) => {
     if (require('./api/_lib/conditional-technician-state.cjs').technicianStateUnchanged(Object.fromEntries(url.searchParams), revision, today)) return send(res, 200, { unchanged: true, revision, day: today })
     return send(res, 200, require('./api/_lib/core.cjs').visibleTechnicianStateForUser(readState(), user))
   }
+  if (req.method === 'GET' && url.pathname === '/api/state/revision') {
+    if (!requireSession(req, res)) return
+    res.setHeader('Cache-Control', 'private, no-store')
+    return send(res, 200, { revision: currentStateRevision() })
+  }
   if (req.method === 'GET' && req.url === '/api/state') {
     const user = requireSession(req, res)
     if (!user) return
