@@ -1,0 +1,87 @@
+import React, { useMemo, useRef, useState } from 'react'
+import EditorModal from '../../../components/ui/EditorModal.jsx'
+import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
+import { accountLabel } from '../budget-api.mjs'
+
+export default function BudgetCreate({ customers, assignees, api, onSaved, onClose }) {
+  const [search, setSearch] = useState('')
+  const [customer, setCustomer] = useState(null)
+  const [responsibles, setResponsibles] = useState([])
+  const [observations, setObservations] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const attempt = useRef(null)
+  const submitting = useRef(false)
+  const matches = useMemo(() => {
+    const term = normalizeSearchText(search)
+    if (!term) return []
+    return customers.filter(item => normalizeSearchText(accountLabel(item)).includes(term)).slice(0, 12)
+  }, [customers, search])
+
+  const chooseCustomer = item => {
+    setCustomer(item)
+    setSearch('')
+  }
+  const toggle = id => setResponsibles(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])
+  const ready = observations.trim() && responsibles.length > 0 && !search.trim()
+  async function submit(event) {
+    event.preventDefault()
+    if (!ready || submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const draft = { customerId: customer?.customerId || '', observations: observations.trim(), assigneeIds: [...responsibles].sort() }
+      const key = JSON.stringify(draft)
+      if (attempt.current?.key !== key) attempt.current = { key, commandId: crypto.randomUUID() }
+      const { request } = await api.create({ ...draft, commandId: attempt.current.commandId })
+      onSaved(request)
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+
+  return <EditorModal active title="Nueva solicitud de presupuesto" eyebrow="PRESUPUESTOS" onClose={onClose}
+    busy={busy} dirty={Boolean(observations || responsibles.length || customer || search)}>
+    {({ requestClose }) => <form className="budget-form" onSubmit={submit}>
+      <div className="budget-field">
+        {customer ? <>
+          <span>Cuenta vinculada</span>
+          <div className="budget-customer-choice"><strong>{accountLabel(customer)}</strong>
+            <button type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Quitar cuenta</button>
+          </div>
+        </> : <>
+          <label htmlFor="budget-customer">Cuenta (opcional)</label>
+          <input id="budget-customer" type="search" aria-label="Cuenta (opcional)" value={search} disabled={busy} placeholder="Buscar por código o nombre"
+            onChange={event => setSearch(event.target.value)} />
+          {search.trim() && <div className="budget-customer-results">
+            {matches.map(item => <button type="button" key={item.customerId} className="secondary" disabled={busy}
+              onClick={() => chooseCustomer(item)}>{accountLabel(item)}</button>)}
+            {!matches.length && <p role="status">No se encontraron cuentas.</p>}
+            <button type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Continuar sin cuenta</button>
+          </div>}
+        </>}
+      </div>
+      <label className="budget-field">Observaciones
+        <textarea required rows={5} maxLength={10000} value={observations} disabled={busy}
+          placeholder="Detallá qué necesita el cliente. Si aún no tiene cuenta, incluí su nombre y contacto."
+          onChange={event => setObservations(event.target.value)} />
+      </label>
+      <fieldset className="budget-assignees" disabled={busy}>
+        <legend>Responsables</legend>
+        {assignees.map(person => <label key={person.id}>
+          <input type="checkbox" checked={responsibles.includes(person.id)} onChange={() => toggle(person.id)} />{person.name}
+        </label>)}
+        <small>{assignees.length ? 'Elegí uno o más responsables. Cada uno verá el recordatorio hasta que alguno procese la solicitud con el PDF.' : 'No hay responsables habilitados para recibir solicitudes.'}</small>
+      </fieldset>
+      {error && <p className="budget-error" role="alert">{error}</p>}
+      <div className="budget-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
+        <button className="primary" disabled={busy || !ready}>{busy ? 'Guardando…' : 'Crear solicitud'}</button>
+      </div>
+    </form>}
+  </EditorModal>
+}

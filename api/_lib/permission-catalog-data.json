@@ -36,6 +36,11 @@
       "Reclamos, solicitudes internas, aportes técnicos y conversaciones por correo."
     ],
     [
+      "budgets",
+      "Presupuestos",
+      "Solicitudes de presupuesto, responsables y documentos PDF."
+    ],
+    [
       "collections",
       "Cobranzas",
       "Pendientes, confirmados, búsqueda, filtros, importes y trazabilidad de cambios."
@@ -2105,6 +2110,15 @@
       "note": "Respeta el alcance de servicios del rol. Abrir el aviso no resuelve el caso.",
       "sensitive": false,
       "hidden": true
+    },
+    {
+      "id": "budgets.view",
+      "label": "Crear y consultar solicitudes de presupuesto",
+      "groups": ["budgets"],
+      "all": [],
+      "any": [],
+      "note": "Cada usuario consulta sus solicitudes. Los responsables asignados pueden procesarlas con un PDF y Administración puede consultar todas.",
+      "sensitive": false
     },
     {
       "id": "tickets.view",

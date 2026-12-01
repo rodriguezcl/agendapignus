@@ -2196,6 +2196,22 @@ const server = http.createServer((req, res) => {
       return send(res, 200, result.body)
     }).catch(error => { const failure = productError(error); return send(res, failure.status, failure.body) })
   }
+  if (url.pathname === '/api/budgets' || url.pathname.startsWith('/api/budgets/')) {
+    const user = requireSession(req, res)
+    if (!user) return
+    const { budgetRequest, budgetError, attachmentHeaders } = require('./api/_lib/budgets-http.cjs')
+    res.setHeader('Cache-Control', 'private, no-store')
+    const body = req.method === 'POST' ? readJson(req, 4_300_000).catch(error => {
+      if (error.message === 'Solicitud demasiado grande.') error.statusCode = 413
+      if (error.message === 'Datos inválidos.') error.statusCode = 400
+      throw error
+    }) : Promise.resolve({})
+    const state = options => require('./api/_lib/budget-directory.cjs').readBudgetDirectory(db, 'db', user, options, readState)
+    return body.then(input => budgetRequest({ connection: db, kind: 'db', user, state, method: req.method, route: url.pathname.slice(4), query: Object.fromEntries(url.searchParams), input })).then(result => {
+      if (result.file) { res.writeHead(200, attachmentHeaders(result.file)); return res.end(result.file.data) }
+      return send(res, 200, result.body)
+    }).catch(error => { const failure = budgetError(error); return send(res, failure.status, failure.body) })
+  }
   if (url.pathname === '/api/cctv' || url.pathname === '/api/cctv/attachments') {
     const user = requireSession(req, res)
     if (!user) return

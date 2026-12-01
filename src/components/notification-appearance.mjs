@@ -5,6 +5,7 @@ export const notificationCategories = {
   registration: { label: 'Formularios de alta', icon: 'audit', light: '#775523', dark: '#eac488' },
   collection: { label: 'Cobranzas', icon: 'wallet', light: '#187047', dark: '#76d6a3' },
   ticket: { label: 'Tickets', icon: 'ticket', light: '#235db5', dark: '#82b6ff' },
+  budget: { label: 'Presupuestos', icon: 'audit', light: '#80531b', dark: '#e7be83' },
   reservation: { label: 'Reservas', icon: 'accounts', light: '#08768b', dark: '#6bd5ed' },
   today: { label: 'Pendientes de hoy', icon: 'calendar', light: '#8a6200', dark: '#f3ce67' },
   confirmation: { label: 'Confirmaciones', icon: 'agenda', light: '#5044a5', dark: '#b4a9ff' },
@@ -35,6 +36,7 @@ export function notificationAppearance(notification = {}) {
   if (prefix === 'pending') category = id.split(':')[1]
   if (!category) category = {
     'technician-agenda': 'technician-agenda',
+    budget: 'budget',
     collection: 'collection', ticket: 'ticket', reservation: 'reservation', vehicle: 'insurance',
     'alarm-zones': 'zones', 'softguard-retirement': 'retirement', softguard: 'softguard',
     followup: 'followup', 'advance-request': 'advance', 'password-reset': 'password', 'experience-mail': 'experience'

@@ -56,7 +56,7 @@ export function buildRolePreview(role, { technicalEnabled = false } = {}) {
   if (code === 'administrator') modules.push({ id: 'products', label: 'Productos', description: 'Administrar el catálogo de equipos.', visible: true, reason: '', capabilities: [] })
   const visibleModules = modules.filter(module => module.visible)
   const hiddenModules = modules.filter(module => !module.visible)
-  const portalOnly = technicalConfigured && eligible && visibleModules.every(module => ['technical', 'tickets', 'followups', 'cctv'].includes(module.id))
+  const portalOnly = technicalConfigured && eligible && visibleModules.every(module => ['technical', 'tickets', 'budgets', 'followups', 'cctv'].includes(module.id))
   const readOnly = !hasAnyWrite(subject)
   const helpVisible = !readOnly && !portalOnly
   const navigation = navigationForModules([

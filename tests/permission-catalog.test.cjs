@@ -5,15 +5,27 @@ const custom = permissions => ({ roleCode: 'role-test', role: 'Prueba', permissi
 
 test('catalogue contains unique capabilities with known acyclic prerequisites', () => {
   assert.equal(policy.validateCatalog(), true)
-  assert.equal(policy.CATALOG.length, 166)
-  assert.equal(policy.MODULES.length, 18)
-  assert.equal(policy.PERMISSION_GROUPS.length, 19)
+  assert.equal(policy.CATALOG.length, 167)
+  assert.equal(policy.MODULES.length, 19)
+  assert.equal(policy.PERMISSION_GROUPS.length, 20)
   assert.equal(policy.MODULES.some(([id]) => id === 'notifications'), false)
   assert.equal(policy.PERMISSION_GROUPS.some(([id]) => id === 'notifications'), true)
   assert.equal(policy.BY_ID['notifications.view'], undefined)
   assert.equal(policy.MODULES.some(([id]) => id === 'operationalPlanning'), false)
   assert.equal(policy.PERMISSION_GROUPS.some(([id]) => id === 'operationalPlanning'), true)
   assert.equal(policy.BY_ID['operationalPlanning.view'], undefined)
+})
+test('Presupuestos aparece para usuarios activos con módulos, respeta denegaciones y no necesita acceso a Tickets', () => {
+  for (const roleCode of ['agent', 'operator', 'supervisor', 'technician']) {
+    assert.equal(policy.can({ roleCode, permissions: {} }, 'budgets.view'), true, roleCode)
+    assert.equal(policy.can({ roleCode, permissions: { budgets: false } }, 'budgets.view'), false, roleCode)
+  }
+  assert.equal(policy.can(custom({}), 'budgets.view'), false)
+  assert.equal(policy.can(custom({ 'tickets.view': true }), 'budgets.view'), true)
+  assert.equal(policy.can(custom({ 'tickets.view': true, 'budgets.view': false }), 'budgets.view'), false)
+  const standalone = custom({ 'budgets.view': true, 'tickets.view': false })
+  assert.equal(policy.can(standalone, 'budgets.view'), true)
+  assert.equal(policy.can(standalone, 'tickets.view'), false)
 })
 test('checking a parent grants no child and removing it recursively clears dependants', () => {
   let user = custom({ 'technical.view': true, 'records.read': true, 'technical.start': true, 'technical.advance': true, 'technical.complete': true })

@@ -1460,6 +1460,21 @@ module.exports = async function handler(req, res) {
     }
     if(route === '/sales/bookings')return handleNativeRegistration(req,res,sql,session.user,true)
     if(route === '/registration/forms')return handleNativeRegistration(req,res,sql,session.user)
+    if (route === '/budgets' || route.startsWith('/budgets/')) {
+      const { budgetRequest, budgetError, attachmentHeaders } = require('./_lib/budgets-http.cjs')
+      res.setHeader('Cache-Control', 'private, no-store')
+      try {
+        const state = options => require('./_lib/budget-directory.cjs').readBudgetDirectory(sql, 'sql', session.user, options, () => readState(sql))
+        const result = await budgetRequest({ connection: sql, kind: 'sql', user: session.user, state, method: req.method,
+          route, query: Object.fromEntries(new URL(req.url, 'http://localhost').searchParams), input: req.method === 'POST' ? requestBody(req) : {} })
+        if (result.file) {
+          securityHeaders(res)
+          for (const [key, value] of Object.entries(attachmentHeaders(result.file))) res.setHeader(key, value)
+          return res.status(200).send(result.file.data)
+        }
+        return send(res, 200, result.body)
+      } catch (error) { const failure = budgetError(error); return send(res, failure.status, failure.body) }
+    }
     if (route === '/products' || route === '/products/photo') {
       const { productRequest, productError, photoHeaders } = require('./_lib/product-http.cjs')
       try {

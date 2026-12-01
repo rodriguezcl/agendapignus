@@ -37,7 +37,7 @@ const profiles = [
   }
 ]
 function profileRole(profile) {
-  const keys = [...profile.grants.split(/\s+/).filter(Boolean), ...profile.notifications.split(' ').map(key => `notifications.${key}`)]
+  const keys = ['budgets.view', ...profile.grants.split(/\s+/).filter(Boolean), ...profile.notifications.split(' ').map(key => `notifications.${key}`)]
   for (const key of keys) if (!policy.BY_ID[key]) throw new Error(`Permiso desconocido en ${profile.code}: ${key}`)
   const permissions = { __catalogV2: true, ...Object.fromEntries(policy.CATALOG.map(item => [item.id, keys.includes(item.id)])) }
   const effective = policy.resolvePermissions({ code: profile.code, permissions })

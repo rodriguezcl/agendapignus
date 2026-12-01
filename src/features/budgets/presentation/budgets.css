@@ -1,0 +1,63 @@
+.budgets-module, .budget-detail, .budget-form {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  color: var(--ap-text);
+}
+.budgets-toolbar, .budget-actions, .budget-customer-choice, .budget-detail-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.budgets-toolbar { justify-content: space-between; align-items: end; }
+.budget-actions { justify-content: flex-end; }
+.budget-field { display: grid; gap: 7px; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; }
+.budget-field :is(input, select, textarea) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--ap-border); border-radius: 6px; color: var(--ap-text); background: var(--ap-surface);
+  font: inherit; font-weight: 400;
+}
+.budget-field textarea { resize: vertical; }
+.budgets-table-wrap { border: 1px solid var(--ap-border); border-radius: 8px; background: var(--ap-surface); overflow: auto; }
+.budgets-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.budgets-table th, .budgets-table td { padding: 14px 16px; text-align: left; vertical-align: middle; }
+.budgets-table th { color: var(--ap-muted); background: var(--ap-surface-alt); font-size: 12px; }
+.budgets-table td { border-top: 1px solid var(--ap-border); overflow-wrap: anywhere; }
+.budget-request-summary { max-width: 32ch; }
+.budget-request-summary span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ap-muted); margin-top: 4px; }
+.budget-empty { padding: 16px; color: var(--ap-muted); margin: 0; }
+.budget-status { display: inline-flex; padding: 4px 9px; border-radius: 5px; font-size: 12px; font-weight: 600; }
+.budget-status-pending { color: #714300; background: #fff0cc; }
+.budget-status-done { color: #14613c; background: #dff1e6; }
+.budget-error, .budget-notice { padding: 12px 14px; border: 1px solid var(--ap-border); border-inline-start: 4px solid #b23b3b; border-radius: 6px; margin: 0; background: var(--ap-surface); }
+.budget-notice { border-inline-start-color: #278450; }
+.budget-form, .budget-detail { margin-top: 18px; }
+.budget-assignees { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; padding: 12px 14px; min-width: 0; border: 1px solid var(--ap-border); border-radius: 6px; }
+.budget-assignees legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.budget-assignees label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-height: 36px; }
+.budget-assignees input[type=checkbox] { width: 18px; height: 18px; min-height: 18px; margin: 0; }
+.budget-assignees small { flex-basis: 100%; }
+.budget-assignees small, .budget-field small { color: var(--ap-muted); font-size: 12px; font-weight: 400; }
+.budget-customer-results { display: grid; gap: 5px; max-height: 220px; overflow: auto; }
+.budget-customer-results button { justify-content: flex-start; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.budget-customer-choice, .budget-detail-heading { justify-content: space-between; }
+.budget-metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px),1fr)); gap: 14px; margin: 0; }
+.budget-metadata dt { font-size: 12px; color: var(--ap-muted); }
+.budget-metadata dd { margin: 4px 0 0; }
+.budget-detail h3 { margin: 0 0 8px; font-size: 15px; }
+.budget-observations { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.budget-document, .budget-resolution { border-top: 1px solid var(--ap-border); padding-top: 16px; margin: 0; }
+.budget-document p { color: var(--ap-muted); }
+.budget-document a { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .budgets-toolbar > .budget-actions { flex: 1 1 auto; }
+  .budgets-table :is(tbody, tr, td) { display: block; }
+  .budgets-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .budgets-table tbody tr { padding: 12px; }
+  .budgets-table tbody tr + tr { border-top: 1px solid var(--ap-border); }
+  .budgets-table td { padding: 6px 0; border: 0; }
+  .budgets-table td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--ap-muted); margin-bottom: 3px; }
+  .budget-request-summary { max-width: none; }
+}

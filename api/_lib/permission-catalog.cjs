@@ -57,6 +57,7 @@ function legacySelection(subject) {
   grant('tickets.view tickets.create tickets.comment', operator || supervisor || technical || moduleOn('followups'))
   grant('tickets.customers.all', supervisor)
   grant('tickets.fromService', technical)
+  grant('budgets.view', source['budgets.view'] ?? source.budgets ?? Boolean(subject?.role || subject?.roleCode || subject?.code || subject?.name))
   grant('tickets.scope.assigned', operator || supervisor || technical || moduleOn('followups'))
   grant('records.read records.contact', operator || supervisor || technical || plan || moduleOn('history') || moduleOn('accounts') || moduleOn('collections'))
   grant('records.financial', financial)
@@ -130,6 +131,7 @@ function resolvePermissions(subject) {
   if (roleCode(subject) === 'administrator') return Object.fromEntries(CATALOG.map(item => [item.id, true]))
   if (!isGranular(subject)) return normalizePermissions(legacySelection(subject))
   const selection = { ...rawPermissions(subject) }, code = roleCode(subject)
+  if (!hasOwn(selection, 'budgets.view')) selection['budgets.view'] = MODULES.some(([id]) => selection[`${id}.view`] === true)
   // Existing built-in roles receive the new module once. Explicit choices in
   // the permission editor always win, including a deliberate denial.
   const supervisor = code === 'supervisor' && selection['accounts.view'] === true

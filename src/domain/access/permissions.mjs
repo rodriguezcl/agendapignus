@@ -12,6 +12,7 @@ export const MODULE_PERMISSIONS = [
   ['agenda', 'Agenda del día', 'Crear y editar equipos y servicios'],
   ['collections', 'Cobranzas', 'Consultar pagos pendientes, confirmados y su historial'],
   ['tickets', 'Tickets', 'Reclamos, solicitudes y conversaciones'],
+  ['budgets', 'Presupuestos', 'Solicitar presupuestos y consultar su resolución'],
   ['followups', 'Seguimientos', 'Consultar solicitudes y gestionar acciones sobre clientes'],
   ['history', 'Historial', 'Consultar y gestionar trabajos registrados'],
   ['accounts', 'Abonados y clientes', 'Consultar y administrar abonados y clientes'],

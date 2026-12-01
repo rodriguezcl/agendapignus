@@ -1,0 +1,53 @@
+import { useCallback, useEffect, useState } from 'react'
+import { requestJson } from '../../infrastructure/http/json-request.mjs'
+
+const emptyItems = []
+
+export default function useBudgetNotifications({ enabled, userKey }) {
+  const [snapshot, setSnapshot] = useState(null)
+  const [revision, setRevision] = useState(0)
+  const refresh = useCallback(() => setRevision(value => value + 1), [])
+
+  useEffect(() => {
+    if (!enabled || !userKey) {
+      setSnapshot(null)
+      return
+    }
+    const controller = new AbortController()
+    let loading = false
+    async function load() {
+      if (loading || document.hidden) return
+      loading = true
+      try {
+        const { requests } = await requestJson('/api/budgets/pending', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        if (controller.signal.aborted) return
+        const items = requests.map(request => ({
+          id: `budget:${request.id}`,
+          title: request.customer?.name ? `Presupuesto pendiente · ${request.customer.name}` : 'Presupuesto pendiente',
+          detail: [request.createdBy?.name, request.observations?.slice(0, 120)].filter(Boolean).join(' · '),
+          target: { type: 'budget', id: request.id }
+        }))
+        setSnapshot({ userKey, items })
+      } catch (error) {
+        if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)
+      } finally {
+        loading = false
+      }
+    }
+    void load()
+    const interval = window.setInterval(load, 60000)
+    window.addEventListener('focus', load)
+    window.addEventListener('online', load)
+    document.addEventListener('visibilitychange', load)
+    return () => {
+      controller.abort()
+      window.clearInterval(interval)
+      window.removeEventListener('focus', load)
+      window.removeEventListener('online', load)
+      document.removeEventListener('visibilitychange', load)
+    }
+  }, [enabled, userKey, revision])
+
+  const ready = Boolean(enabled && userKey && snapshot?.userKey === userKey)
+  return { ready, items: ready ? snapshot.items : emptyItems, refresh }
+}

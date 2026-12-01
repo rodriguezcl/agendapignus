@@ -17,6 +17,7 @@ export const NAVIGATION_ITEMS = [
   ['agenda', 'calendar', 'operation'],
   ['history', 'history', 'operation'],
   ['tickets', 'check', 'operation'],
+  ['budgets', 'audit', 'operation'],
   ['myServices', 'tools', 'operation'],
   ['accounts', 'accounts', 'customers'],
   ['cctv', 'cctv', 'customers'],

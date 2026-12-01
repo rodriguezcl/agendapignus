@@ -1,0 +1,26 @@
+const { createBudgetStore } = require('./budget-store.cjs')
+const { assertBudgetAccess, assigneeOptions, customerOptions, fail } = require('./budget-access.cjs')
+const { attachmentHeaders } = require('./tickets-http.cjs')
+
+const stores = new WeakMap()
+async function budgetRequest({ connection, kind, user, state, method, route, input = {}, query = {} }) {
+  assertBudgetAccess(user, typeof state === 'function' ? undefined : state)
+  if (!stores.has(connection)) stores.set(connection, createBudgetStore(connection, kind))
+  const store = stores.get(connection)
+  await store.ensure()
+  if (method === 'GET' && route === '/budgets/pending') return { body: { requests: await store.pending(user) } }
+  if (method === 'GET' && route === '/budgets/attachment') return { file: await store.attachment(user, query.id) }
+  if (route !== '/budgets') fail('Ruta de Presupuestos no disponible.', 404)
+  if (method === 'GET' && query.id != null) return { body: { request: await store.detail(user, query.id) } }
+  if (method === 'POST' && input?.action === 'process') return { body: { request: await store.processRequest(user, input) } }
+  if (method !== 'GET' && !(method === 'POST' && input?.action === 'create')) fail('Acción de Presupuestos no disponible.', 405)
+  const directory = typeof state === 'function' ? await state({ includeCustomers: method === 'GET' || Boolean(input.customerId), customerId: method === 'POST' ? input.customerId : '' }) : state
+  assertBudgetAccess(user, directory)
+  if (method === 'POST') return { body: { request: await store.create(user, directory, input) } }
+  return { body: { requests: await store.list(user), assignees: assigneeOptions(directory), customers: customerOptions(user, directory) } }
+}
+function budgetError(error) {
+  const status = error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500
+  return { status, body: { error: status < 500 ? error.message : 'No se pudo completar la operación de Presupuestos.' } }
+}
+module.exports = { budgetRequest, budgetError, attachmentHeaders }
