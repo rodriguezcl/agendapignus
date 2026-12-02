@@ -27,7 +27,7 @@ export function canEditPlanningFields(can, existing) {
 
 export function canSavePlanningFields(can, existing) {
   return canEditPlanningFields(can, existing) || (existing && [
-    'planning.notes', 'planning.checklist', 'planning.commercial', 'planning.freeze',
+    'planning.commercial', 'planning.freeze',
     'planning.linkAccount', 'planning.reservation.link', 'planning.confirm'
   ].some(can))
 }

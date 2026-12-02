@@ -1,0 +1,10 @@
+.legacy-preparation-details {
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--ap-border);
+  overflow-wrap: anywhere;
+}
+.legacy-preparation-details summary { cursor: pointer; font-weight: 600; }
+.legacy-preparation-details p { white-space: pre-wrap; margin: .5rem 0 0; }
+.legacy-preparation-details ul { padding-inline-start: 1.25rem; margin: .5rem 0 0; }
+.legacy-preparation-details small { color: var(--ap-muted); }

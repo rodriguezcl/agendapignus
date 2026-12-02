@@ -1,4 +1,3 @@
-import { createTaskId } from "../../../infrastructure/browser/identity.mjs";
 import { normalizeServiceName } from "../../../domain/shared/normalization.mjs";
 import { serviceCode, isTrainingService } from "../../../domain/services/service.mjs";
 import { serviceTypesFor, serviceChargesComplete } from "../../../domain/services/multi-service.mjs";
@@ -14,13 +13,19 @@ export const INSTALLATION_ZONES = [
   ['no-monitoreada', 'Residencial sin monitoreo']
 ]
 
-export const createInternalChecklistItem = () => ({ id: createTaskId(), text: '', completed: false })
-
 export const normalizeInternalChecklist = value => Array.isArray(value) ? value.map((item, index) => ({
   id: String(item?.id || `checklist-${index}`),
   text: String(item?.text || ''),
   completed: Boolean(item?.completed)
 })) : []
+
+// Old records can hold the preparation only in history or only in the agenda.
+export function legacyPreparationFields(record) {
+  const fields = {}
+  if (record?.internalNote?.trim()) fields.internalNote = record.internalNote
+  if (record?.internalChecklist?.length) fields.internalChecklist = record.internalChecklist
+  return fields
+}
 
 export const resolveServiceForTask = (task, services = []) => services.find(service => String(service.id) === String(task?.serviceId)) || services.find(service => normalizeServiceName(service.name) === normalizeServiceName(task?.service))
 

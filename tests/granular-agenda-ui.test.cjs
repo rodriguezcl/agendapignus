@@ -12,7 +12,14 @@ test.before(async () => {
   const root = path.resolve(__dirname, '..')
   const contents = `
     export { PermissionsProvider } from './src/presentation/contexts/permissions-context.jsx'
-    export { InternalPreparationFields, ServiceExtraFields, CustomerAutocomplete, ServiceConfirmationButton } from './src/features/agenda/presentation/AgendaFields.jsx'
+    import React from 'react'
+    import ServiceMaterialsSummary from './src/features/services/presentation/ServiceMaterialsSummary.jsx'
+    import { useLegacyPreparationDetails } from './src/features/services/presentation/LegacyPreparationDetails.jsx'
+    export function MaterialsWithArchive({ task }) {
+      const legacyDetails = useLegacyPreparationDetails()
+      return <ServiceMaterialsSummary materials={task.materials}>{legacyDetails(task)}</ServiceMaterialsSummary>
+    }
+    export { ServiceExtraFields, CustomerAutocomplete, ServiceConfirmationButton } from './src/features/agenda/presentation/AgendaFields.jsx'
     export { default as ServicePreparationButton } from './src/components/ServicePreparationButton.jsx'
     export { TechnicianPortal } from './src/features/technicians/presentation/TechnicianPortal.jsx'
     export { AgendaWorkspaceForm } from './src/features/agenda/presentation/DailyAgenda.jsx'
@@ -27,7 +34,7 @@ test.before(async () => {
 const noop = () => {}
 const allow = (...ids) => id => ids.includes(id)
 function user(ids, extra = {}) {
-  return { id: 'tech', roleCode: 'user', name: 'Usuario', permissions: { __catalogV2: true, ...Object.fromEntries(ids.map(id => [id, true])) }, ...extra }
+  return { id: 'tech', roleCode: 'user', name: 'Usuario', permissions: { __catalogV2: true, 'budgets.view': false, ...Object.fromEntries(ids.map(id => [id, true])) }, ...extra }
 }
 const planning = ['weekly.view', 'agenda.view', 'records.read']
 function render(name, ids, props, extra) {
@@ -39,7 +46,8 @@ test('general editing does not authorize independent notes, account, checklist, 
   const patch = { detail: 'Detalle nuevo', estimatedMinutes: 90, internalNote: 'Privada', internalChecklist: [], customerId: 'other', amount: '200', frozenMonths: 4, awaitingConfirmation: false }
   assert.deepEqual(fields.permittedPlanningPatch(patch, { can: allow('planning.edit'), existing: true }), { detail: 'Detalle nuevo', estimatedMinutes: 90 })
   assert.deepEqual(fields.permittedPlanningPatch(patch, { can: allow('planning.notes'), existing: true }), { internalNote: 'Privada' })
-  assert.equal(fields.canSavePlanningFields(allow('planning.notes'), true), true)
+  assert.equal(fields.canSavePlanningFields(allow('planning.notes', 'planning.checklist'), true), false)
+  assert.equal(fields.canSavePlanningFields(allow('planning.edit'), true), true)
   assert.equal(fields.canSavePlanningFields(allow('planning.notes'), false), false)
   assert.deepEqual(fields.permittedPlanningPatch({ time: '10:00' }, { can: allow('planning.edit'), existing: true }), {})
   assert.deepEqual(fields.permittedPlanningPatch({ time: '10:00' }, { can: allow('planning.edit', 'planning.reschedule'), existing: true }), { time: '10:00' })
@@ -73,25 +81,33 @@ test('ready and confirmation controls require their independent permissions, inc
   assert.equal(render('ServicePreparationButton', [...planning, 'planning.ready', 'scope.services.write.assigned'], { record: { ...record, technicianIds: ['other'] } }), '')
 })
 
-test('notes and checklist stay independently editable and commercial fields require financial read', () => {
+test('los registros de preparación anteriores se consultan solo dentro de materiales con acceso operativo', () => {
   const task = { internalNote: 'Preparación', internalChecklist: [{ id: 'check', text: 'Cable', completed: false }] }
-  const notes = render('InternalPreparationFields', [...planning, 'planning.notes'], { task, onChange: noop })
-  assert.match(notes, /<textarea[^>]*>Preparación/)
-  assert.doesNotMatch(notes, /<textarea[^>]*readonly/)
-  assert.match(notes, /<input[^>]*disabled=""[^>]*type="checkbox"/)
-  const checklist = render('InternalPreparationFields', [...planning, 'planning.checklist'], { task, onChange: noop })
-  assert.match(checklist, /<textarea[^>]*readonly=""/)
-  assert.doesNotMatch(checklist, /<input[^>]*disabled=""[^>]*type="checkbox"/)
-  const commercial = render('ServiceExtraFields', [...planning, 'planning.edit'], { task: { ...task, amount: '999', paymentMethod: 'Efectivo' }, service: { name: 'Servicio técnico' }, onChange: noop })
+  for (const permissions of [planning, [...planning, 'planning.checklist', 'planning.notes']]) {
+    const markup = render('MaterialsWithArchive', permissions, { task })
+    assert.match(markup, /Materiales entregados al equipo[\s\S]*Preparación[\s\S]*Cable[\s\S]*Pendiente/)
+    assert.doesNotMatch(markup, /<input|<textarea|Crear checklist/)
+  }
+  assert.equal(render('MaterialsWithArchive', planning, { task: {} }), '')
+  assert.equal(render('MaterialsWithArchive', ['technical.view', 'records.read'], { task }), '')
+  assert.equal(render('MaterialsWithArchive', planning, { task }, { roleCode: 'technician' }), '')
+})
+
+test('commercial fields require financial read', () => {
+  const commercial = render('ServiceExtraFields', [...planning, 'planning.edit'], { task: { amount: '999', paymentMethod: 'Efectivo' }, service: { name: 'Servicio técnico' }, onChange: noop })
   assert.doesNotMatch(commercial, /999|Forma de pago|Abono mensual/)
 })
 
 test('technical completion is independent of start, cancellation and rescheduling permissions', () => {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
   const record = { id: 'r', date: today, time: '00:00', status: 'Pendiente', client: 'Cliente', service: 'Servicio técnico', technicianIds: ['tech'], startedAt: '2020-01-01T12:00:00Z', detail: 'Trabajo', paymentMethod: 'Efectivo', amount: '12345' }
+  record.materials = [{ productId: 'cable', model: 'C-10', name: 'Cable de alarma', quantity: 2, delivered: false }]
+  record.internalNote = 'Anotación administrativa privada'
   const ids = ['technical.view', 'records.read', 'technical.complete']
   const markup = render('TechnicianPortal', ids, { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.match(markup, /Marcar completado/)
+  assert.match(markup, /Cable de alarma[\s\S]*Pedir al proveedor/)
+  assert.doesNotMatch(markup, /Anotación administrativa privada/)
   assert.doesNotMatch(markup, /Solicitar reprogramación|Informar cancelación|Ver historial del cliente/)
   const withoutReport = render('TechnicianPortal', ['technical.view', 'records.read', 'technical.start'], { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.doesNotMatch(withoutReport, /Marcar completado|Solicitar reprogramación|Informar cancelación/)

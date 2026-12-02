@@ -1009,23 +1009,21 @@ test('la nota y el checklist internos se conservan para administración y no apa
   const source = frontendSource()
   const apiSource = fs.readFileSync(path.resolve(__dirname, '../api/index.js'), 'utf8')
   const localServer = fs.readFileSync(path.resolve(__dirname, '../server.cjs'), 'utf8')
-  const record = { id: 'service-a', technicianIds: ['e1'], internalNote: 'No pedir al proveedor', internalChecklist: [{ id: 'c1', text: 'Reservar sensor', completed: true }] }
+  const materials = [{ productId: 'sensor', model: 'PIR', name: 'Sensor', quantity: 2, delivered: false }]
+  const record = { id: 'service-a', technicianIds: ['e1'], materials, internalNote: 'No pedir al proveedor', internalChecklist: [{ id: 'c1', text: 'Reservar sensor', completed: true }] }
   const state = { revision: 1, roles, employees: [employee], services: [], vehicles: [], customers: [], agenda: {}, preferences: {}, history: [record] }
   const administratorState = visibleStateForUser(state, { id: 'admin', roleCode: 'administrator', permissions: {} })
 
   assert.equal(administratorState.history[0].internalNote, 'No pedir al proveedor')
   assert.deepEqual(administratorState.history[0].internalChecklist, record.internalChecklist)
-  assert.match(source, /function InternalPreparationFields/)
-  assert.match(source, />Nota interna</)
-  assert.match(source, />Crear checklist</)
-  assert.match(source, /internalNote: task\.internalNote \|\| ''/)
-  assert.match(source, /internalChecklist: normalizeInternalChecklist\(task\.internalChecklist\)/)
+  const technicianRecord = visibleStateForUser(state, userForEmployee(employee, roles)).history[0]
+  assert.deepEqual(technicianRecord.materials, materials)
+  assert.equal(technicianRecord.internalNote, undefined)
+  assert.equal(technicianRecord.internalChecklist, undefined)
+  assert.match(source, /\.\.\.legacyPreparationFields\(task\)/)
   assert.doesNotMatch(source.slice(source.indexOf('function TechnicianPortal'), source.indexOf('function History(')), /internalNote|internalChecklist|Nota interna|Checklist de preparación/)
   assert.match(apiSource, /record: isGranular\(user\) \? granularRead\.sanitizeService\(updated, user\) : technicianSafeRecord\(updated, user\)/)
   assert.match(localServer, /history:[\s\S]*?\.map\(record => technicianSafeRecord\(/)
-  const styles = fs.readFileSync(path.resolve(__dirname, '../src/ui-polish.css'), 'utf8')
-  assert.match(styles, /\.content > \.team-card \.task-row > \.internal-preparation,[\s\S]*?grid-column: 2 \/ 5 !important/)
-  assert.match(styles, /@media \(max-width: 640px\)[\s\S]*?\.task-row > \.internal-preparation,[\s\S]*?grid-column: 1 \/ -1 !important/)
 })
 
 test('el editor semanal aprovecha un ancho mayor sólo en pantallas de escritorio', () => {

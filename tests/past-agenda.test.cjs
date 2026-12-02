@@ -47,10 +47,9 @@ test('la agenda semanal bloquea días finalizados, amortigua Detalle y eleva err
 
 test('agenda diaria e historial mantienen la misma lógica operativa y visual', () => {
   const source = frontendSource()
-  const styles = fs.readFileSync(path.resolve(__dirname, '../src/ui-polish.css'), 'utf8')
   assert.match(source, /const pastDayBlocked = String\(date \|\| ''\) < currentLocalDate\(\)/)
   assert.match(source, /if \(pastDayBlocked\) \{[\s\S]*?Consultá o corregí sus servicios desde Historial/)
-  assert.match(source, /internalNote: task\.internalNote \|\| '', internalChecklist: normalizeInternalChecklist\(task\.internalChecklist\)/)
-  assert.match(source, /<InternalPreparationFields task=\{editing \? draft : record\} readOnly=\{!editing\}/)
-  assert.match(styles, /\.task-row \.internal-checklist-item > \.icon-btn[\s\S]*?grid-column: 3 !important;[\s\S]*?grid-row: 1 !important;/)
+  assert.match(source, /<ServiceMaterialsSummary materials=\{pastService\.materials\}>\{legacyDetails\(pastService\)\}<\/ServiceMaterialsSummary>/)
+  assert.match(source, /<ServiceMaterialsSummary materials=\{record\.materials\}>\{legacyDetails\(record\)\}<\/ServiceMaterialsSummary>/)
+  assert.doesNotMatch(source, /<InternalPreparationFields\b/)
 })

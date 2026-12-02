@@ -26,10 +26,11 @@ test('web y Android usan el mismo arte PNG que el acceso de iOS', () => {
   assert.deepEqual(pngSize('public/pignus-app-icon-512.png'), [512, 512])
 })
 
-test('nota interna ocupa todo el ancho de la tarjeta en smartphones', () => {
+test('los materiales ocupan todo el ancho de la tarjeta en smartphones', () => {
   const styles = fs.readFileSync(projectFile('src/ui-polish.css'), 'utf8')
-  const mobileRule = styles.slice(styles.indexOf('/* Nota interna debe participar'))
-  assert.match(mobileRule, /\.task-row > \.internal-preparation \{[\s\S]*?grid-column: 1 \/ -1 !important;/)
-  assert.match(mobileRule, /justify-self: stretch;[\s\S]*?width: 100%;[\s\S]*?box-sizing: border-box;/)
-  assert.match(mobileRule, /\.internal-note-field textarea \{ display: block; \}/)
+  const rule = styles.match(/@media \(max-width: 640px\) \{\s*\.content > \.team-card \.task-row > :is\(\.service-materials-field, \.service-materials-summary\) \{([^}]+)\}/)
+  assert.ok(rule, 'Regla móvil de materiales')
+  assert.match(rule[1], /grid-column: 1 \/ -1 !important/)
+  assert.match(rule[1], /justify-self: stretch;[\s\S]*?width: 100%;[\s\S]*?box-sizing: border-box;/)
+
 })

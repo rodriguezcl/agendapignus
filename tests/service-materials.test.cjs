@@ -42,7 +42,8 @@ test('el servicio conserva la entrega del catálogo en historial, agenda semanal
 })
 
 test('rechaza cantidades inválidas, repetidos, desconocidos, bajas, datos desactualizados y asignaciones contradictorias', () => {
-  for (const items of [null, {}, [null], [line, line], ...[0, 1.2, '3', -1].map(quantity => [{ ...line, quantity }])]) {
+  for (const items of [null, {}, [null], [line, line], ...[0, 1.2, '3', -1].map(quantity => [{ ...line, quantity }]),
+    ...['false', 0, null].map(delivered => [{ ...line, delivered }])]) {
     const state = example()
     state.history[0].materials = items
     assert.throws(() => prepareServiceMaterials(state, {}).apply(), { code: 'SERVICE_MATERIAL_INVALID' })
@@ -56,6 +57,30 @@ test('rechaza cantidades inválidas, repetidos, desconocidos, bajas, datos desac
   state.history[0].materials = [{ productId: 'custom:inexistente', quantity: 1 }]
   delete state.agenda.teams[0].tasks[0].materials
   assert.throws(() => prepareServiceMaterials(state, {}).apply(), { code: 'SERVICE_MATERIAL_INVALID' })
+})
+
+test('la entrega por material se sincroniza entre vistas, admite cambios de stock y conserva pendientes al editar desde una versión anterior', () => {
+  const initial = example()
+  initial.history[0].materials = [{ ...line, delivered: false }]
+  const pending = prepareServiceMaterials(initial, {}).apply()
+  for (const row of copies(pending)) assert.deepEqual(row.materials, [{ ...line, delivered: false }])
+
+  const legacyEdit = structuredClone(pending)
+  legacyEdit.agenda.weekly[day].teams[0].tasks[0].materials = [{ ...line, quantity: 3 }]
+  const preserved = prepareServiceMaterials(legacyEdit, pending).apply()
+  for (const row of copies(preserved)) assert.deepEqual(row.materials, [{ ...line, delivered: false, quantity: 3 }])
+
+  const received = structuredClone(preserved)
+  received.agenda.weekly[day].teams[0].tasks[0].materials[0].delivered = true
+  const ready = prepareServiceMaterials(received, preserved)
+  assert.equal(ready.needsCatalog, false)
+  for (const row of copies(ready.apply())) assert.deepEqual(row.materials, [{ ...line, delivered: true, quantity: 3 }])
+
+  const historical = example()
+  for (const row of copies(historical)) row.materials = [line]
+  const requested = structuredClone(historical)
+  requested.agenda.teams[0].tasks[0].materials[0].delivered = false
+  for (const row of copies(prepareServiceMaterials(requested, historical).apply())) assert.equal(row.materials[0].delivered, false)
 })
 
 test('una reasignación y el guardado de un borrador previo conservan los productos retirados del catálogo', () => {

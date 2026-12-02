@@ -6,7 +6,7 @@ import { technicalReporter, prettyReportDateTime, historyRecordForTask, agendaSe
 import { completionLabel } from "../../../domain/agenda/completion-label.mjs";
 import '../../../components/work-completion.css'
 import { serviceTypesFor, serviceChargePatch, serviceChargesTotal } from "../../../domain/services/multi-service.mjs";
-import { serviceColorClass, normalizeInternalChecklist, createInternalChecklistItem, serviceExtraAvailability, normalizeFormValue, FORM_OPTIONS, PAYMENT_OPTIONS, normalizeCurrencyAmount, formatCurrencyAmount } from "../../services/application/service-fields.mjs";
+import { serviceColorClass, serviceExtraAvailability, normalizeFormValue, FORM_OPTIONS, PAYMENT_OPTIONS, normalizeCurrencyAmount, formatCurrencyAmount } from "../../services/application/service-fields.mjs";
 import React, { useState, useEffect, useMemo, useRef, useId } from "react";
 import { normalizeSearchText } from "../../../domain/shared/normalization.mjs";
 import { customerKind } from "../../customers/application/customer-model.mjs";
@@ -214,18 +214,6 @@ export function BufferedTextarea({ value, onCommit, delay = 500, ...textareaProp
   />
 }
 
-export function InternalPreparationFields({ task, onChange, buffered = false, readOnly = false }) {
-  const { can } = usePermissions()
-  const notesDisabled = readOnly || !can('planning.notes')
-  const checklistDisabled = readOnly || !can('planning.checklist')
-  const checklist = normalizeInternalChecklist(task?.internalChecklist)
-  const changeChecklist = next => onChange({ internalChecklist: normalizeInternalChecklist(next) })
-  const updateItem = (id, patch) => changeChecklist(checklist.map(item => item.id === id ? { ...item, ...patch } : item))
-  const note = String(task?.internalNote || '')
-  if (notesDisabled && checklistDisabled) return <section className="internal-preparation internal-preparation-readonly"><div className="internal-preparation-heading"><div><b>Nota interna</b><small>Información operativa para Administración y usuarios</small></div></div><p className="internal-note-value">{note.trim() || 'Sin nota interna'}</p>{checklist.length > 0 && <div className="internal-checklist"><b>Checklist de preparación</b>{checklist.map(item => <label className="internal-checklist-item readonly" key={item.id}><input type="checkbox" checked={item.completed} readOnly /><span className={item.completed ? 'completed' : ''}>{item.text || 'Elemento sin descripción'}</span></label>)}</div>}</section>
-  return <section className="internal-preparation"><div className="internal-preparation-heading"><div><b>Nota interna</b><small>Visible sólo para Administración y usuarios. No se comparte con técnicos.</small></div>{!checklistDisabled && checklist.length === 0 && <button title="Creá una lista interna de tareas de preparación para administración y usuarios." type="button" className="secondary compact" onClick={() => changeChecklist([createInternalChecklistItem()])}><Icon name="check" size={15} />Crear checklist</button>}</div><label className="internal-note-field">Anotaciones{buffered ? <BufferedTextarea readOnly={notesDisabled} maxLength={5000} value={note} onCommit={value => onChange({ internalNote: value })} placeholder="Ej.: No pedir al proveedor; hay stock disponible." /> : <textarea readOnly={notesDisabled} maxLength={5000} value={note} onChange={event => onChange({ internalNote: event.target.value })} placeholder="Ej.: No pedir al proveedor; hay stock disponible." />}</label>{checklist.length > 0 && <div className="internal-checklist"><div className="internal-checklist-heading"><b>Checklist de preparación</b><button title="Agregá una tarea a la lista interna de preparación." type="button" className="secondary compact" disabled={checklistDisabled || checklist.length >= 30} onClick={() => changeChecklist([...checklist, createInternalChecklistItem()])}><Icon name="plus" size={14} />Agregar elemento</button></div>{checklist.map(item => <div className="internal-checklist-item" key={item.id}><input disabled={checklistDisabled} type="checkbox" checked={item.completed} aria-label={`Marcar ${item.text || 'elemento'} como preparado`} onChange={event => updateItem(item.id, { completed: event.target.checked })} /><BufferedInput readOnly={checklistDisabled} maxLength={500} value={item.text} onCommit={value => updateItem(item.id, { text: value })} placeholder="Elemento a preparar" /><button disabled={checklistDisabled} type="button" className="icon-btn delete" title="Quitá este elemento de la lista interna de preparación." aria-label="Eliminar elemento del checklist" onClick={() => changeChecklist(checklist.filter(current => current.id !== item.id))}><Icon name="trash" size={15} /></button></div>)}</div>}</section>
-}
-
 export function ServiceExtraFields({ className, task, service, onChange, buffered = false, readOnly = false }) {
   const costHelpId = React.useId()
   const { can } = usePermissions()
@@ -238,7 +226,7 @@ export function ServiceExtraFields({ className, task, service, onChange, buffere
     ['form', 'Formulario'],
     ['formEmail', 'Email']
   ]
-  return <><InternalPreparationFields task={task} onChange={onChange} buffered={buffered} readOnly={readOnly} /><div className={className}>{available.freezeMonthlyFee && <FrozenMonthsFields task={task} onChange={onChange} disabled={readOnly} />}{fields.map(([key, label]) => {
+  return <div className={className}>{available.freezeMonthlyFee && <FrozenMonthsFields task={task} onChange={onChange} disabled={readOnly} />}{fields.map(([key, label]) => {
     if (!can('records.financial')) return null
     const enabled = key === 'amount' ? available.paymentMethod && Boolean(task?.paymentMethod) && task.paymentMethod !== 'No aplica' : available[key]
     if (key === 'formEmail') {
@@ -280,7 +268,7 @@ export function ServiceExtraFields({ className, task, service, onChange, buffere
     return <label className="service-extra-field" key={key}>{label}{buffered
       ? <BufferedInput {...props} onCommit={value => onChange({ [key]: value })} />
       : <input {...props} onChange={event => onChange({ [key]: event.target.value })} />}</label>
-  })}</div></>
+  })}</div>
 }
 
 export function CurrencyInput({ value, onCommit, buffered = false, delay = 500, ...inputProps }) {

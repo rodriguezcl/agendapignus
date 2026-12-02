@@ -110,7 +110,7 @@
     "file": "src/infrastructure/browser/identity.mjs"
   },
   {
-    "name": "createInternalChecklistItem",
+    "name": "legacyPreparationFields",
     "order": 25510,
     "file": "src/features/services/application/service-fields.mjs"
   },
@@ -685,9 +685,9 @@
     "file": "src/features/agenda/presentation/AgendaFields.jsx"
   },
   {
-    "name": "InternalPreparationFields",
+    "name": "useLegacyPreparationDetails",
     "order": 204551,
-    "file": "src/features/agenda/presentation/AgendaFields.jsx"
+    "file": "src/features/services/presentation/LegacyPreparationDetails.jsx"
   },
   {
     "name": "ServiceExtraFields",

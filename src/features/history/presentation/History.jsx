@@ -21,7 +21,7 @@ import { HistoryManagementDetail } from "./HistoryManagementDetail.jsx";
 
 export function History({ history: allHistory, setHistory, customers, services, employees, authUser, canManage = false, persistHistoryContact, persistHistoryRecord, persistHistoryRecordRemoval, historyScheduling, initialFilter = null }) {
   const { can, granular } = useActionPermissions()
-  canManage = granular ? ['history.edit', 'history.complete', 'history.reopen', 'history.cancel', 'history.delete', 'history.category', 'planning.notes', 'planning.checklist', 'planning.linkAccount', 'planning.reservation.link', 'planning.confirm', 'planning.reschedule'].some(key => can(key)) : canManage
+  canManage = granular ? ['history.edit', 'history.complete', 'history.reopen', 'history.cancel', 'history.delete', 'history.category', 'planning.linkAccount', 'planning.reservation.link', 'planning.confirm', 'planning.reschedule'].some(key => can(key)) : canManage
   const [reminderFilter, setReminderFilter] = useState(initialFilter)
   useEffect(() => { setReminderFilter(initialFilter) }, [initialFilter])
   const weekly = historyScheduling?.weekly

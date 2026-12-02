@@ -30,7 +30,7 @@ function groupedServices(state, historyByTask) {
   return groups
 }
 
-function selection(lines) {
+function selection(lines, existing) {
   if (!Array.isArray(lines)) throw invalid('La entrega al equipo debe ser una lista de productos.')
   const ids = new Set()
   return lines.map(line => {
@@ -38,8 +38,12 @@ function selection(lines) {
       throw invalid('Seleccioná un producto del catálogo por línea. Ajustá la cantidad para entregar varias unidades.')
     }
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw invalid('La cantidad a entregar debe ser un número entero mayor que cero.')
+    if (line.delivered !== undefined && typeof line.delivered !== 'boolean') throw invalid('El estado de entrega del material debe estar tildado o destildado.')
     ids.add(line.productId)
-    return { productId: line.productId, quantity: line.quantity }
+    // Older clients can edit quantities without sending a delivery status.
+    // Their edits preserve any later supplier request on the same product.
+    const delivered = line.delivered ?? existing?.get(line.productId)?.delivered ?? true
+    return { productId: line.productId, quantity: line.quantity, delivered }
   })
 }
 
@@ -75,7 +79,7 @@ function prepareServiceMaterials(state, previous) {
     const existing = new Map(baseline.map(line => [line.productId, line]))
     let requested
     for (const row of copies.filter(hasMaterials)) {
-      const lines = selection(row.materials)
+      const lines = selection(row.materials, existing)
       if (isDeepStrictEqual(lines, initial)) continue
       if (requested && !isDeepStrictEqual(lines, requested)) {
         throw Object.assign(new Error('Los productos entregados no coinciden entre Agenda e Historial. Volvé a abrir el servicio.'), { statusCode: 409, code: 'SERVICE_MATERIAL_CONFLICT' })
@@ -92,14 +96,20 @@ function prepareServiceMaterials(state, previous) {
       const products = needsCatalog ? new Map(require('../../shared/product-catalog.cjs').mergeCatalog(overrides).map(product => [product.id, product])) : null
       const patches = new Map()
       for (const { copies, existing, lines } of pending) {
-        const materials = lines.map(({ productId, quantity }) => {
-          if (existing.has(productId)) return { ...existing.get(productId), quantity }
+        const materials = lines.map(({ productId, quantity, delivered }) => {
+          if (existing.has(productId)) {
+            const previous = existing.get(productId)
+            const item = { ...previous, quantity }
+            if (delivered !== (previous.delivered !== false)) item.delivered = delivered
+            return item
+          }
           const product = products.get(productId)
           if (!product?.active) throw invalid('Un producto de la entrega ya no está disponible. Revisá la selección en el catálogo.')
           const name = require('../../shared/product-name.cjs').productName(product)
           const snapshot = { productId, model: product.model, brand: product.brand, name, quantity }
           for (const row of copies) {
             const supplied = row.materials?.find(line => line.productId === productId)
+            if (supplied?.delivered !== undefined) snapshot.delivered = delivered
             if (supplied && ['model', 'brand', 'name'].some(key => supplied[key] !== undefined && supplied[key] !== snapshot[key])) {
               throw Object.assign(new Error('El producto cambió en el catálogo. Actualizá el catálogo y volvé a seleccionarlo.'), { statusCode: 409, code: 'SERVICE_MATERIAL_PRODUCT_CHANGED' })
             }

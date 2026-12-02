@@ -496,7 +496,7 @@
     },
     {
       "id": "planning.notes",
-      "label": "Editar notas internas del servicio",
+      "label": "Editar notas internas en versiones anteriores",
       "groups": [
         "weekly",
         "agenda",
@@ -510,12 +510,12 @@
         "agenda.view",
         "history.view"
       ],
-      "note": "Las notas internas no se muestran al técnico.",
+      "note": "La agenda actual conserva las notas anteriores para consulta dentro de Materiales entregados al equipo.",
       "sensitive": false
     },
     {
       "id": "planning.checklist",
-      "label": "Crear, editar, marcar o eliminar ítems del checklist",
+      "label": "Editar el checklist de preparación en versiones anteriores",
       "groups": [
         "weekly",
         "agenda",
@@ -529,7 +529,7 @@
         "agenda.view",
         "history.view"
       ],
-      "note": "Preparación administrativa; independiente de poder cambiar el cliente o la fecha.",
+      "note": "La agenda actual conserva las listas anteriores para consulta. La entrega de cada producto se registra al editar los materiales del servicio.",
       "sensitive": false
     },
     {
