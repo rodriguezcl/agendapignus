@@ -22,6 +22,10 @@ export async function writeHistoryRequest(url, options, fallbackMessage, { fetch
 }
 
 export const historyRecordRepository = {
+  assignReschedule: payload => writeHistoryRequest('/api/history/reschedule-assignment', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }, 'No se pudo guardar el responsable de la reprogramación.'),
   setContacted: (record, contactedOk) => writeHistoryRequest('/api/history/contacted', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ recordId: record.id, contactedOk })

@@ -39,6 +39,7 @@ function assertEndpointPermission(user, method, route) {
   if (route === '/history/export') return require('records.export')
   if (route === '/history/completion-correction') return require('history.complete')
   if (route === '/history/category-correction') return require('history.category')
+  if (route === '/history/reschedule-assignment') return require('planning.reschedule')
   if (route === '/history/bulk') return require('history.bulk')
   if (route === '/history/work-completion') return write.requirePermission(user, 'history.edit')
   if (route.startsWith('/history/')) return method === 'DELETE' ? require('history.delete') : write.requireAny(user, ['history.edit', 'history.complete', 'history.reopen', 'history.cancel', 'planning.reschedule', 'planning.confirm', 'planning.reservation.link', 'planning.notes', 'planning.checklist'])
@@ -145,6 +146,7 @@ function recordBaseMatches(current, base, user) {
 }
 function restoreServiceProposal(current, proposed, user, state) {
   proposed = require('./service-journeys.cjs').stripJourneyProjection(proposed)
+  require('./reschedule-assignment.cjs').assertAssignmentUnchanged(current, { ...current, ...proposed })
   if (proposed.materials !== undefined && !write.same(proposed.materials, current.materials ?? [])) {
     throw Object.assign(new Error('Los productos entregados se modifican desde la agenda del servicio.'), { statusCode: 409, code: 'SERVICE_MATERIAL_HISTORY' })
   }

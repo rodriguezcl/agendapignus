@@ -519,7 +519,11 @@ function validateState(state, previousState = null) {
   for (const record of state?.history || []) validateAddressChange(record)
   if(previousState) assertPresenceUnchanged(previousState.customers,state?.customers)
   const priorRecords=new Map((previousState?.history||[]).map(r=>[String(r.id),r]))
-  for(const record of state?.history||[]) assertActiveService(priorRecords.get(String(record.id)),record,previousState?.customers||state.customers)
+  for (const record of state?.history || []) {
+    const before = priorRecords.get(String(record.id))
+    if (previousState) require('./reschedule-assignment.cjs').assertAssignmentUnchanged(before, record)
+    assertActiveService(before, record, previousState?.customers || state.customers)
+  }
   require('./granular-write-policy.cjs').validateGranularRoles(state || {}, previousState)
   require('./workday.cjs').validateWorkday(state?.agenda?.weekly?._workday)
   require('./frozen-months.cjs').validateFrozenMonths(state, previousState)

@@ -1,5 +1,5 @@
 import { collectionRecords, collectionConfirmed, collectionVoided, collectionMoney, collectionServiceResolver } from '../collections/collections.mjs'
-import { dashboardPendingGroups } from './dashboard-metrics.mjs'
+import { dashboardPendingGroups, receivesReschedulingNotice } from './dashboard-metrics.mjs'
 import { isAdvanceRequestActive } from '../agenda/advance-request-active.mjs'
 import { reservationFormReady } from '../agenda/reservation-form-ready.mjs'
 import { compareReservationReminders } from '../agenda/reservation-reminder-order.mjs'
@@ -127,7 +127,10 @@ export function selectDashboardNotifications({ history = [], weekly = {}, vehicl
     }
   }
   if (receives('rescheduling') && can('history.view')) {
-    for (const record of history.filter(r => r.workCompletion?.items.some(item => item.status === 'pending') && (!r.followup || r.followup.status === 'Resuelto') && !r.workCompletion.management)) notices.push({ id: 'pending-work:' + record.id, title: 'Trabajos pendientes de coordinación', detail: record.client + ' · ' + record.workCompletion.items.filter(item => item.status === 'pending').map(item => item.name).join(', '), tone: 'warning', target: { type: 'history', recordId: String(record.id) } })
+    for (const record of history.filter(r => r.workCompletion?.items.some(item => item.status === 'pending') && (!r.followup || r.followup.status === 'Resuelto') && !r.workCompletion.management)) {
+      if (!receivesReschedulingNotice(record, subject.id)) continue
+      notices.push({ id: 'pending-work:' + record.id, title: 'Trabajos pendientes de coordinación', detail: record.client + ' · ' + record.workCompletion.items.filter(item => item.status === 'pending').map(item => item.name).join(', '), tone: 'warning', target: { type: 'history', recordId: String(record.id) } })
+    }
   }
   if (receives('followups') && can('followups.view')) {
     for (const record of history.filter(item => item.followup && item.followup.status !== 'Resuelto')) notices.push({
@@ -183,6 +186,9 @@ export function selectDashboardNotifications({ history = [], weekly = {}, vehicl
   }
 
   const pending = includePending ? dashboardPendingGroups(history, today) : {}
+  if (pending.rescheduling) {
+    pending.rescheduling = pending.rescheduling.filter(record => receivesReschedulingNotice(record, subject.id))
+  }
   for (const group of DASHBOARD_PENDING_NOTICES) {
     if (!receives(categories[group.key]) || !pending[group.key].length) continue
     notices.push({

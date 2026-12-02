@@ -12,6 +12,27 @@ const fixture = () => {
 }
 const command = state => ({ base: state.history[0], day, time: '14:00', team: state.agenda.weekly[day].teams[0], today: sourceDay })
 
+test('el aviso asignado termina al reprogramar y una solicitud de la visita nueva vuelve a estar sin asignar', async () => {
+  const { rescheduleRequestKey, currentRescheduleAssignment } = require('../api/_lib/reschedule-assignment-model.cjs')
+  const { historyRescheduleOperations } = await import('../src/features/state/application/history-reschedule.mjs')
+  const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')
+  const state = fixture()
+  const original = state.history[0]
+  original.rescheduleAssignment = { assigneeId: 'a', name: 'Coordinación A', requestKey: rescheduleRequestKey(original) }
+  const hasNotice = (record, id) => selectDashboardNotifications({
+    user: { id, roleCode: 'administrator' }, history: [record], today: sourceDay
+  }).some(notice => notice.id === 'pending:rescheduling')
+  assert.equal(hasNotice(original, 'a'), true)
+  assert.equal(hasNotice(original, 'b'), false)
+  const next = applyStateOperations(state, historyRescheduleOperations(state, command(state))).history[0]
+  assert.equal(hasNotice(next, 'a'), false)
+  assert.equal(hasNotice(next, 'b'), false)
+  const requestedAgain = { ...next, status: 'Requiere revisión', technicalStatus: 'Reprogramación solicitada', technicalReportedAt: day + 'T19:00:00Z' }
+  assert.equal(currentRescheduleAssignment(requestedAgain), null)
+  assert.equal(hasNotice(requestedAgain, 'a'), true)
+  assert.equal(hasNotice(requestedAgain, 'b'), true)
+})
+
 test('la cobranza rectificada espera la nueva fecha tras reprogramar y conserva su historial', async () => {
   const { historyRescheduleOperations } = await import('../src/features/state/application/history-reschedule.mjs')
   const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')

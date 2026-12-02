@@ -15,6 +15,54 @@ let temporaryDirectory
 let serverProcess
 let serverErrorOutput = ''
 
+test('Reprogramación HTTP: el aviso pasa al responsable, se puede transferir y vuelve al grupo al quitarlo', async () => {
+  const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')
+  const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
+  const recordId = 'qa-reschedule-assignment'
+  const assignee = { id: 'qa-coordinator', name: 'QA Coordinación', roleCode: 'administrator' }
+  const admin = { id: 'qa-admin', name: 'QA Admin', roleCode: 'administrator' }
+  const email = 'qa-coordinator@pignus.test'
+  try {
+    const employee = JSON.parse(db.prepare('SELECT data FROM employees WHERE id=?').get(admin.id).data)
+    upsertJson(db, 'employees', 'id', { ...employee, id: assignee.id, name: assignee.name, email })
+    upsertJson(db, 'work_history', 'id', {
+      id: recordId, customerId: 'qa-customer-a', client: 'CLIENTE QA', date: '2026-12-01',
+      status: 'Requiere revisión', technicalStatus: 'Reprogramación solicitada', technicalReportedAt: '2026-12-01T19:15:00Z'
+    })
+  } finally { db.close() }
+  const [actorCookie, assigneeCookie, technicianCookie] = await Promise.all([
+    login('qa-admin@pignus.test'), login(email), login('qa-tech@pignus.test')
+  ])
+  const route = '/api/history/reschedule-assignment'
+  const details = await api(route + '?recordId=' + recordId, actorCookie)
+  assert.equal(details.status, 200, await details.clone().text())
+  const { requestKey, candidates } = await details.json()
+  assert.ok(candidates.some(candidate => candidate.id === assignee.id))
+  const assign = (expectedAssigneeId, assigneeId, cookie = actorCookie) => api(route, cookie, {
+    method: 'POST', body: JSON.stringify({ recordId, requestKey, expectedAssigneeId, assigneeId })
+  })
+  const seesNotice = async (cookie, user) => {
+    const snapshot = await state(cookie)
+    const history = snapshot.history.filter(record => record.id === recordId)
+    assert.equal(history.length, 1)
+    return selectDashboardNotifications({ user, history }).some(notice => notice.id === 'pending:rescheduling')
+  }
+  assert.equal(await seesNotice(actorCookie, admin), true)
+  assert.equal((await assign('', assignee.id, technicianCookie)).status, 403)
+  const assigned = await assign('', assignee.id)
+  assert.equal(assigned.status, 200, await assigned.clone().text())
+  assert.equal((await assigned.json()).assignment.assigneeId, assignee.id)
+  assert.equal(await seesNotice(actorCookie, admin), false)
+  assert.equal(await seesNotice(assigneeCookie, assignee), true)
+  assert.equal((await assign('', admin.id)).status, 409)
+  assert.equal((await assign(assignee.id, admin.id)).status, 200)
+  assert.equal(await seesNotice(assigneeCookie, assignee), false)
+  assert.equal(await seesNotice(actorCookie, admin), true)
+  assert.equal((await assign(admin.id, '')).status, 200)
+  assert.equal(await seesNotice(assigneeCookie, assignee), true)
+  assert.equal(await seesNotice(actorCookie, admin), true)
+})
+
 test('Reservas de ventas HTTP: permisos, agenda persistida, enlace y reintento sin duplicar', async () => {
   const future = new Date(Date.now() + 7 * 86400000)
   const holidays = require('../api/_lib/holidays.cjs').localHolidayFallback(future.getUTCFullYear())

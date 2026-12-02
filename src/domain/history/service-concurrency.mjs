@@ -14,7 +14,7 @@ const visibleFields = [
   ['serviceId', 'tipo de servicio'], ['service', 'tipo de servicio'],
   ['technicianIds', 'técnicos asignados'], ['teamId', 'equipo'],
   ['address', 'dirección'], ['newAddress', 'domicilio nuevo'], ['phone', 'contacto'],
-  ['detail', 'detalle'], ['internalNote', 'nota interna']
+  ['detail', 'detalle'], ['internalNote', 'nota interna'], ['rescheduleAssignment', 'responsable de la reprogramación']
 ]
 
 export const serviceRecordChangedFields = (openedRecord, currentRecord) => [...new Set(visibleFields

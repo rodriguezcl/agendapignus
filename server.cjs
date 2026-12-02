@@ -992,7 +992,11 @@ function validateState(state, previousState = null) {
   for (const record of state?.history || []) require('./api/_lib/address-change.cjs').validateAddressChange(record)
   if(previousState) require('./api/_lib/softguard-presence.cjs').assertPresenceUnchanged(previousState.customers,state?.customers)
   const priorRecords=new Map((previousState?.history||[]).map(r=>[String(r.id),r]))
-  for(const record of state?.history||[]) require('./api/_lib/softguard-presence.cjs').assertActiveService(priorRecords.get(String(record.id)),record,previousState?.customers||state.customers)
+  for (const record of state?.history || []) {
+    const before = priorRecords.get(String(record.id))
+    if (previousState) require('./api/_lib/reschedule-assignment.cjs').assertAssignmentUnchanged(before, record)
+    require('./api/_lib/softguard-presence.cjs').assertActiveService(before, record, previousState?.customers || state.customers)
+  }
   granularWrite.validateGranularRoles(state || {}, previousState)
   require('./api/_lib/completed-service-policy.cjs').assertCompletedServices(state, previousState)
   require('./api/_lib/journey-identity.cjs').synchronizeJourneyIdentity(state, previousState)
@@ -2061,6 +2065,35 @@ const server = http.createServer((req, res) => {
         throw error
       }
     }).catch(error => send(res, error.statusCode || 400, { code: error.code, error: error.message || 'No se pudo actualizar el servicio.' }))
+  }
+  if (['GET', 'POST'].includes(req.method) && url.pathname === '/api/history/reschedule-assignment') {
+    const user = requireSession(req, res)
+    if (!user) return
+    const { assignmentDetails, setRescheduleAssignment } = require('./api/_lib/reschedule-assignment.cjs')
+    const assignmentError = error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar la asignación.' })
+    if (req.method === 'GET') {
+      try { return send(res, 200, assignmentDetails(readState(), url.searchParams.get('recordId'), user)) }
+      catch (error) { return assignmentError(error) }
+    }
+    return readJson(req).then(input => {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const change = setRescheduleAssignment(readState(), input, user)
+        let revision = currentStateRevision()
+        if (change.before !== change.after) {
+          db.prepare('UPDATE work_history SET data = ? WHERE id = ?').run(JSON.stringify(change.after), String(change.after.id))
+          writeAudit(user, 'Cambió el responsable de reprogramación', 'Servicio / historial', String(change.after.id), change.before.rescheduleAssignment, change.after.rescheduleAssignment)
+          revision += 1
+          db.prepare('INSERT OR REPLACE INTO preferences(key, value) VALUES (?, ?)').run('state_revision', String(revision))
+        }
+        const state = readStateForUser(user, { ...change.state, revision })
+        db.exec('COMMIT')
+        return send(res, 200, { ok: true, revision, state, assignment: change.assignment })
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    }).catch(assignmentError)
   }
   if (req.method === 'POST' && url.pathname === '/api/history/work-completion') {
     const user = requireSession(req, res); if (!user) return

@@ -1,0 +1,23 @@
+.history-detail .reschedule-assignment {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ap-border);
+  border-radius: 8px;
+}
+.reschedule-assignment-overview,
+.reschedule-assignment-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.reschedule-assignment-overview { justify-content: space-between; }
+.reschedule-assignment-overview p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.history-detail .reschedule-assignment form { display: grid; gap: 10px; }
+.reschedule-assignment label { display: grid; gap: 6px; }
+.reschedule-assignment select { width: 100%; min-width: 0; }
+.reschedule-assignment .field-error { margin: 0; }
+@media (max-width: 480px) {
+  .reschedule-assignment-overview > button,
+  .reschedule-assignment-buttons > button { flex: 1 1 9rem; }
+}

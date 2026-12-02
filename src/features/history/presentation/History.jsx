@@ -29,8 +29,8 @@ export function History({ history: allHistory, setHistory, customers, services, 
     const visible = controlPause.vehicleControlsPaused(weekly)
       ? allHistory.filter(record => !controlPause.pausedVehicleControl(record, weekly))
       : allHistory
-    return historyReminderRecords(visible, reminderFilter)
-  }, [allHistory, weekly, reminderFilter])
+    return historyReminderRecords(visible, reminderFilter, authUser?.id)
+  }, [allHistory, weekly, reminderFilter, authUser?.id])
   const supervisorView = granular ? readScope(authUser, 'services') === 'cctv' : (authUser?.roleCode === 'supervisor' || normalizeRoleName(authUser?.role) === 'supervisor')
   const clearReminderFilter = () => setReminderFilter(null)
   return <>{canManage

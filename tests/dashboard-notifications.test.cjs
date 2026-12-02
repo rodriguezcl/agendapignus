@@ -83,6 +83,40 @@ function allFamilyState() {
   }
 }
 
+test('la reprogramación asignada solo aparece en la campana y su listado para el responsable actual', async () => {
+  const { selectDashboardNotifications } = await load()
+  const { historyReminderRecords, dashboardPendingGroups } = await import('../src/domain/dashboard/dashboard-metrics.mjs')
+  const { rescheduleRequestKey } = require('../api/_lib/reschedule-assignment-model.cjs')
+  const admin = id => ({ id, roleCode: 'administrator' })
+  const pending = { id: 'r', date: today, status: 'Requiere revisión', technicalStatus: 'Reprogramación solicitada', technicalReportedAt: now,
+    workCompletion: { items: [{ id: 'item', name: 'Trabajo', status: 'pending' }] } }
+  const assign = (record, assigneeId) => ({ ...record, rescheduleAssignment: { assigneeId, name: 'Responsable', requestKey: rescheduleRequestKey(record) } })
+  const unassigned = { id: 's', date: today, status: 'Reprogramación pendiente' }
+  const unrelated = { id: 't', date: today, status: 'Pendiente' }
+  for (const assigneeId of [42, 'otro', null]) {
+    const record = assigneeId == null ? pending : assign(pending, assigneeId)
+    const history = [record, unassigned, unrelated]
+    for (const id of ['42', 'otro', 'tercero']) {
+      const receives = assigneeId == null || String(assigneeId) === id
+      const notices = selectDashboardNotifications({ user: admin(id), history, today, now })
+      const notice = notices.find(n => n.id === 'pending:rescheduling')
+      const ids = receives ? ['r', 's'] : ['s']
+      assert.deepEqual(notice.soundKeys, ids.map(key => 'pending:rescheduling:' + key))
+      assert.equal(notice.title, 'Pendientes de reprogramación: ' + ids.length + ' servicio(s)')
+      assert.deepEqual(historyReminderRecords(history, { ...notice.target, fromNotification: true }, id).map(r => r.id), ids)
+      assert.equal(notices.some(n => n.id === 'pending-work:r'), receives)
+      assert.deepEqual(notices.find(n => n.id === 'pending:today').soundKeys, ['pending:today:t'])
+    }
+    assert.deepEqual(dashboardPendingGroups(history, today).rescheduling.map(r => r.id), ['r', 's'])
+    assert.deepEqual(historyReminderRecords(history, null), history)
+  }
+  const assigned = assign(pending, 'otro')
+  const showsNotice = (record, id) => selectDashboardNotifications({ user: admin(id), history: [record], today }).some(n => n.id === 'pending:rescheduling')
+  assert.equal(showsNotice(assigned, 'tercero'), false)
+  assert.equal(showsNotice({ ...assigned, status: 'Completado' }, 'otro'), false)
+  assert.equal(showsNotice({ ...assigned, technicalReportedAt: now + 86400000 }, 'tercero'), true)
+})
+
 test('collection notices include today and earlier dates, become due across month/year boundaries and follow rescheduling', async () => {
   const { selectDashboardNotifications } = await load()
   const base = { createdBy: { id: 'reader' }, amount: '10000', paymentMethod: 'Efectivo', status: 'Pendiente' }

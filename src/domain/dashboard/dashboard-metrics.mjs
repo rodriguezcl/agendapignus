@@ -1,3 +1,5 @@
+import rescheduleAssignment from '../../../api/_lib/reschedule-assignment-model.cjs'
+
 export function countYearToDateCompletedRecords(records, { throughDate, matches = () => true }) {
   const year = String(throughDate || '').slice(0, 4)
   if (!/^\d{4}$/.test(year) || typeof matches !== 'function') return 0
@@ -27,8 +29,7 @@ function isReportedCancellation(record) {
 }
 
 export function pendingReschedulingRecords(records) {
-  return (records || []).filter(record => record?.status === 'Requiere revisión'
-    && (record.technicalStatus === 'Reprogramación solicitada' || record.technicianRequest === 'Reprogramación solicitada'))
+  return (records || []).filter(rescheduleAssignment.isPendingReschedule)
 }
 
 export function dashboardPendingGroups(records, today) {
@@ -44,10 +45,19 @@ export function dashboardPendingGroups(records, today) {
   }
 }
 
-export function historyReminderRecords(records, filter) {
+export function receivesReschedulingNotice(record, userId) {
+  const assignment = rescheduleAssignment.currentRescheduleAssignment(record)
+  return !assignment || (userId != null && String(assignment.assigneeId) === String(userId))
+}
+
+export function historyReminderRecords(records, filter, userId) {
   if (filter?.recordId) return records.filter(record => String(record.id) === String(filter.recordId))
   if (!filter || !['today', 'overdue', 'rescheduling', 'confirmation'].includes(filter.pendingGroup)) return records
-  return dashboardPendingGroups(records, filter.date)[filter.pendingGroup]
+  const group = dashboardPendingGroups(records, filter.date)[filter.pendingGroup]
+  if (filter.fromNotification && filter.pendingGroup === 'rescheduling') {
+    return group.filter(record => receivesReschedulingNotice(record, userId))
+  }
+  return group
 }
 
 export function historyStatusLabel(record) {

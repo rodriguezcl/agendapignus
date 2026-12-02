@@ -1578,6 +1578,24 @@ module.exports = async function handler(req, res) {
       if (!isGranular(session.user) && (session.user.roleCode === 'supervisor' || (session.user.roleCode !== 'technician' && !userCan(session.user, 'history')))) return send(res, 403, { error: 'No tenés permiso para exportar el historial.' })
       return await handleExport(req, res, sql, session.user)
     }
+    if (['GET', 'POST'].includes(req.method) && route === '/history/reschedule-assignment') {
+      const { assignmentDetails, setRescheduleAssignment } = require('./_lib/reschedule-assignment.cjs')
+      if (req.method === 'GET') return send(res, 200, assignmentDetails(await readState(sql), req.query.recordId, session.user))
+      const result = await sql.begin(async tx => {
+        await tx`set local lock_timeout = '5s'`
+        await tx`select value from pignus_preferences where key = 'state_revision' for update`
+        const current = await readState(tx)
+        const change = setRescheduleAssignment(current, requestBody(req), session.user)
+        let revision = Number(current.revision)
+        if (change.before !== change.after) {
+          revision += 1
+          await persistStateCollections(tx, current, change.state, revision, undefined, { unchangedJourneys: true })
+          await appendAudit(tx, [auditEntry(session.user, 'Cambió el responsable de reprogramación', 'Servicio / historial', String(change.after.id), change.before.rescheduleAssignment, change.after.rescheduleAssignment)])
+        }
+        return { ok: true, assignment: change.assignment, revision, state: visibleStateForUser({ ...change.state, revision }, session.user) }
+      })
+      return send(res, 200, result)
+    }
     if (req.method === 'POST' && route === '/history/contacted') return await handleSupervisorContact(req, res, sql, session.user)
     if (req.method === 'PATCH' && route === '/history/bulk') return await handleHistoryRecordsBulkUpdate(req, res, sql, session.user)
     if (req.method === 'PATCH' && route.startsWith('/history/')) return await handleHistoryRecordUpdate(req, res, sql, session.user, decodeURIComponent(route.slice('/history/'.length)))
