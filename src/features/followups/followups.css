@@ -7,6 +7,29 @@
 .followup-detail { margin-top:var(--ap-section-gap); }
 .followup-detail li,.followup-summary li { margin-bottom:12px; }
 .followup-summary { padding:14px; border:1px solid var(--ap-border,#d5e1d8); border-radius:8px; margin:12px 0; overflow-wrap:anywhere; }
+.service-tickets-heading h3 { display:none; }
+.history-detail .service-tickets:not(:empty) {
+  border:1px solid var(--ap-border,#d5e1d8);
+  border-radius:8px;
+  margin:16px 0;
+  padding:16px;
+}
+.history-detail .service-tickets-heading {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 16px;
+}
+.history-detail .service-tickets-heading h3 { display:block; margin:0; font-size:1rem; }
+.history-detail .service-ticket { display:grid; gap:6px; margin-top:12px; border-top:1px solid var(--ap-border,#d5e1d8); padding-top:12px; }
+.history-detail .service-ticket p { margin:0; }
+.history-detail .service-ticket button { justify-self:end; }
+.history-detail .service-tickets button { width:10rem; max-width:100%; min-height:44px; }
+@media(max-width:480px) {
+  .history-detail .service-tickets-heading { align-items:stretch; flex-direction:column; }
+  .history-detail .service-tickets button { width:100%; }
+}
 .followup-management { display:grid; gap:14px; }
 .followup-management textarea { min-height:90px; }
 .followup-request { margin:16px 0; padding:16px; border:1px solid #ccd7d0; border-radius:8px; }

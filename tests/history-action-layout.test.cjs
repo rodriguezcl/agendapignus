@@ -25,13 +25,17 @@ test('daily confirmation uses the same responsive size rules as other daily acti
   for (const declaration of ['box-sizing: border-box', 'max-width: 100%', 'min-width: 0', 'white-space: normal', 'font-size: 11px', 'justify-content: center', 'text-align: center']) assert.ok(rule.includes(declaration), declaration)
 })
 
-test('history confirmation belongs to the bottom action group, not the heading notice', () => {
+test('history decisions precede the report and map, with confirmation separate from its notice', () => {
   const source = frontendSource()
   const modal = source.slice(source.indexOf('function HistoryManagementDetail('), source.indexOf('function HistoryDetail('))
   const notice = modal.slice(modal.indexOf('className="history-confirmation-actions"'), modal.indexOf('{record.subscriberReservation &&'))
   assert.match(notice, /\(A CONFIRMAR\)/)
   assert.doesNotMatch(notice, /ServiceConfirmationButton/)
-  assert.match(modal, /<div className="history-actions">\{record.awaitingConfirmation === true && <ServiceConfirmationButton/)
+  assert.ok(modal.indexOf('className="history-status-actions"') < modal.indexOf('className="history-detail-grid"'))
+  assert.ok(modal.indexOf('className="history-status-actions"') < modal.indexOf('<ServiceCustomerMap record={record}'))
+  assert.match(modal, /history-status-actions[\s\S]*?ServiceConfirmationButton[\s\S]*?Cancelar servicio[\s\S]*?history-detail-grid/)
+  const group = modal.slice(modal.indexOf('aria-label="Gestionar servicio"'), modal.indexOf('{historySaveError &&'))
+  assert.match(group, /prioritizeReschedule && rescheduleButton[\s\S]*?Editar datos[\s\S]*?Corregir resultado[\s\S]*?Marcar pendiente[\s\S]*?Cancelar servicio[\s\S]*?Eliminar registro/)
 })
 
 test('history actions have equal widths and stretch to a shared height with mobile wrapping', () => {

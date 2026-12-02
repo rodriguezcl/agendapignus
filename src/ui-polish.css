@@ -2302,6 +2302,53 @@ body.dark :is(.employee-row, .service-row, .account-row, .history-row, .audit-ro
   white-space: nowrap;
 }
 
+/* Keep service decisions together, ahead of the long report and map. */
+.modal.history-detail > .eyebrow {
+  padding-right: 44px;
+}
+
+.modal.history-detail > .history-status-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.modal.history-detail > .history-status-actions:empty { display: none; }
+
+.modal.history-detail > .history-status-actions > button {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0 !important;
+  max-width: 100%;
+  height: 100% !important;
+  min-height: 44px !important;
+  margin: 0;
+  padding: 10px 12px !important;
+  line-height: 1.3;
+  white-space: normal;
+  text-align: center;
+}
+
+.modal.history-detail > .history-status-actions > button svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+@media (min-width: 350px) and (max-width: 600px) {
+  .modal.history-detail > .history-status-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 html.modal-open,
 html.modal-open body {
   overscroll-behavior: none;

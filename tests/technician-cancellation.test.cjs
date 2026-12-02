@@ -24,7 +24,7 @@ test('ambos servidores cierran la cancelación y sincronizan la agenda', () => {
     const source = fs.readFileSync(file, 'utf8')
     assert.ok(source.includes("status: ['Completado', 'Avance registrado', 'Cancelado'].includes(type) ? type : 'Requiere revisión'"))
     assert.ok(source.includes("technicianRequest: ['Completado', 'Avance registrado', 'Cancelado'].includes(type) ? '' : type"))
-    assert.ok(source.includes("record.serviceJourney || type === 'Cancelado'"))
+    assert.match(source, /record\.serviceJourney \|\| (?:next|updated)\.workCompletion \|\| type === 'Cancelado'/)
   }
   const record = { id: 'history-1' }
   const agenda = synchronizeAgendaHistoryRecord([{ historyId: record.id, status: 'Pendiente' }], record, { ...record, status: 'Cancelado' })

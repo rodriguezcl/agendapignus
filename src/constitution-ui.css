@@ -433,7 +433,9 @@ body:has(.modal-backdrop, .modal-layer) .app-shell .content > .notice[data-tone=
 .app-shell[data-theme="dark"] .pending-reminder-confirmation,
 .app-shell .service-confirmation-button.awaiting,
 .modal.history-detail > .history-actions > .service-confirmation-button.awaiting,
-.modal.history-detail > .history-actions > .service-confirmation-button.awaiting:hover {
+.modal.history-detail > .history-actions > .service-confirmation-button.awaiting:hover,
+.modal.history-detail > .history-status-actions > .service-confirmation-button.awaiting,
+.modal.history-detail > .history-status-actions > .service-confirmation-button.awaiting:hover {
   color: var(--confirmation-text);
   background: var(--confirmation-background);
   border-color: var(--confirmation-border);

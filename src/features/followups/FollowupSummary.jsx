@@ -61,6 +61,20 @@ export default function FollowupSummary({ record }) {
       </div> : <button type="button" className="secondary" title="Dejá constancia de cómo se coordinó el trabajo pendiente." onClick={() => setManaging(true)}>Registrar gestión de pendientes</button>)}
     </>}
   </section> : null
-  if (!enabled) return <>{results}{create}</>
-  return <>{results}<section ref={root} className={items.length ? 'followup-summary' : ''} aria-label="Tickets del servicio">{create}{items.map(item => <div key={item.id}><strong>{item.displayNumber} · {item.status}</strong><p>{item.title}</p><small>Responsable: {item.assigneeName || 'Sin asignar'}</small><button type="button" className="secondary" title="Consultá la conversación y las gestiones del ticket." onClick={() => window.dispatchEvent(new CustomEvent('open-ticket', { detail: { ticketId: item.id } }))}>Ver ticket</button></div>)}</section></>
+  if (!enabled && !create) return results
+  const linkedTickets = enabled ? items : []
+  return <>{results}
+    <section ref={root} className={linkedTickets.length ? 'followup-summary service-tickets' : 'service-tickets'} aria-label="Tickets del servicio">
+      {(create || linkedTickets.length > 0) && <div className="service-tickets-heading">
+        <h3>Tickets del servicio</h3>
+        {create}
+      </div>}
+      {linkedTickets.map(item => <div key={item.id} className="service-ticket">
+        <strong>{item.displayNumber} · {item.status}</strong>
+        <p>{item.title}</p>
+        <small>Responsable: {item.assigneeName || 'Sin asignar'}</small>
+        <button type="button" className="secondary" title="Consultá la conversación y las gestiones del ticket." onClick={() => window.dispatchEvent(new CustomEvent('open-ticket', { detail: { ticketId: item.id } }))}>Ver ticket</button>
+      </div>)}
+    </section>
+  </>
 }
