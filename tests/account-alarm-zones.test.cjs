@@ -37,6 +37,7 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   const { profile, canEdit } = await call(tech, viaVisit)
   assert.equal(canEdit, true)
   assert.equal(profile.source, 'installation')
+  assert.equal(profile.sourceRecordId, initial.id)
   assert.deepEqual(profile.zones, [oldZone])
   assert.deepEqual((await notices()).notifications, [])
   await assert.rejects(call(other, viaVisit), { statusCode: 403 })

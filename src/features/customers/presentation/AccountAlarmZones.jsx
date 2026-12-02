@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import AlarmZonesEditor from '../../../components/AlarmZonesEditor.jsx'
-import { AlarmZoneReport } from '../../../components/AlarmZonesSection.jsx'
+import AlarmZonesSection, { AlarmZoneReport } from '../../../components/AlarmZonesSection.jsx'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import zonesModel from '../../../../api/_lib/alarm-zones.cjs'
@@ -15,10 +15,13 @@ const empty = []
 
 function ZoneList({ profile }) {
   if (!profile?.zones.length) return <p>Sin zonas registradas.</p>
-  return <AlarmZoneReport report={{
-    zones: profile.zones, reportedByName: profile.updatedBy || 'Registro de instalación',
-    reportedAt: profile.updatedAt, complete: true
-  }} />
+  return <AlarmZoneReport report={profile} showMetadata={false} />
+}
+
+function ProfileUpdatedAt({ profile }) {
+  if (!profile?.updatedAt || !Number.isFinite(Date.parse(profile.updatedAt))) return null
+  return <p><strong>Última actualización de zonas</strong> · <time dateTime={profile.updatedAt}>{dateTime(profile.updatedAt)}</time>
+    {profile.updatedBy && ` · ${profile.updatedBy}`}</p>
 }
 
 function ZoneChanges({ change }) {
@@ -30,7 +33,7 @@ function ZoneChanges({ change }) {
   </li>)}</ul>
 }
 
-export function AccountAlarmZones({ customerId, recordId, onClose }) {
+export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange }) {
   const [data, setData] = useState(null)
   const [draft, setDraft] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -92,10 +95,12 @@ export function AccountAlarmZones({ customerId, recordId, onClose }) {
       <h3>Ficha vigente de zonas</h3>
       {!open && feedback}
       {profile?.source === 'installation' && <p>Tomada del último informe de instalación.</p>}
+      <ProfileUpdatedAt profile={profile} />
       {!loading && profile && <ZoneList profile={profile} />}
       {data?.canEdit && <button type="button" className="secondary" disabled={loading} onClick={() => setOpen(true)}>
         {profile?.zones.length ? 'Editar zonas' : 'Cargar zonas'}
       </button>}
+      {profile && <AlarmZonesSection customerId={customerId} accountProfile={profile} onBusyChange={onBusyChange} />}
       {Boolean(data?.changes?.length) && <details><summary>Historial de cambios de la ficha ({data.changes.length})</summary>
         {data.changes.map(change => <article key={change.id} className="alarm-zone-saved">
           <p>{change.updatedBy} · {dateTime(change.updatedAt)}{change.service && ` · ${change.service}`}</p>
@@ -105,6 +110,7 @@ export function AccountAlarmZones({ customerId, recordId, onClose }) {
     </section>}
     {open && createPortal(<EditorModal active title="Zonas del abonado" eyebrow="ALARMA" busy={busy} dirty={dirty} onClose={close}>
       {feedback}
+      <ProfileUpdatedAt profile={profile} />
       {!loading && profile && (data.canEdit ? <form className="account-alarm-zones-form" onSubmit={save}>
         {profile.source === 'installation' && <p>Ficha inicial tomada del informe de instalación.</p>}
         {!profile.zones.length && !draft?.length && <p>Sin zonas registradas.</p>}

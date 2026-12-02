@@ -51,7 +51,8 @@ function profileFor(state, customer, changes) {
   const report = installation?.alarmZones
   if (report && (!latest || String(report.reportedAt) > latest.updatedAt)) return {
     version: `installation:${installation.id}:${report.reportedAt || ''}`,
-    zones: report.zones, updatedAt: report.reportedAt, updatedBy: report.reportedByName, source: 'installation'
+    zones: report.zones, updatedAt: report.reportedAt, updatedBy: report.reportedByName,
+    source: 'installation', sourceRecordId: String(installation.id)
   }
   if (latest) return { version: latest.id, zones: latest.zones, updatedAt: latest.updatedAt, updatedBy: latest.updatedBy, source: 'account' }
   return { version: '', zones: [], source: '' }
