@@ -55,6 +55,7 @@ function assertEndpointPermission(user, method, route) {
     if(method==='POST')return require('customers.experience.manage')
     return write.fail('customers.experience.manage')
   }
+  if (route === '/customers/alarm-zone-profile') return require('service.documents.read')
   if (route === '/customers/alarm-zones') {
     require('service.documents.read')
     if (method === 'GET') return

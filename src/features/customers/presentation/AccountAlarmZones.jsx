@@ -1,0 +1,195 @@
+import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import AlarmZonesEditor from '../../../components/AlarmZonesEditor.jsx'
+import { AlarmZoneReport } from '../../../components/AlarmZonesSection.jsx'
+import EditorModal from '../../../components/ui/EditorModal.jsx'
+import { requestJson } from '../../../infrastructure/http/json-request.mjs'
+import zonesModel from '../../../../api/_lib/alarm-zones.cjs'
+
+const endpoint = '/api/customers/alarm-zone-profile'
+const read = (params, signal) => requestJson(endpoint + '?' + new URLSearchParams(params), { signal, cache: 'no-store' })
+const write = payload => requestJson(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+const changed = () => window.dispatchEvent(new Event('account-alarm-zones-changed'))
+const dateTime = value => new Date(value).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })
+const empty = []
+
+function ZoneList({ profile }) {
+  if (!profile?.zones.length) return <p>Sin zonas registradas.</p>
+  return <AlarmZoneReport report={{
+    zones: profile.zones, reportedByName: profile.updatedBy || 'Registro de instalación',
+    reportedAt: profile.updatedAt, complete: true
+  }} />
+}
+
+function ZoneChanges({ change }) {
+  const description = zone => [zone?.name, zone?.attribute, zone?.sensor === 'Otro' ? zone.sensorOther : zone?.sensor].filter(Boolean).join(' · ')
+  return <ul className="alarm-zone-changes">{change.differences.map(({ number, before, after }) => <li key={number}>
+    <strong>Zona {number} · {before && after ? 'Modificada' : after ? 'Agregada' : 'Retirada'}</strong>
+    {before && <p>Antes · {description(before)}</p>}
+    {after && <p>Ahora · {description(after)}</p>}
+  </li>)}</ul>
+}
+
+export function AccountAlarmZones({ customerId, recordId, onClose }) {
+  const [data, setData] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [reload, setReload] = useState(0)
+  const [open, setOpen] = useState(Boolean(recordId))
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    read(recordId ? { recordId } : { customerId }, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      setData(result)
+      setConflict(false)
+    }).catch(error => { if (!controller.signal.aborted) setError(error.message) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [customerId, recordId, reload])
+
+  async function save(event) {
+    event.preventDefault()
+    if (busy || loading || conflict || !data?.canEdit || !draft) return
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    try {
+      const result = await write({ action: 'save', ...(recordId ? { recordId } : { customerId }),
+        expectedVersion: data.profile.version, zones: draft })
+      setData(previous => ({ ...previous, ...result }))
+      setDraft(null)
+      setSaved(true)
+      if (!recordId) setReload(value => value + 1)
+      changed()
+    } catch (error) {
+      setError(error.message)
+      setConflict(error.status === 409)
+    } finally { setBusy(false) }
+  }
+
+  const profile = data?.profile
+  const pending = draft && draft.some(zonesModel.zoneHasData) && draft.some(zone => zonesModel.zoneHasData(zone) && !zonesModel.zoneComplete(zone))
+  const dirty = Boolean(draft && JSON.stringify(draft) !== JSON.stringify(profile?.zones || empty))
+  const feedback = <>
+    {loading && <p role="status">Consultando zonas…</p>}
+    {error && <div role="alert"><p>{error}</p>{(conflict || !data) && <button type="button" className="secondary" onClick={() => {
+      setDraft(null)
+      setReload(value => value + 1)
+    }}>{conflict ? 'Descartar borrador y actualizar' : 'Reintentar'}</button>}</div>}
+    {saved && <p role="status">Zonas guardadas en la ficha del abonado.</p>}
+  </>
+  const close = () => { setOpen(false); setDraft(null); setSaved(false); onClose?.() }
+
+  return <>
+    {!recordId && <section className="alarm-zones-section" aria-label="Ficha vigente de zonas">
+      <h3>Ficha vigente de zonas</h3>
+      {!open && feedback}
+      {profile?.source === 'installation' && <p>Tomada del último informe de instalación.</p>}
+      {!loading && profile && <ZoneList profile={profile} />}
+      {data?.canEdit && <button type="button" className="secondary" disabled={loading} onClick={() => setOpen(true)}>
+        {profile?.zones.length ? 'Editar zonas' : 'Cargar zonas'}
+      </button>}
+      {Boolean(data?.changes?.length) && <details><summary>Historial de cambios de la ficha ({data.changes.length})</summary>
+        {data.changes.map(change => <article key={change.id} className="alarm-zone-saved">
+          <p>{change.updatedBy} · {dateTime(change.updatedAt)}{change.service && ` · ${change.service}`}</p>
+          <ZoneChanges change={change} />
+        </article>)}
+      </details>}
+    </section>}
+    {open && createPortal(<EditorModal active title="Zonas del abonado" eyebrow="ALARMA" busy={busy} dirty={dirty} onClose={close}>
+      {feedback}
+      {!loading && profile && (data.canEdit ? <form className="account-alarm-zones-form" onSubmit={save}>
+        {profile.source === 'installation' && <p>Ficha inicial tomada del informe de instalación.</p>}
+        {!profile.zones.length && !draft?.length && <p>Sin zonas registradas.</p>}
+        <AlarmZonesEditor key={profile.version} account value={draft || profile.zones} onChange={setDraft} disabled={busy || conflict} />
+        {pending && <p>Las zonas con datos faltantes quedarán pendientes de completar.</p>}
+        <button type="submit" className="primary" disabled={busy || conflict || !dirty}>{busy ? 'Guardando…' : 'Guardar zonas'}</button>
+      </form> : <ZoneList profile={profile} />)}
+    </EditorModal>, document.querySelector('.app-shell') || document.body)}
+  </>
+}
+
+export function AccountAlarmZoneNotice({ id, onResolved, onBusyChange }) {
+  const [change, setChange] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [verified, setVerified] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    read({ view: 'change', id }, controller.signal).then(({ change }) => {
+      if (!controller.signal.aborted) setChange(change)
+    }).catch(error => { if (!controller.signal.aborted) setError(error.message) })
+    return () => controller.abort()
+  }, [id])
+  async function confirm() {
+    if (busy || !verified) return
+    setBusy(true)
+    setError('')
+    onBusyChange?.(true)
+    try {
+      await write({ action: 'confirm', id })
+      changed()
+      onResolved?.()
+    } catch (error) { setError(error.message) }
+    finally { setBusy(false); onBusyChange?.(false) }
+  }
+  return <section className="alarm-zones-section">
+    {error && <p role="alert">{error}</p>}
+    {!change && !error && <p role="status">Consultando el cambio…</p>}
+    {change && <>
+      <p><strong>{change.account} · {change.customerName}</strong></p>
+      <p>{change.updatedBy} · {dateTime(change.updatedAt)}{change.service && ` · ${change.service} del ${change.serviceDate.split('-').reverse().join('/')}`}</p>
+      <ZoneChanges change={change} />
+      {change.confirmedAt ? <p>Actualización confirmada por {change.confirmedBy}.</p> : <>
+        <label className="alarm-zone-verify"><input type="checkbox" checked={verified} disabled={busy}
+          onChange={event => setVerified(event.target.checked)} />Confirmé estos cambios en SoftGuard</label>
+        <button type="button" className="primary" disabled={!verified || busy} onClick={confirm}>Registrar confirmación</button>
+      </>}
+    </>}
+  </section>
+}
+
+export function useAccountAlarmZoneNotices(enabled, userKey) {
+  const [snapshot, setSnapshot] = useState(null)
+  useEffect(() => {
+    if (!enabled) return
+    const controller = new AbortController()
+    let loading = false
+    let queued = false
+    async function refresh() {
+      if (document.hidden || controller.signal.aborted) return
+      if (loading) { queued = true; return }
+      loading = true
+      try {
+        const result = await read({ view: 'notifications' }, controller.signal)
+        if (!controller.signal.aborted) setSnapshot({ userKey, items: result.notifications })
+      } catch (error) {
+        if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)
+      } finally {
+        loading = false
+        if (queued) { queued = false; void refresh() }
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('account-alarm-zones-changed', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('account-alarm-zones-changed', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [enabled, userKey])
+  const ready = Boolean(enabled && snapshot?.userKey === userKey)
+  return { ready, items: ready ? snapshot.items : empty }
+}

@@ -2261,6 +2261,16 @@ const server = http.createServer((req, res) => {
     }).catch(error=>send(res,error.statusCode||500,{error:error.statusCode?error.message:'No se pudo consultar el correo de experiencia.'}))
     return
   }
+  if (url.pathname === '/api/customers/alarm-zone-profile') {
+    const user = requireSession(req, res)
+    if (!user) return
+    const { accountAlarmZonesRequest } = require('./api/_lib/account-alarm-zones.cjs')
+    res.setHeader('Cache-Control', 'private, no-store')
+    const input = req.method === 'POST' ? readJson(req, 150_000) : Promise.resolve(Object.fromEntries(url.searchParams))
+    return input.then(data => accountAlarmZonesRequest({ connection: db, kind: 'db', user, state: readState, method: req.method, input: data }))
+      .then(result => send(res, 200, result))
+      .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudieron gestionar las zonas del abonado.' }))
+  }
   if (['GET','POST'].includes(req.method) && url.pathname === '/api/customers/alarm-zones') {
     const user = requireSession(req, res)
     if (!user) return

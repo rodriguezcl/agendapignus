@@ -1,0 +1,71 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { DatabaseSync } = require('node:sqlite')
+const { pgliteAdapter } = require('./helpers/pglite-adapter.cjs')
+const { accountAlarmZonesRequest } = require('../api/_lib/account-alarm-zones.cjs')
+
+const admin = { id: 'admin', roleCode: 'administrator', name: 'Administración' }
+const tech = { id: 'tech', roleCode: 'technician', name: 'Técnico' }
+const other = { ...tech, id: 'other' }
+const zone = (number, name) => ({ number, name, attribute: '', sensor: '', sensorOther: '' })
+
+for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, async t => {
+  let connection
+  if (kind === 'db') {
+    connection = new DatabaseSync(':memory:')
+    t.after(() => connection.close())
+  } else {
+    const { PGlite } = await import('@electric-sql/pglite')
+    const pg = await PGlite.create()
+    t.after(() => pg.close())
+    await pg.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE TABLE pignus_preferences(key text PRIMARY KEY, value text); INSERT INTO pignus_preferences VALUES ('state_revision', '1');")
+    connection = pgliteAdapter(pg)
+    connection.begin = callback => pg.transaction(tx => callback(pgliteAdapter(tx)))
+  }
+  const first = { customerId: 'one', account: 'PIG-0001', name: 'Abonado uno', kind: 'subscriber' }
+  const second = { customerId: 'two', account: 'PIG-0002', name: 'Abonado dos', kind: 'subscriber' }
+  const oldZone = { ...zone(2, 'Ingreso'), attribute: 'Instantánea', sensor: 'PIR cableado' }
+  const report = { version: 1, complete: true, reportedAt: '2026-01-02T18:00:00Z', reportedByName: 'Instalador', zones: [oldZone] }
+  const visit = { id: 'visit', service: 'Service de alarma', customerId: 'one', status: 'Pendiente', date: '2026-01-03', technicianIds: [tech.id] }
+  const initial = { id: 'initial', service: 'Instalación de alarma', customerId: 'one', status: 'Completado', alarmZones: report }
+  const state = { customers: [first, second], history: [initial, visit], agenda: { weekly: {} } }
+  const call = (user, input, method = 'GET') => accountAlarmZonesRequest({ connection, kind, user, input, method, state: () => state })
+  const notices = () => call(admin, { view: 'notifications' })
+  const save = (user, input) => call(user, { action: 'save', ...input }, 'POST')
+  const viaVisit = { recordId: visit.id }
+
+  const { profile, canEdit } = await call(tech, viaVisit)
+  assert.equal(canEdit, true)
+  assert.equal(profile.source, 'installation')
+  assert.deepEqual(profile.zones, [oldZone])
+  assert.deepEqual((await notices()).notifications, [])
+  await assert.rejects(call(other, viaVisit), { statusCode: 403 })
+  await assert.rejects(call(tech, { customerId: second.customerId }), { statusCode: 403 })
+  await assert.rejects(call(tech, { view: 'notifications' }), { statusCode: 403 })
+
+  const zoneUpdate = zone(5, 'Sala')
+  const saved = await save(tech, { ...viaVisit, customerId: second.customerId, expectedVersion: profile.version, zones: [zoneUpdate] })
+  const flags = (await notices()).notifications
+  assert.equal(flags.length, 1)
+  assert.equal(flags[0].target.id, saved.profile.version)
+  const change = (await call(admin, { view: 'change', id: flags[0].target.id })).change
+  assert.equal(change.recordId, visit.id)
+  assert.equal(change.updatedBy, tech.name)
+  assert.deepEqual(change.differences, [{ number: 2, before: oldZone, after: null }, { number: 5, before: null, after: zoneUpdate }])
+  assert.deepEqual(initial.alarmZones, report)
+  assert.deepEqual((await call(admin, { customerId: first.customerId })).profile.zones, [zoneUpdate])
+  assert.deepEqual((await call(admin, { customerId: second.customerId })).profile.zones, [])
+  assert.equal((await save(tech, { ...viaVisit, expectedVersion: profile.version, zones: [zoneUpdate] })).profile.version, saved.profile.version)
+  await assert.rejects(save(tech, { ...viaVisit, expectedVersion: profile.version, zones: [] }), { statusCode: 409 })
+  await assert.rejects(call(tech, { action: 'confirm', id: change.id }, 'POST'), { statusCode: 403 })
+  await call(admin, { action: 'confirm', id: change.id }, 'POST')
+  assert.deepEqual((await notices()).notifications, [])
+  assert.equal((await call(admin, { customerId: first.customerId })).changes[0].confirmedBy, admin.name)
+
+  const versions = await Promise.allSettled(['Pasillo', 'Depósito'].map(name => save(admin, { customerId: second.customerId, expectedVersion: '', zones: [zone(3, name)] })))
+  assert.equal(versions.filter(result => result.status === 'fulfilled').length, 1)
+  assert.equal(versions.find(result => result.status === 'rejected').reason.statusCode, 409)
+  visit.status = 'Completado'
+  assert.equal((await call(tech, viaVisit)).canEdit, false)
+  await assert.rejects(save(tech, { ...viaVisit, expectedVersion: saved.profile.version, zones: [] }), { statusCode: 403 })
+})

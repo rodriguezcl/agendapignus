@@ -22,4 +22,9 @@
 .alarm-zone-management .alarm-zone-verify { display:flex; align-items:flex-start; gap:10px; margin:12px 0; }
 .alarm-zone-verify input[type=checkbox] { width:18px; min-width:18px; height:18px; min-height:18px; margin:2px 0; padding:0; flex:none; }
 .alarm-zones-section summary { cursor:pointer; padding:12px 0; }
+.account-alarm-zones-form .alarm-zones-editor label { display: grid; gap: 6px; min-width: 0; }
+.account-alarm-zones-form > button { margin-top: 12px; }
+.alarm-zone-changes { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.alarm-zone-changes li { border: 1px solid var(--ap-border, #d5dde3); border-radius: 6px; padding: 10px 12px; overflow-wrap: anywhere; }
+.alarm-zone-changes p { margin: 5px 0 0; }
 @media(max-width:380px) { .alarm-zone-selects { grid-template-columns:minmax(0,1fr); } }

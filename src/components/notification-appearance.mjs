@@ -29,7 +29,7 @@ export function notificationAppearance(notification = {}) {
     'address-change': 'relocation',
     registration: 'registration',
     collection: 'collection', ticket: 'ticket', reservation: 'reservation', insurance: 'insurance',
-    'alarm-zones': 'zones', 'softguard-retirement': 'retirement', 'softguard-verification': 'softguard',
+    'alarm-zones': 'zones', 'alarm-zones-change': 'zones', 'softguard-retirement': 'retirement', 'softguard-verification': 'softguard',
     followup: 'followup', advance: 'advance', password: 'password', 'experience-mail': 'experience',
     'pending-work': 'rescheduling'
   }[prefix]

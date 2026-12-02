@@ -170,6 +170,21 @@ test('Zonas HTTP: cierre obligatorio, consulta por cuenta, confirmación auditad
   assert.equal(invitations.length,1);assert.equal(invitations[0].status,'needs_email')
   assert.equal((await api('/api/customers/experience-mail?customerId=qa-customer-a',tech)).status,403)
   assert.equal((await api('/api/customers/experience-mail?customerId=qa-customer-a',reader)).status,403)
+  const profilePath = '/api/customers/alarm-zone-profile'
+  assert.equal((await api(profilePath + '?view=notifications')).status, 401)
+  assert.equal((await api(profilePath + '?view=notifications', tech)).status, 403)
+  const currentProfileResponse = await api(profilePath + '?customerId=qa-customer-a', admin)
+  assert.equal(currentProfileResponse.status, 200)
+  const { profile } = await currentProfileResponse.json()
+  assert.deepEqual(profile.zones, zones)
+  const update = await api(profilePath, admin, { method: 'POST', body: JSON.stringify({
+    action: 'save', customerId: 'qa-customer-a', expectedVersion: profile.version, zones: [...zones, { ...emptyZone(5), name: 'Patio' }]
+  }) })
+  assert.equal(update.status, 200)
+  const revised = (await update.json()).profile
+  const pending = await api(profilePath + '?view=notifications', admin)
+  assert.ok((await pending.json()).notifications.some(notice => notice.target.id === revised.version))
+  assert.deepEqual((await state(admin)).history.find(record => record.id === service.id).alarmZones.zones, zones)
 })
 
 test('Corrección de categoría: conserva el completado y restituye el abonado con auditoría', async () => {

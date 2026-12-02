@@ -1643,6 +1643,13 @@ module.exports = async function handler(req, res) {
       try { return send(res, 200, await require('./_lib/installation-experience-http.cjs').experienceRequest({connection:sql,kind:'sql',state:await readState(sql),user:session.user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams)})) }
       catch(error) { return send(res,error.statusCode||500,{error:error.statusCode?error.message:'No se pudo consultar el correo de experiencia.'}) }
     }
+    if (route === '/customers/alarm-zone-profile') {
+      const { accountAlarmZonesRequest } = require('./_lib/account-alarm-zones.cjs')
+      res.setHeader('Cache-Control', 'private, no-store')
+      const input = req.method === 'POST' ? requestBody(req) : Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)
+      try { return send(res, 200, await accountAlarmZonesRequest({ connection: sql, kind: 'sql', user: session.user, state: readState, method: req.method, input })) }
+      catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudieron gestionar las zonas del abonado.' }) }
+    }
     if (['GET','POST'].includes(req.method) && route === '/customers/alarm-zones') return await handleAlarmZones(req, res, sql, session.user)
     if (req.method === 'POST' && route === '/customers/softguard-retirement') return await handleSoftguardRetirement(req, res, sql, session.user)
     if (req.method === 'POST' && route === '/customers/subscription-correction') return await handleSubscriptionCorrection(req, res, sql, session.user)

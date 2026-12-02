@@ -12,6 +12,10 @@ const HELP = {
 const MAX_ZONES = 128
 const normalized = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 const installation = record => !record?.vehicleControl && [record?.service, ...(record?.serviceTypes || []).map(s => s.name || s.label)].some(value => normalized(value).split(/\s*[·|+]\s*/).some(name => name === 'instalacion de alarma'))
+const alarmService = record => Boolean(record && !record.vehicleControl &&
+  [record.service, ...(record.serviceTypes || []).map(item => item.name || item.label)]
+    .some(label => normalized(label).split(/\s*[·|+]\s*/).some(name =>
+      ['instalacion de alarma', 'service de alarma', 'adicional de alarma'].includes(name))))
 const emptyZone = number => ({ number, name: '', attribute: '', sensor: '', sensorOther: '' })
 const zoneHasData = zone => ['name', 'attribute', 'sensor', 'sensorOther'].some(key => String(zone?.[key] || '').trim())
 const zoneComplete = zone => Boolean(zone?.name?.trim() && ATTRIBUTES.includes(zone.attribute) && SENSORS.includes(zone.sensor) && (zone.sensor !== 'Otro' || zone.sensorOther?.trim()))
@@ -50,4 +54,4 @@ function initialZones(record, history = []) {
   const prior = record?.alarmZones || (record?.serviceJourney && history.filter(item => item.serviceJourney?.id === record.serviceJourney.id && item.serviceJourney.index < record.serviceJourney.index && item.alarmZones?.zones?.length).sort((a,b) => b.serviceJourney.index - a.serviceJourney.index)[0]?.alarmZones)
   return prior?.zones?.length ? prior.zones.map(row => ({ ...row })) : [1,2,3].map(emptyZone)
 }
-module.exports = { ATTRIBUTES, SENSORS, HELP, MAX_ZONES, emptyZone, zoneHasData, zoneComplete, installation, validateZones, reportZones, reportAvailable, pendingReport, initialZones }
+module.exports = { ATTRIBUTES, SENSORS, HELP, MAX_ZONES, emptyZone, zoneHasData, zoneComplete, installation, alarmService, validateZones, reportZones, reportAvailable, pendingReport, initialZones }
