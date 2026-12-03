@@ -17,7 +17,7 @@ export default function PendingMaterialsDialog({ history, weekly, historyIndex, 
           <table role="table" aria-label="Materiales pendientes de pedir al proveedor">
             <thead role="rowgroup"><tr role="row">
               <th role="columnheader" scope="col">Producto</th>
-              <th role="columnheader" scope="col">Cantidad</th>
+              <th role="columnheader" scope="col">Por pedir</th>
               <th role="columnheader" scope="col">Cliente</th>
               <th role="columnheader" scope="col">Servicio</th>
               <th role="columnheader" scope="col">Fecha y hora</th>
@@ -26,7 +26,7 @@ export default function PendingMaterialsDialog({ history, weekly, historyIndex, 
               <td role="cell" className="pending-material-product"><strong>{row.name}</strong>
                 {row.model && row.model !== row.name && <small>{row.model}</small>}
               </td>
-              <td role="cell" className="pending-material-quantity"><span aria-hidden="true">Cantidad</span> {row.quantity.toLocaleString('es-AR')}</td>
+              <td role="cell" className="pending-material-quantity"><span aria-hidden="true">Por pedir</span> {row.quantity.toLocaleString('es-AR')}</td>
               <td role="cell">{row.client || 'Sin cliente'}</td>
               <td role="cell">{row.service || 'Sin tipo de servicio'}</td>
               <td role="cell" className="pending-material-date">{row.date ? <>

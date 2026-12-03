@@ -31,18 +31,28 @@ function groupedServices(state, historyByTask) {
 }
 
 function selection(lines, existing) {
-  if (!Array.isArray(lines)) throw invalid('La entrega al equipo debe ser una lista de productos.')
+  if (!Array.isArray(lines)) throw invalid('Los materiales del servicio deben ser una lista de productos.')
   const ids = new Set()
   return lines.map(line => {
     if (typeof line?.productId !== 'string' || !line.productId || ids.has(line.productId)) {
-      throw invalid('Seleccioná un producto del catálogo por línea. Ajustá la cantidad para entregar varias unidades.')
+      throw invalid('Seleccioná un producto del catálogo por línea. Indicá cuántas unidades necesitás.')
     }
-    if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw invalid('La cantidad a entregar debe ser un número entero mayor que cero.')
+    if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw invalid('La cantidad necesaria debe ser un número entero mayor que cero.')
+    ids.add(line.productId)
+    const previous = existing?.get(line.productId)
+    const previousStock = previous?.stockQuantity
+    const stockQuantity = line.stockQuantity !== undefined ? line.stockQuantity
+      : typeof previousStock === 'number' ? Math.min(previousStock, line.quantity) : previousStock
+    if (stockQuantity !== undefined) {
+      if (stockQuantity !== null && (!Number.isSafeInteger(stockQuantity) || stockQuantity < 0 || stockQuantity > line.quantity)) {
+        throw invalid('Las unidades en stock deben ser un número entero entre cero y la cantidad necesaria.')
+      }
+      return { productId: line.productId, quantity: line.quantity, stockQuantity, delivered: stockQuantity === line.quantity,
+        orderFromSupplier: stockQuantity !== null && stockQuantity < line.quantity }
+    }
     if (line.delivered !== undefined && typeof line.delivered !== 'boolean') throw invalid('El estado de entrega del material debe estar tildado o destildado.')
     if (line.orderFromSupplier !== undefined && typeof line.orderFromSupplier !== 'boolean') throw invalid('Marcá si es necesario pedir el material al proveedor.')
     if (line.orderFromSupplier === true && line.delivered === true) throw invalid('Un material entregado no puede quedar pendiente de pedir.')
-    ids.add(line.productId)
-    const previous = existing?.get(line.productId)
     // Preserve the request when an older form omits the flag. Explicitly
     // confirming delivery in any form also resolves a pending request.
     const orderFromSupplier = line.delivered !== true && (line.orderFromSupplier ?? previous?.orderFromSupplier) === true
@@ -86,7 +96,7 @@ function prepareServiceMaterials(state, previous) {
       const lines = selection(row.materials, existing)
       if (isDeepStrictEqual(lines, initial)) continue
       if (requested && !isDeepStrictEqual(lines, requested)) {
-        throw Object.assign(new Error('Los productos entregados no coinciden entre Agenda e Historial. Volvé a abrir el servicio.'), { statusCode: 409, code: 'SERVICE_MATERIAL_CONFLICT' })
+        throw Object.assign(new Error('Los materiales del servicio no coinciden entre Agenda e Historial. Volvé a abrir el servicio.'), { statusCode: 409, code: 'SERVICE_MATERIAL_CONFLICT' })
       }
       requested = lines
     }
@@ -100,19 +110,20 @@ function prepareServiceMaterials(state, previous) {
       const products = needsCatalog ? new Map(require('../../shared/product-catalog.cjs').mergeCatalog(overrides).map(product => [product.id, product])) : null
       const patches = new Map()
       for (const { copies, existing, lines } of pending) {
-        const materials = lines.map(({ productId, quantity, delivered, orderFromSupplier }) => {
+        const materials = lines.map(({ productId, quantity, stockQuantity, delivered, orderFromSupplier }) => {
+          const stock = stockQuantity === undefined ? {} : { stockQuantity, delivered }
           if (existing.has(productId)) {
             const previous = existing.get(productId)
-            const item = { ...previous, quantity }
+            const item = { ...previous, quantity, ...stock }
             if (delivered !== (previous.delivered !== false)) item.delivered = delivered
             if (orderFromSupplier) item.orderFromSupplier = true
             else delete item.orderFromSupplier
             return item
           }
           const product = products.get(productId)
-          if (!product?.active) throw invalid('Un producto de la entrega ya no está disponible. Revisá la selección en el catálogo.')
+          if (!product?.active) throw invalid('Un material del servicio ya no está disponible. Revisá la selección en el catálogo.')
           const name = require('../../shared/product-name.cjs').productName(product)
-          const snapshot = { productId, model: product.model, brand: product.brand, name, quantity }
+          const snapshot = { productId, model: product.model, brand: product.brand, name, quantity, ...stock }
           if (orderFromSupplier) {
             snapshot.orderFromSupplier = true
             snapshot.delivered = false

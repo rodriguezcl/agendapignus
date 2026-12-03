@@ -105,6 +105,34 @@ test('el pedido al proveedor se guarda de forma explícita y se quita al marcar 
   assert.throws(() => prepareServiceMaterials(invalid, {}).apply(), { code: 'SERVICE_MATERIAL_INVALID' })
 })
 
+test('el stock parcial se guarda en todas las vistas y un cliente anterior conserva la distribución', () => {
+  const initial = example()
+  const request = { ...line, quantity: 3, stockQuantity: 1 }
+  initial.history[0].materials = [request]
+  const partial = prepareServiceMaterials(initial, {}).apply()
+  const savedLine = { ...request, delivered: false, orderFromSupplier: true }
+  for (const row of copies(partial)) assert.deepEqual(row.materials, [savedLine])
+  assert.strictEqual(prepareServiceMaterials(partial, partial).apply(), partial)
+
+  const previousClient = structuredClone(partial)
+  previousClient.history[0].materials = [{ ...line, quantity: 4 }]
+  const adjusted = prepareServiceMaterials(previousClient, partial).apply()
+  for (const row of copies(adjusted)) assert.deepEqual(row.materials, [{ ...savedLine, quantity: 4 }])
+
+  for (const [stockQuantity, flags] of [[null, { delivered: false }], [0, { delivered: false, orderFromSupplier: true }], [3, { delivered: true }]]) {
+    const edited = structuredClone(partial)
+    edited.history[0].materials[0].stockQuantity = stockQuantity
+    for (const row of copies(prepareServiceMaterials(edited, partial).apply())) {
+      assert.deepEqual(row.materials, [{ ...request, stockQuantity, ...flags }])
+    }
+  }
+  for (const stockQuantity of [-1, 1.5, '1', 4]) {
+    const invalid = structuredClone(partial)
+    invalid.history[0].materials[0].stockQuantity = stockQuantity
+    assert.throws(() => prepareServiceMaterials(invalid, partial), { code: 'SERVICE_MATERIAL_INVALID' })
+  }
+})
+
 test('una reasignación y el guardado de un borrador previo conservan los productos retirados del catálogo', () => {
   const previous = example()
   for (const row of copies(previous)) row.materials = [line]

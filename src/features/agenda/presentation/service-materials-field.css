@@ -33,33 +33,18 @@
 .service-materials-results span, .service-materials-lines small { font-size: .8rem; }
 .service-materials-lines { margin-top: .75rem; }
 .service-materials-lines li {
-  display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem auto; align-items: end;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 18rem) auto; align-items: end;
   gap: .6rem; padding-top: .6rem; margin-top: .6rem;
 }
 .service-material-description { display: grid; align-self: center; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
-.service-material-controls { display: flex; flex-wrap: wrap; gap: 0 .9rem; }
-.service-material-quantity input { width: 100%; }
-.service-materials-field .service-material-delivery {
-  display: inline-flex;
-  width: fit-content;
-  min-height: 2rem;
-  cursor: pointer;
+.service-material-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: .45rem; }
+.service-material-controls > label, .service-material-to-order { display: grid; gap: .35rem; font-size: .75rem; }
+.service-material-controls input { width: 100%; min-width: 0; }
+.service-material-to-order output {
+  display: grid; align-content: center; min-height: 44px; padding-inline: .45rem;
+  border-radius: 6px; background: var(--ap-surface-alt); font-variant-numeric: tabular-nums;
 }
-.service-materials-field .service-material-delivery input[type="checkbox"] {
-  flex: none;
-  width: 1.125rem;
-  min-width: 0;
-  height: 1.125rem;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  accent-color: #147642;
-  cursor: pointer;
-}
-.service-materials-field .service-material-delivery.is-order input { accent-color: var(--ap-accent, #815400); }
-@media (max-width: 520px) {
+@media (max-width: 700px) {
   .service-materials-lines li { grid-template-columns: minmax(0, 1fr) auto; }
   .service-material-description { grid-column: 1 / -1; }
-  .service-material-quantity { max-width: 6rem; }
-  .service-materials-field .service-material-delivery { min-height: 2.75rem; }
 }

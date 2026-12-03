@@ -1,6 +1,9 @@
 import { sortOperationalHistory } from '../../../domain/history/history-order.mjs'
 import { serviceTypesLabel } from '../../../domain/services/multi-service.mjs'
 import { historyRecordForTask } from './agenda-model.mjs'
+import materialStock from '../../../../shared/service-material-stock.cjs'
+
+const { materialOrderQuantity } = materialStock
 
 export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
   const rows = []
@@ -12,12 +15,13 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
     if (record.status === 'Cancelado' || record.technicalStatus === 'Cancelado') return
     const date = record.scheduledDate || record.date
     for (const material of materials) {
-      if (material.orderFromSupplier !== true) continue
+      const quantity = materialOrderQuantity(material)
+      if (!(quantity > 0)) continue
       rows.push({
         key: JSON.stringify([key, material.productId]),
         name: material.name || material.model,
         model: material.model,
-        quantity: material.quantity,
+        quantity,
         client: record.client,
         service: serviceTypesLabel(record),
         date,
@@ -36,7 +40,7 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     for (const [teamIndex, team] of (plan?.teams || []).entries()) {
       for (const [taskIndex, task] of (team.tasks || []).entries()) {
-        if (!Array.isArray(task.materials) || !task.materials.some(material => material.orderFromSupplier === true)) continue
+        if (!Array.isArray(task.materials) || !task.materials.some(material => materialOrderQuantity(material) > 0)) continue
         const record = historyRecordForTask(task, date, historyIndex)
         if (Array.isArray(record?.materials)) continue
         const historyId = record?.id || task.historyId || task.sourceHistoryId

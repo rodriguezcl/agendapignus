@@ -1,26 +1,29 @@
 import React from 'react'
+import materialStock from '../../../../shared/service-material-stock.cjs'
 import './service-materials-summary.css'
 
-function MaterialDeliveryStatus({ line }) {
-  const order = line.orderFromSupplier === true
-  const delivered = line.delivered !== false
-  const status = order ? 'Pedir al proveedor' : delivered ? 'Entregado al equipo' : 'Pendiente de entrega'
-  const mode = order ? 'is-order' : delivered ? 'is-delivered' : 'is-pending'
-  return <span className={`service-material-delivery ${mode}`}>
-    <span className="service-material-check" aria-hidden="true">{order || delivered ? '✓' : ''}</span>
-    {status}
-  </span>
-}
+const { materialStockQuantity, materialOrderQuantity } = materialStock
 
 export default function ServiceMaterialsSummary({ materials, children }) {
   if (!materials?.length && !children) return null
-  return <section className="service-materials-summary" aria-label="Materiales entregados al equipo">
-    <h3>Materiales entregados al equipo</h3>
+  return <section className="service-materials-summary" aria-label="Materiales del servicio">
+    <h3>Materiales del servicio</h3>
     {materials?.length > 0 && <ul className="service-materials-summary-lines">
-      {materials.map(line => <li key={line.productId}>
-        <div><strong>{line.name}</strong><small>{line.model}</small><MaterialDeliveryStatus line={line} /></div>
-        <span>{line.quantity} {line.quantity === 1 ? 'unidad' : 'unidades'}</span>
-      </li>)}
+      {materials.map(line => {
+        const stock = materialStockQuantity(line)
+        const order = materialOrderQuantity(line)
+        return <li key={line.productId}>
+          <div><strong>{line.name}</strong><small>{line.model}</small>
+            <div className="service-material-breakdown">
+              {stock == null ? <span>Stock sin verificar</span> : <>
+                <span>En stock: {stock}</span>
+                <span className={order > 0 ? 'service-material-shortage' : undefined}>Por pedir: {order}</span>
+              </>}
+            </div>
+          </div>
+          <span>{line.quantity} {line.quantity === 1 ? 'unidad' : 'unidades'}</span>
+        </li>
+      })}
     </ul>}
     {children}
   </section>

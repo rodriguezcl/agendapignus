@@ -85,7 +85,7 @@ test('los registros de preparación anteriores se consultan solo dentro de mater
   const task = { internalNote: 'Preparación', internalChecklist: [{ id: 'check', text: 'Cable', completed: false }] }
   for (const permissions of [planning, [...planning, 'planning.checklist', 'planning.notes']]) {
     const markup = render('MaterialsWithArchive', permissions, { task })
-    assert.match(markup, /Materiales entregados al equipo[\s\S]*Preparación[\s\S]*Cable[\s\S]*Pendiente/)
+    assert.match(markup, /Materiales del servicio[\s\S]*Preparación[\s\S]*Cable[\s\S]*Pendiente/)
     assert.doesNotMatch(markup, /<input|<textarea|Crear checklist/)
   }
   assert.equal(render('MaterialsWithArchive', planning, { task: {} }), '')
@@ -102,15 +102,15 @@ test('technical completion is independent of start, cancellation and reschedulin
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
   const record = { id: 'r', date: today, time: '00:00', status: 'Pendiente', client: 'Cliente', service: 'Servicio técnico', technicianIds: ['tech'], startedAt: '2020-01-01T12:00:00Z', detail: 'Trabajo', paymentMethod: 'Efectivo', amount: '12345' }
   record.materials = [
-    { productId: 'cable', model: 'C-10', name: 'Cable de alarma', quantity: 2, delivered: false, orderFromSupplier: true },
+    { productId: 'cable', model: 'C-10', name: 'Cable de alarma', quantity: 3, stockQuantity: 1 },
     { productId: 'sensor', model: 'S-10', name: 'Detector', quantity: 1, delivered: false }
   ]
   record.internalNote = 'Anotación administrativa privada'
   const ids = ['technical.view', 'records.read', 'technical.complete']
   const markup = render('TechnicianPortal', ids, { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.match(markup, /Marcar completado/)
-  assert.match(markup, /Cable de alarma[\s\S]*Pedir al proveedor/)
-  assert.match(markup, /Detector[\s\S]*Pendiente de entrega/)
+  assert.match(markup, /Cable de alarma[\s\S]*En stock: (?:<!-- -->)?1[\s\S]*Por pedir: (?:<!-- -->)?2/)
+  assert.match(markup, /Detector[\s\S]*Stock sin verificar/)
   assert.doesNotMatch(markup, /Anotación administrativa privada/)
   assert.doesNotMatch(markup, /Solicitar reprogramación|Informar cancelación|Ver historial del cliente/)
   const withoutReport = render('TechnicianPortal', ['technical.view', 'records.read', 'technical.start'], { user: user(ids), history: [record], setHistory: noop, logout: noop })

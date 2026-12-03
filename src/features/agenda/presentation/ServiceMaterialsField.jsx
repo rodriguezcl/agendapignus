@@ -1,9 +1,11 @@
 import React, { lazy, Suspense, useState } from 'react'
+import materialStock from '../../../../shared/service-material-stock.cjs'
 import Icon from '../../../components/ui/Icon.jsx'
 import ServiceMaterialsSummary from '../../services/presentation/ServiceMaterialsSummary.jsx'
 import './service-materials-field.css'
 
 const ServiceMaterialSearch = lazy(() => import('./ServiceMaterialSearch.jsx'))
+const { materialStockQuantity, materialOrderQuantity } = materialStock
 
 export default function ServiceMaterialsField({ materials = [], readOnly, onChange, children }) {
   const [searchOpen, setSearchOpen] = useState(false)
@@ -13,56 +15,52 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
     if (Number.isSafeInteger(quantity) && quantity > 0) {
       onChange(materials.map(line => {
         if (line.productId !== productId) return line
-        if (quantity > line.quantity) return { ...line, quantity, delivered: false }
-        return { ...line, quantity }
+        const stock = materialStockQuantity(line)
+        return { ...line, quantity, stockQuantity: stock == null ? null : Math.min(stock, quantity) }
       }))
     }
   }
   function add(product) {
     const existing = materials.find(line => line.productId === product.productId)
     if (existing) setQuantity(existing.productId, existing.quantity + 1)
-    else onChange([...materials, { ...product, delivered: false }])
+    else onChange([...materials, { ...product, stockQuantity: null }])
   }
-  function updateLine(productId, patch) {
-    onChange(materials.map(line => line.productId === productId ? { ...line, ...patch } : line))
+  function setStock(line, input) {
+    const stockQuantity = input.value === '' && !input.validity.badInput ? null : input.valueAsNumber
+    if (stockQuantity !== null && (!Number.isSafeInteger(stockQuantity) || stockQuantity < 0 || stockQuantity > line.quantity)) return
+    onChange(materials.map(item => item.productId === line.productId ? { ...item, stockQuantity } : item))
   }
 
-  return <section className="service-materials-field" aria-label="Materiales entregados al equipo">
+  return <section className="service-materials-field" aria-label="Materiales del servicio">
     <header>
-      <h3>Materiales entregados al equipo</h3>
+      <h3>Materiales del servicio</h3>
       <button type="button" className="secondary small" aria-expanded={searchOpen} onClick={() => setSearchOpen(!searchOpen)}>
         <Icon name={searchOpen ? 'close' : 'plus'} size={15} />{searchOpen ? 'Cerrar búsqueda' : 'Agregar producto'}
       </button>
     </header>
-    {materials.length > 0 && <p className="service-materials-help">Marcá «Pedir al proveedor» solo para los artículos que falten comprar.</p>}
+    {materials.length > 0 && <p className="service-materials-help">Indicá cuántas unidades necesitás y cuántas hay en stock. Ingresá 0 si no hay stock o dejá el campo vacío si todavía no lo verificaste.</p>}
     {searchOpen && <Suspense fallback={<small role="status">Cargando buscador…</small>}>
       <ServiceMaterialSearch onSelect={add} />
     </Suspense>}
     {materials.length > 0 && <ul className="service-materials-lines">
       {materials.map(line => <li key={line.productId}>
-        <div className="service-material-description">
-          <strong>{line.name}</strong><small>{line.model}</small>
-          <div className="service-material-controls">
-            <label className="service-material-delivery is-delivered">
-              <input type="checkbox" checked={line.delivered !== false}
-                aria-label={`Entregado al equipo: ${line.name} (${line.model})`}
-                onChange={event => updateLine(line.productId, { delivered: event.target.checked, orderFromSupplier: false })} />
-              <span>Entregado al equipo</span>
-            </label>
-            <label className="service-material-delivery is-order">
-              <input type="checkbox" checked={line.orderFromSupplier === true}
-                aria-label={`Pedir al proveedor: ${line.name} (${line.model})`}
-                onChange={event => updateLine(line.productId, event.target.checked ?
-                  { orderFromSupplier: true, delivered: false } : { orderFromSupplier: false })} />
-              <span>Pedir al proveedor</span>
-            </label>
+        <div className="service-material-description"><strong>{line.name}</strong><small>{line.model}</small></div>
+        <div className="service-material-controls">
+          <label>Cantidad necesaria
+            <input type="number" min="1" step="1" value={line.quantity} inputMode="numeric"
+              aria-label={`Cantidad necesaria de ${line.model}`} onFocus={event => event.target.select()}
+              onChange={event => setQuantity(line.productId, event.target.valueAsNumber)} />
+          </label>
+          <label>En stock
+            <input type="number" min="0" max={line.quantity} step="1" value={materialStockQuantity(line) ?? ''} inputMode="numeric"
+              aria-label={`En stock de ${line.model}`} onFocus={event => event.target.select()}
+              onChange={event => setStock(line, event.currentTarget)} />
+          </label>
+          <div className="service-material-to-order">
+            <span>Por pedir</span>
+            <output aria-label={`Por pedir de ${line.model}`}>{materialOrderQuantity(line) ?? 'Sin verificar'}</output>
           </div>
         </div>
-        <label className="service-material-quantity">Cantidad
-          <input type="number" min="1" step="1" value={line.quantity}
-            aria-label={`Cantidad de ${line.model}`} onFocus={event => event.target.select()}
-            onChange={event => setQuantity(line.productId, event.target.valueAsNumber)} />
-        </label>
         <button type="button" className="secondary small" aria-label={`Quitar ${line.model}`}
           title={`Quitar ${line.model}`} onClick={() => onChange(materials.filter(item => item.productId !== line.productId))}>
           <Icon name="trash" size={16} />

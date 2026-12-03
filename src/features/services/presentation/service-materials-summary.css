@@ -19,28 +19,14 @@
 .service-materials-summary-lines li > div { min-width: 0; overflow-wrap: anywhere; }
 .service-materials-summary-lines small { display: block; margin-top: .15rem; color: var(--ap-muted, #516071); }
 .service-materials-summary-lines li > span { flex: none; font-variant-numeric: tabular-nums; }
-.service-material-delivery {
-  display: inline-flex;
-  align-items: center;
-  gap: .45rem;
+.service-material-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  margin-top: .35rem;
+  color: var(--ap-muted, #516071);
   font-size: .8rem;
   font-weight: 600;
-  line-height: 1.4;
 }
-.service-material-delivery.is-delivered { --material-status-color: var(--ap-success, #176f46); }
-.service-material-delivery.is-pending { --material-status-color: var(--ap-muted, #516071); }
-.service-material-delivery.is-order { --material-status-color: var(--ap-accent, #815400); }
-.service-material-delivery { color: var(--material-status-color); }
-.service-materials-summary-lines .service-material-delivery { margin-top: .35rem; }
-.service-material-check {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  box-sizing: border-box;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-}
-.is-delivered > .service-material-check { background: #147642; border-color: #147642; color: white; }
+.service-material-shortage { color: var(--ap-accent, #815400); }
 .technician-service.is-collapsed > .service-materials-summary { display: none; }
