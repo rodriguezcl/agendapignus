@@ -73,11 +73,12 @@ export default function Budgets({ initialRequestId = '', sourceTicket, openReque
     {error && <p className="budget-error" role="alert">{error}</p>}
     <div className="budgets-table-wrap" aria-busy={loading}>
       <table className="budgets-table" aria-label="Solicitudes de presupuesto">
-        <thead><tr><th scope="col">Fecha de solicitud</th><th scope="col">Cuenta y observaciones</th><th scope="col">Solicitada por</th>
+        <thead><tr><th scope="col">Fecha de solicitud</th><th scope="col">Cuenta y observaciones</th><th scope="col">Tipo de servicio</th><th scope="col">Solicitada por</th>
           <th scope="col">Responsables</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
         <tbody>{visible.map(item => <tr key={item.id}>
           <td data-label="Fecha de solicitud">{budgetDate(item.createdAt)}</td>
           <td className="budget-request-summary" data-label="Cuenta y observaciones"><strong>{accountLabel(item.customer)}</strong><span>{item.observations}</span></td>
+          <td data-label="Tipo de servicio">{item.serviceType?.name || 'Sin especificar'}</td>
           <td data-label="Solicitada por">{item.createdBy.name}</td>
           <td data-label="Responsables">{item.assignees.map(person => person.name).join(', ')}</td>
           <td data-label="Estado"><BudgetStatus status={item.status} /></td>
@@ -86,7 +87,7 @@ export default function Budgets({ initialRequestId = '', sourceTicket, openReque
       </table>
       {!visible.length && !error && <p className="budget-empty" role="status">{loading ? 'Cargando solicitudes…' : filter ? 'No hay solicitudes con este estado.' : 'Todavía no hay solicitudes de presupuesto.'}</p>}
     </div>
-    {creating && data && <BudgetCreate key={creating?.id || 'new'} sourceTicket={creating === true ? undefined : creating} customers={data.customers} assignees={data.assignees} api={api} onSaved={saved} onClose={() => setCreating(false)} />}
+    {creating && data && <BudgetCreate key={creating?.id || 'new'} sourceTicket={creating === true ? undefined : creating} customers={data.customers} assignees={data.assignees} serviceTypes={data.serviceTypes || []} api={api} onSaved={saved} onClose={() => setCreating(false)} />}
     {selectedId && <BudgetDetail key={selectedId} id={selectedId} api={api} onSaved={saved} onSeen={onChange} onClose={() => setSelectedId('')} />}
   </div>
 }

@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const { budgetRequest } = require('../api/_lib/budgets-http.cjs')
 const { assigneeOptions, customerOptions } = require('../api/_lib/budget-access.cjs')
@@ -17,13 +17,18 @@ const colleague = employee('u-2', 'Agente', 'Prueba')
 const otherAdmin = employee('a-1', 'Administración', 'Prueba', 'administrator')
 const former = employee('m-2', 'Martin', 'French', 'agent', 'Inactivo')
 const customer = { customerId: 'c-1', name: 'Cliente de prueba', account: 'CLI-0100', kind: 'client', status: 'Activo' }
-const state = { employees: [martin, benjamin, creator, colleague, otherAdmin, former], customers: [customer], history: [], agenda: { weekly: {} } }
+const cameraInstallation = { id: 7, name: 'Instalación de cámaras', status: 'Activo' }
+const state = {
+  employees: [martin, benjamin, creator, colleague, otherAdmin, former], customers: [customer],
+  services: [cameraInstallation, { id: 'obsolete', name: 'Servicio retirado', status: 'Inactivo' }, { id: 'alarm-extra', name: 'Adicional de alarma', status: 'Activo' }],
+  history: [], agenda: { weekly: {} }
+}
 const pdf = Buffer.from('%PDF-1.4\nPresupuesto de prueba\n%%EOF\n')
 const file = { name: 'presupuesto.pdf', mimeType: 'application/pdf', data: pdf.toString('base64') }
 const ids = items => items.map(item => item.id).sort()
 const expectStatus = (operation, ...statuses) => assert.rejects(operation, error => statuses.includes(error.statusCode))
 const creation = (fields = {}) => ({
-  commandId: randomUUID(), action: 'create', observations: 'Instalar dos cámaras en el ingreso.', assigneeIds: [martin.id, benjamin.id], ...fields
+  commandId: randomUUID(), action: 'create', serviceId: '7', observations: 'Instalar dos cámaras en el ingreso.', assigneeIds: [martin.id, benjamin.id], ...fields
 })
 
 async function openStore(engine) {
@@ -93,16 +98,26 @@ for (const engine of ['sqlite', 'postgres']) {
 
     await t.test('ofrece los responsables activos y permite crear para un cliente sin cuenta', async () => {
       assert.deepEqual(ids((await list(creator)).assignees), [benjamin.id, martin.id])
+      assert.deepEqual((await list(creator)).serviceTypes, [
+        { id: 'alarm-extra', name: 'Adicional de alarma' }, { id: '7', name: 'Instalación de cámaras' }
+      ])
       const input = creation({ assigneeIds: [martin.id] })
       const request = await post(creator, input)
       assert.equal(request.customer, null)
       assert.equal(request.status, 'pending')
       assert.equal(request.observations, input.observations)
+      assert.deepEqual(request.serviceType, { id: '7', name: cameraInstallation.name })
       assert.equal(request.createdBy.id, creator.id)
       assert.ok(Number.isFinite(Date.parse(request.createdAt)))
       assert.deepEqual(ids(request.assignees), [martin.id])
       assert.equal((await post(creator, input)).id, request.id)
       await expectStatus(() => post(creator, { ...input, observations: 'Una solicitud diferente' }), 409)
+      await expectStatus(() => post(creator, { ...input, serviceId: 'alarm-extra' }), 409)
+      const changedCatalog = { ...state, services: [{ ...cameraInstallation, status: 'Inactivo', name: 'Nombre actualizado' }] }
+      const { body: { requests } } = await call(creator, { state: changedCatalog })
+      assert.deepEqual(requests[0].serviceType, request.serviceType)
+      const { body: { request: retried } } = await call(creator, { method: 'POST', state: changedCatalog, input })
+      assert.equal(retried.id, request.id)
       for (const unavailable of [
         { ...martin, status: 'Inactivo' },
         { ...creator, permissions: { __catalogV2: true, 'accounts.view': true, 'budgets.view': false } }
@@ -123,7 +138,8 @@ for (const engine of ['sqlite', 'postgres']) {
       await expectStatus(() => post(colleague, creation({ customerId: customer.customerId })), 400, 403, 404)
       for (const fields of [
         { observations: ' ' }, { assigneeIds: [] }, { assigneeIds: [colleague.id] },
-        { assigneeIds: [former.id] }, { customerId: 'cuenta-inexistente' }
+        { assigneeIds: [former.id] }, { customerId: 'cuenta-inexistente' },
+        { serviceId: undefined }, { serviceId: 'obsolete' }, { serviceId: 'inexistente' }
       ]) await expectStatus(() => post(creator, creation(fields)), 400, 403, 404, 422)
       assert.deepEqual(await pending(martin), [])
       assert.deepEqual(await pending(benjamin), [])
@@ -216,8 +232,23 @@ for (const engine of ['sqlite', 'postgres']) {
       const request = await post(otherAdmin, input)
       const reference = { id: ticket.id, number: ticket.number, title: ticket.title }
       assert.deepEqual(request.ticket, reference)
+      assert.deepEqual(request.serviceType, { id: '7', name: cameraInstallation.name })
       assert.deepEqual((await detail(martin, request.id)).ticket, reference)
       assert.equal((await post(otherAdmin, input)).id, request.id)
+    })
+
+    await t.test('las solicitudes anteriores siguen visibles y sus reintentos conservan el mismo registro', async () => {
+      const input = creation({ serviceId: undefined, assigneeIds: [martin.id], customerId: '' })
+      const oldValues = { observations: input.observations, assigneeIds: input.assigneeIds, customerId: '' }
+      const oldHash = createHash('sha256').update(JSON.stringify(oldValues)).digest('hex')
+      const id = randomUUID(), createdAt = new Date().toISOString()
+      const oldRequest = { observations: input.observations, assignees: [{ id: martin.id, name: martin.name }], customer: null, createdAt, createdBy: { id: creator.id, name: creator.name } }
+      const statement = 'INSERT INTO pignus_budget_requests(id,creator_id,command_id,creation_hash,created_at,creation) VALUES (?,?,?,?,?,?)'
+      const params = [id, creator.id, input.commandId, oldHash, createdAt, JSON.stringify(oldRequest)]
+      if (kind === 'db') connection.prepare(statement).run(...params)
+      else await connection.unsafe(require('../api/_lib/ticket-mail-store.cjs').sqlParameters(statement), params)
+      assert.equal((await detail(creator, id)).serviceType, undefined)
+      assert.equal((await post(creator, input)).id, id)
     })
   })
 }

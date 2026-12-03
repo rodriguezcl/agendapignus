@@ -50,6 +50,13 @@ function customerOptions(user, state) {
   }))
 }
 
+function budgetServiceTypes(state) {
+  return (state.services || [])
+    .filter(service => service.status === 'Activo' && service.id != null && typeof service.name === 'string' && service.name.trim())
+    .map(service => ({ id: String(service.id), name: service.name.trim() }))
+    .sort((left, right) => left.name.localeCompare(right.name, 'es', { sensitivity: 'base' }))
+}
+
 function creationFields(input) {
   if (typeof input.commandId !== 'string' || !/^[\w.-]{1,150}$/.test(input.commandId)) fail('El identificador de la solicitud no es válido.')
   const observations = typeof input.observations === 'string' ? input.observations.trim() : ''
@@ -62,7 +69,13 @@ function creationFields(input) {
   if (new Set(ids).size !== ids.length) fail('Seleccioná cada responsable una sola vez.')
   if (input.customerId != null && (!['string', 'number'].includes(typeof input.customerId) || String(input.customerId).length > 200)) fail('La cuenta no es válida.')
   if (input.ticketId != null && (typeof input.ticketId !== 'string' || !input.ticketId.trim() || input.ticketId.length > 150)) fail('El ticket no es válido.')
-  return { observations, assigneeIds: ids.sort(), customerId: String(input.customerId ?? '').trim(), ...(input.ticketId ? { ticketId: input.ticketId } : {}) }
+  if (input.serviceId != null && (typeof input.serviceId !== 'string' || input.serviceId.length > 200)) fail('El tipo de servicio no es válido.')
+  const serviceId = input.serviceId?.trim()
+  return {
+    observations, assigneeIds: ids.sort(), customerId: String(input.customerId ?? '').trim(),
+    ...(input.ticketId ? { ticketId: input.ticketId } : {}),
+    ...(serviceId ? { serviceId } : {})
+  }
 }
 
-module.exports = { assertBudgetAccess, assigneeOptions, customerOptions, budgetCustomerScope, creationFields, person, fail }
+module.exports = { assertBudgetAccess, assigneeOptions, customerOptions, budgetCustomerScope, budgetServiceTypes, creationFields, person, fail }

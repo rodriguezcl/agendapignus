@@ -3,7 +3,7 @@ const { sqlParameters } = require('./ticket-mail-store.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const { validateCctvAttachment } = require('./cctv-attachments.cjs')
 const { roleCode } = require('./permission-catalog.cjs')
-const { assigneeOptions, customerOptions, creationFields, person, fail } = require('./budget-access.cjs')
+const { assigneeOptions, customerOptions, budgetServiceTypes, creationFields, person, fail } = require('./budget-access.cjs')
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS pignus_budget_requests (
@@ -115,12 +115,14 @@ function createBudgetStore(connection, kind) {
     }
     const previous = await existing()
     if (previous) return previous
+    const serviceType = budgetServiceTypes(state).find(service => service.id === values.serviceId)
+    if (!serviceType) fail('Seleccioná un tipo de servicio activo.')
     const ticket = values.ticketId ? await loadTicket(values.ticketId) : null
     const assignees = assigneeOptions(state).filter(assignee => values.assigneeIds.includes(assignee.id))
     if (assignees.length !== values.assigneeIds.length) fail('Seleccioná responsables habilitados para recibir presupuestos.')
     const customer = values.customerId ? customerOptions(user, state).find(customer => customer.customerId === values.customerId) : null
     if (values.customerId && !customer) fail('La cuenta seleccionada no está disponible.', 404)
-    const creation = { observations: values.observations, createdBy: actor, createdAt: new Date().toISOString(), assignees, customer, ...(ticket ? { ticket } : {}) }
+    const creation = { observations: values.observations, serviceType, createdBy: actor, createdAt: new Date().toISOString(), assignees, customer, ...(ticket ? { ticket } : {}) }
     const id = randomUUID()
     const insert = 'INSERT INTO pignus_budget_requests(id,creator_id,command_id,creation_hash,created_at,creation) VALUES (?,?,?,?,?,?) ON CONFLICT(creator_id,command_id) DO NOTHING RETURNING id'
     const params = [id, actor.id, input.commandId, hash, creation.createdAt, JSON.stringify(creation)]

@@ -3,10 +3,11 @@ import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
 import { accountLabel } from '../budget-api.mjs'
 
-export default function BudgetCreate({ customers, assignees, api, onSaved, onClose, sourceTicket }) {
+export default function BudgetCreate({ customers, assignees, serviceTypes, api, onSaved, onClose, sourceTicket }) {
   const [search, setSearch] = useState('')
   const [customer, setCustomer] = useState(() => customers.find(item => item.customerId === String(sourceTicket?.customerId)) || null)
   const [responsibles, setResponsibles] = useState([])
+  const [serviceId, setServiceId] = useState('')
   const [observations, setObservations] = useState(() => sourceTicket?.title || '')
   const initialDraft = useRef({ customer, observations })
   const [busy, setBusy] = useState(false)
@@ -24,7 +25,7 @@ export default function BudgetCreate({ customers, assignees, api, onSaved, onClo
     setSearch('')
   }
   const toggle = id => setResponsibles(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])
-  const ready = observations.trim() && responsibles.length > 0 && !search.trim()
+  const ready = serviceTypes.some(type => type.id === serviceId) && observations.trim() && responsibles.length > 0 && !search.trim()
   async function submit(event) {
     event.preventDefault()
     if (!ready || submitting.current) return
@@ -32,7 +33,7 @@ export default function BudgetCreate({ customers, assignees, api, onSaved, onClo
     setBusy(true)
     setError('')
     try {
-      const draft = { customerId: customer?.customerId || '', observations: observations.trim(), assigneeIds: [...responsibles].sort() }
+      const draft = { customerId: customer?.customerId || '', serviceId, observations: observations.trim(), assigneeIds: [...responsibles].sort() }
       if (sourceTicket) draft.ticketId = sourceTicket.id
       const key = JSON.stringify(draft)
       if (attempt.current?.key !== key) attempt.current = { key, commandId: crypto.randomUUID() }
@@ -47,7 +48,7 @@ export default function BudgetCreate({ customers, assignees, api, onSaved, onClo
   }
 
   return <EditorModal active title="Nueva solicitud de presupuesto" eyebrow="PRESUPUESTOS" onClose={onClose}
-    busy={busy} dirty={Boolean(observations !== initialDraft.current.observations || responsibles.length || customer !== initialDraft.current.customer || search)}>
+    busy={busy} dirty={Boolean(observations !== initialDraft.current.observations || serviceId || responsibles.length || customer !== initialDraft.current.customer || search)}>
     {({ requestClose }) => <form className="budget-form" onSubmit={submit}>
       {sourceTicket && <p className="budget-notice">Solicitud vinculada a {sourceTicket.number}</p>}
       <div className="budget-field">
@@ -67,6 +68,14 @@ export default function BudgetCreate({ customers, assignees, api, onSaved, onClo
             <button type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Continuar sin cuenta</button>
           </div>}
         </>}
+      </div>
+      <div className="budget-field">
+        <label htmlFor="budget-service-type">Tipo de servicio</label>
+        <select id="budget-service-type" required value={serviceId} disabled={busy || !serviceTypes.length} onChange={event => setServiceId(event.target.value)}>
+          <option value="">Seleccioná el tipo de servicio</option>
+          {serviceTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
+        </select>
+        {!serviceTypes.length && <small>No hay tipos de servicio activos en el catálogo.</small>}
       </div>
       <label className="budget-field">Observaciones
         <textarea required rows={5} maxLength={10000} value={observations} disabled={busy}

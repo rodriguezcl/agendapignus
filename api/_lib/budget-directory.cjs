@@ -4,14 +4,17 @@ const { storageMode } = require('./storage-router.cjs')
 const columns = {
   roles: ['id', 'name', 'code', 'permissions'],
   employees: ['id', 'name', 'firstName', 'lastName', 'status', 'role', 'roleId', 'technicalEnabled', 'canManageBudgets'],
+  services: ['id', 'name', 'status'],
   customers: ['customerId', 'name', 'account', 'cctvService', 'softguardPresence']
 }
+const normalizedCollections = { employees: 'employees_without_credentials', services: 'service_types' }
 
 // Only a service-scoped directory needs the existing agenda visibility rules.
 async function readBudgetDirectory(connection, kind, user, { includeCustomers = true, customerId = '' }, readState) {
   const scope = includeCustomers ? budgetCustomerScope(user) : 'none'
   if (scope === 'related' || scope === 'assigned') return readState()
-  const tables = scope === 'none' ? ['roles', 'employees'] : ['roles', 'employees', 'customers']
+  const tables = ['roles', 'employees', 'services']
+  if (scope !== 'none') tables.push('customers')
   const whereCustomer = (table, column, parameter) => table === 'customers' && customerId ? ` AND CAST(${column}->>'customerId' AS TEXT)=${parameter}` : ''
 
   if (kind === 'db') {
@@ -33,7 +36,7 @@ async function readBudgetDirectory(connection, kind, user, { includeCustomers = 
     const column = shadow ? 'original_payload' : 'data'
     const fields = columns[table].map(key => `'${key}',${column}->'${key}'`).join(',')
     const source = shadow ? 'normalized_shadow.source_record_evidence' : 'pignus_' + table
-    const condition = shadow ? `collection='${table === 'employees' ? 'employees_without_credentials' : table}'` : 'true'
+    const condition = shadow ? `collection='${normalizedCollections[table] || table}'` : 'true'
     return `COALESCE((SELECT jsonb_agg(jsonb_build_object(${fields})) FROM ${source} WHERE ${condition}${whereCustomer(table, column, '$1::text')}),'[]'::jsonb)`
   }
   const parameters = tables.includes('customers') && customerId ? [String(customerId)] : []

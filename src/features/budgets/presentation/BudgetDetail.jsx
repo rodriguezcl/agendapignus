@@ -76,6 +76,7 @@ export default function BudgetDetail({ id, api, onSaved, onSeen, onClose }) {
             ? <button type="button" className="secondary" onClick={() => window.dispatchEvent(new CustomEvent('open-ticket', { detail: { ticketId: request.ticket.id } }))}>Ticket#{request.ticket.number}</button>
             : `Ticket#${request.ticket.number}`}
         </dd></div>}
+        <div><dt>Tipo de servicio</dt><dd>{request.serviceType?.name || 'Sin especificar'}</dd></div>
         <div><dt>Solicitada por</dt><dd>{request.createdBy.name}</dd></div>
         <div><dt>Fecha de solicitud</dt><dd>{budgetDate(request.createdAt)}</dd></div>
         <div><dt>Responsables</dt><dd>{request.assignees.map(person => person.name).join(', ')}</dd></div>

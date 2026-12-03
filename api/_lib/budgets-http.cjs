@@ -1,5 +1,5 @@
 const { createBudgetStore } = require('./budget-store.cjs')
-const { assertBudgetAccess, assigneeOptions, customerOptions, fail } = require('./budget-access.cjs')
+const { assertBudgetAccess, assigneeOptions, customerOptions, budgetServiceTypes, fail } = require('./budget-access.cjs')
 const { attachmentHeaders, storeFor } = require('./tickets-http.cjs')
 
 const stores = new WeakMap()
@@ -24,7 +24,10 @@ async function budgetRequest({ connection, kind, user, state, method, route, inp
   const directory = typeof state === 'function' ? await state({ includeCustomers: method === 'GET' || Boolean(input.customerId), customerId: method === 'POST' ? input.customerId : '' }) : state
   assertBudgetAccess(user, directory)
   if (method === 'POST') return { body: { request: await store.create(user, directory, input, id => storeFor(connection, kind).budgetSource(user, id)) } }
-  return { body: { requests: await store.list(user), assignees: assigneeOptions(directory), customers: customerOptions(user, directory) } }
+  return { body: {
+    requests: await store.list(user), assignees: assigneeOptions(directory),
+    customers: customerOptions(user, directory), serviceTypes: budgetServiceTypes(directory)
+  } }
 }
 function budgetError(error) {
   const status = error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500
