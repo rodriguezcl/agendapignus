@@ -24,7 +24,7 @@ function validateCommand(input) {
   if (!['addNews', 'saveMaintenance', 'addPlan', 'addImprovement', 'toggleImprovement', 'saveEquipment'].includes(input.action)) fail('La acción solicitada no está disponible.')
   if (!object(input.payload)) fail('Los datos de la acción no son válidos.')
   if (Object.hasOwn(input.payload, 'files') || Object.hasOwn(input.payload, 'attachments')) fail('Cada aporte admite un único archivo.')
-  if (input.payload.file != null && !['addNews', 'addPlan'].includes(input.action)) fail('Esta acción no admite archivos.')
+  if (input.payload.file != null && !['addNews', 'saveMaintenance', 'addPlan'].includes(input.action)) fail('Esta acción no admite archivos.')
   return { customerId, commandId, expectedVersion: input.expectedVersion, action: input.action, payload: input.payload }
 }
 
@@ -41,7 +41,10 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
     case 'saveMaintenance': {
       const nextDate = text(payload.nextDate, 'Próxima fecha', 10)
       if (nextDate && !validDate(nextDate)) fail('La próxima fecha de mantenimiento no es válida.')
-      const maintenance = { observation: text(payload.observation, 'Observación', 20000), nextDate, at, author: { ...author } }
+      const maintenance = {
+        observation: text(payload.observation, 'Observación', 20000), nextDate, at, author: { ...author },
+        ...(file ? { file } : {})
+      }
       details = { before: structuredClone(dossier.maintenance), after: structuredClone(maintenance) }
       dossier.maintenance = maintenance; summary = 'Actualizó el mantenimiento preventivo'
       break

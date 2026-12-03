@@ -29,14 +29,14 @@ const TABS = {
   },
   maintenance: {
     label: 'Poda y mantenimiento',
-    description: 'Acá se anotan las tareas de poda y mantenimiento, por ejemplo, si hay ramas que tapan una cámara. También se indica la fecha de la próxima revisión.'
+    description: 'Registrá las tareas de poda y mantenimiento. Podés adjuntar un informe PDF e indicar la fecha de la próxima revisión.'
   },
   plans: {
     label: 'Ficha técnica y planimetría',
     description: 'Registrá los equipos instalados con su marca y modelo. Una vez guardados, podés ubicarlos en el plano o adjuntar un croquis en imagen o PDF.'
   },
   improvements: {
-    label: 'Mejoras',
+    label: 'Mejoras propuestas',
     description: 'Acá se proponen mejoras para la cuenta, se indica su prioridad y se marcan las que ya se realizaron.'
   },
   tickets: {
@@ -67,7 +67,7 @@ const emptyNews = () => ({ title: '', body: '', file: null })
 const emptyPlan = () => ({ title: '', notes: '', file: null, drawing: null })
 export const cctvPlanDraftFromVersion = item => ({ title: item.title || '', notes: item.notes || '', file: null, drawing: item.drawing ? structuredClone(item.drawing) : null })
 const emptyImprovement = () => ({ title: '', description: '', priority: 'Normal' })
-const draftsFor = dossier => ({ news: emptyNews(), maintenance: { observation: dossier?.maintenance?.observation || '', nextDate: dossier?.maintenance?.nextDate || '' }, plans: emptyPlan(), improvements: emptyImprovement(), equipment: structuredClone(dossier?.equipment || []) })
+const draftsFor = dossier => ({ news: emptyNews(), maintenance: { observation: dossier?.maintenance?.observation || '', nextDate: dossier?.maintenance?.nextDate || '', file: null }, plans: emptyPlan(), improvements: emptyImprovement(), equipment: structuredClone(dossier?.equipment || []) })
 const serialize = value => JSON.stringify(value)
 export const rebaseCctvDrafts = ({ drafts, baseline, dossier, savedSection }) => {
   const latest = draftsFor(dossier), nextDrafts = {}, nextBaseline = {}
@@ -323,10 +323,30 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
             <button type="submit" className="primary" disabled={saveDisabled || !requirementDraft}><Icon name="check" />Guardar requerimiento</button>
           </form>}
           <h3>Actividad de la cuenta</h3>
-          <ActivityTimeline entries={dossier.activity || []} colors={colorByAuthor} />
+          <ActivityTimeline entries={dossier.activity || []} colors={colorByAuthor} customerId={customerId} canDownload={canDownload} />
         </>}
         {tab === 'news' && <><h3>Novedades</h3>{canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'addNews', drafts.news, 'news')}><fieldset disabled={disabled}><label>Título<input required maxLength={160} value={drafts.news.title} onChange={event => edit('news', { title: event.target.value })} /></label><label>Observación<textarea aria-label="Observación" required rows={4} maxLength={10000} value={drafts.news.body} onChange={event => edit('news', { body: event.target.value })} /></label><CctvFileField value={drafts.news.file} onChange={file => edit('news', { file })} onBusyChange={setFileBusy} disabled={disabled} /><button className="primary" disabled={saveDisabled || !drafts.news.title.trim() || !drafts.news.body.trim()}><Icon name="plus" />Guardar novedad</button></fieldset></form>}<div className="cctv-news-filters"><label>Buscar novedad<input type="search" placeholder="Título, observación o archivo" value={newsSearch} onChange={event => setNewsSearch(event.target.value)} /></label><label>Desde<input type="date" value={newsFrom} onChange={event => setNewsFrom(event.target.value)} /></label><label>Hasta<input type="date" value={newsTo} min={newsFrom || undefined} onChange={event => setNewsTo(event.target.value)} /></label></div>{newsFrom && newsTo && newsFrom > newsTo && <p className="field-error">La fecha hasta debe ser igual o posterior a la fecha desde.</p>}<div className="cctv-entries">{visibleNews.map(item => <Entry key={item.id} item={item} colors={colorByAuthor}><h4>{item.title}</h4><p className="cctv-text">{item.body}</p><Attachment file={item.file} customerId={customerId} allowed={canDownload} /></Entry>)}{!visibleNews.length && <p className="cctv-empty">{dossier.news?.length ? 'No hay novedades que coincidan con los filtros.' : 'Todavía no hay novedades registradas.'}</p>}</div></>}
-        {tab === 'maintenance' && <><h3>Poda y mantenimiento</h3><div className="cctv-maintenance-summary"><p className="cctv-text">{dossier.maintenance?.observation || 'Sin observaciones de mantenimiento.'}</p><p><strong>Próxima revisión:</strong> {dateLabel(dossier.maintenance?.nextDate)}</p>{dossier.maintenance?.at && <AuthorLine item={dossier.maintenance} />}</div>{canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'saveMaintenance', drafts.maintenance, 'maintenance')}><fieldset disabled={disabled}><label>Observaciones<textarea aria-label="Observaciones" required rows={5} maxLength={10000} value={drafts.maintenance.observation} onChange={event => edit('maintenance', { observation: event.target.value })} /></label><label>Próxima revisión (opcional)<input type="date" value={drafts.maintenance.nextDate} onChange={event => edit('maintenance', { nextDate: event.target.value })} /></label><button className="primary" disabled={saveDisabled || !drafts.maintenance.observation.trim() || serialize(drafts.maintenance) === serialize(baseline.current.maintenance)}><Icon name="check" />Guardar mantenimiento</button></fieldset></form>}<h4>Historial de mantenimiento</h4><ActivityTimeline entries={(dossier.activity || []).filter(item => item.action === 'saveMaintenance')} colors={colorByAuthor} /></>}
+        {tab === 'maintenance' && <>
+          <h3>Poda y mantenimiento</h3>
+          <div className="cctv-maintenance-summary">
+            <p className="cctv-text">{dossier.maintenance?.observation || 'Sin observaciones de mantenimiento.'}</p>
+            <p><strong>Próxima revisión:</strong> {dateLabel(dossier.maintenance?.nextDate)}</p>
+            <Attachment file={dossier.maintenance?.file} customerId={customerId} allowed={canDownload} />
+            {dossier.maintenance?.at && <AuthorLine item={dossier.maintenance} />}
+          </div>
+          {canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'saveMaintenance', drafts.maintenance, 'maintenance')}>
+            <fieldset disabled={disabled}>
+              <label>Observaciones<textarea aria-label="Observaciones" rows={5} maxLength={10000} value={drafts.maintenance.observation} onChange={event => edit('maintenance', { observation: event.target.value })} /></label>
+              <label>Próxima revisión (opcional)<input type="date" value={drafts.maintenance.nextDate} onChange={event => edit('maintenance', { nextDate: event.target.value })} /></label>
+              <CctvFileField label="Informe PDF (opcional)" value={drafts.maintenance.file} onChange={file => edit('maintenance', { file })} onBusyChange={setFileBusy} disabled={disabled} />
+              <button className="primary" disabled={saveDisabled || (!drafts.maintenance.observation.trim() && !drafts.maintenance.file) || serialize(drafts.maintenance) === serialize(baseline.current.maintenance)}>
+                <Icon name="check" />Guardar mantenimiento
+              </button>
+            </fieldset>
+          </form>}
+          <h4>Historial de mantenimiento</h4>
+          <ActivityTimeline entries={(dossier.activity || []).filter(item => item.action === 'saveMaintenance')} colors={colorByAuthor} customerId={customerId} canDownload={canDownload} />
+        </>}
         {tab === 'plans' && <>
           <section className="cctv-technical-section" aria-labelledby={`${tabId}-equipment-heading`}>
             <div className="cctv-technical-heading">
@@ -352,7 +372,7 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
             <h4>Versiones guardadas</h4><div className="cctv-entries">{[...(dossier.plans || [])].reverse().map((item, index) => <PlanVersion key={item.id} item={item} version={item.version || (dossier.plans.length - index)} colors={colorByAuthor} customerId={customerId} canDownload={canDownload} onUseAsBase={canEdit ? () => requestPlan(item) : undefined} disabled={disabled} />)}{!dossier.plans?.length && <p className="cctv-empty">Todavía no hay planos guardados.</p>}</div>
           </section>
         </>}
-        {tab === 'improvements' && <><h3>Mejoras</h3>{canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'addImprovement', drafts.improvements, 'improvements')}><fieldset disabled={disabled}><label>Mejora propuesta<input required maxLength={160} value={drafts.improvements.title} onChange={event => edit('improvements', { title: event.target.value })} /></label><label>Detalle<textarea aria-label="Detalle" required rows={4} maxLength={10000} value={drafts.improvements.description} onChange={event => edit('improvements', { description: event.target.value })} /></label><label>Prioridad<select aria-label="Prioridad" value={drafts.improvements.priority} onChange={event => edit('improvements', { priority: event.target.value })}>{['Normal', 'Alta', 'Baja'].map(priority => <option key={priority}>{priority}</option>)}</select></label><button className="primary" disabled={saveDisabled || !drafts.improvements.title.trim() || !drafts.improvements.description.trim()}><Icon name="plus" />Agregar mejora</button></fieldset></form>}<div className="cctv-entries">{[...(dossier.improvements || [])].sort((left, right) => Number(Boolean(left.completed)) - Number(Boolean(right.completed)) || String(right.at || '').localeCompare(String(left.at || ''))).map(item => <Entry key={item.id} item={item} colors={colorByAuthor} className={item.completed ? 'cctv-completed' : ''}><div className="cctv-improvement-title"><label className="cctv-check"><input type="checkbox" checked={Boolean(item.completed)} disabled={!canEdit || saveDisabled} aria-label={`${item.completed ? 'Marcar pendiente' : 'Marcar realizada'}: ${item.title}`} onChange={event => save('toggleImprovement', { id: item.id, completed: event.target.checked })} /><strong>{item.completed ? <s>{item.title}</s> : item.title}</strong></label><span className="cctv-badge">{item.priority || 'Normal'}</span></div><p className="cctv-text">{item.description}</p>{item.completed && <p className="cctv-completion">Realizada por {item.completedBy?.name || 'Usuario registrado'} · {cctvTimestamp(item.completedAt)}</p>}</Entry>)}{!dossier.improvements?.length && <p className="cctv-empty">Todavía no hay mejoras propuestas.</p>}</div></>}
+        {tab === 'improvements' && <><h3>Mejoras propuestas</h3>{canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'addImprovement', drafts.improvements, 'improvements')}><fieldset disabled={disabled}><label>Mejora propuesta<input required maxLength={160} value={drafts.improvements.title} onChange={event => edit('improvements', { title: event.target.value })} /></label><label>Detalle<textarea aria-label="Detalle" required rows={4} maxLength={10000} value={drafts.improvements.description} onChange={event => edit('improvements', { description: event.target.value })} /></label><label>Prioridad<select aria-label="Prioridad" value={drafts.improvements.priority} onChange={event => edit('improvements', { priority: event.target.value })}>{['Normal', 'Alta', 'Baja'].map(priority => <option key={priority}>{priority}</option>)}</select></label><button className="primary" disabled={saveDisabled || !drafts.improvements.title.trim() || !drafts.improvements.description.trim()}><Icon name="plus" />Agregar mejora</button></fieldset></form>}<div className="cctv-entries">{[...(dossier.improvements || [])].sort((left, right) => Number(Boolean(left.completed)) - Number(Boolean(right.completed)) || String(right.at || '').localeCompare(String(left.at || ''))).map(item => <Entry key={item.id} item={item} colors={colorByAuthor} className={item.completed ? 'cctv-completed' : ''}><div className="cctv-improvement-title"><label className="cctv-check"><input type="checkbox" checked={Boolean(item.completed)} disabled={!canEdit || saveDisabled} aria-label={`${item.completed ? 'Marcar pendiente' : 'Marcar realizada'}: ${item.title}`} onChange={event => save('toggleImprovement', { id: item.id, completed: event.target.checked })} /><strong>{item.completed ? <s>{item.title}</s> : item.title}</strong></label><span className="cctv-badge">{item.priority || 'Normal'}</span></div><p className="cctv-text">{item.description}</p>{item.completed && <p className="cctv-completion">Realizada por {item.completedBy?.name || 'Usuario registrado'} · {cctvTimestamp(item.completedAt)}</p>}</Entry>)}{!dossier.improvements?.length && <p className="cctv-empty">Todavía no hay mejoras propuestas.</p>}</div></>}
       </section>
     </>}
   </div>
@@ -368,11 +388,29 @@ function PlanVersion({ item, version, colors, customerId, canDownload, onUseAsBa
   const [showDrawing, setShowDrawing] = useState(false)
   return <Entry item={item} colors={colors}><h4>{item.title} <span className="cctv-badge">Versión {version}</span></h4>{item.notes && <p className="cctv-text">{item.notes}</p>}<div className="cctv-inline-actions"><Attachment file={item.file} customerId={customerId} allowed={canDownload} />{item.drawing?.elements?.length > 0 && <><button type="button" className="secondary" onClick={() => setShowDrawing(value => !value)}>{showDrawing ? 'Ocultar esquema' : 'Ver esquema'}</button>{onUseAsBase && <button type="button" className="secondary" disabled={disabled} onClick={onUseAsBase}>Usar como base</button>}</>}</div>{showDrawing && <PlanimetryEditor value={item.drawing} readOnly allowDownload={canDownload} />}</Entry>
 }
-function ActivityTimeline({ entries, colors }) {
+function ActivityTimeline({ entries, colors, customerId, canDownload }) {
   if (!entries.length) return <p className="cctv-empty">Todavía no hay gestiones registradas.</p>
-  return <ol className="cctv-timeline">{[...entries].reverse().map(item => <li key={item.id}><Entry item={item} colors={colors}><h4>{item.summary || ACTION_LABELS[item.action] || 'Gestión registrada'}</h4>{item.action === 'saveMaintenance' && <><p className="cctv-text">{item.details?.after?.observation}</p>{item.details?.after?.nextDate && <p>Próxima revisión: {dateLabel(item.details.after.nextDate)}</p>}{item.details?.before?.observation && <details><summary>Observación anterior</summary><p className="cctv-text">{item.details.before.observation}</p>{item.details.before.nextDate && <p>Próxima revisión anterior: {dateLabel(item.details.before.nextDate)}</p>}</details>}</>}{item.action === 'saveEquipment' && <><details><summary>Inventario registrado</summary><EquipmentEditor value={item.details?.after || []} readOnly /></details><details><summary>Inventario anterior</summary><EquipmentEditor value={item.details?.before || []} readOnly /></details></>}</Entry></li>)}</ol>
+  return <ol className="cctv-timeline">{[...entries].reverse().map(item => <li key={item.id}>
+    <Entry item={item} colors={colors}>
+      <h4>{item.summary || ACTION_LABELS[item.action] || 'Gestión registrada'}</h4>
+      {item.action === 'saveMaintenance' && <>
+        {item.details?.after?.observation && <p className="cctv-text">{item.details.after.observation}</p>}
+        {item.details?.after?.nextDate && <p>Próxima revisión: {dateLabel(item.details.after.nextDate)}</p>}
+        <Attachment file={item.details?.after?.file} customerId={customerId} allowed={canDownload} />
+        {item.details?.before?.observation && <details>
+          <summary>Observación anterior</summary>
+          <p className="cctv-text">{item.details.before.observation}</p>
+          {item.details.before.nextDate && <p>Próxima revisión anterior: {dateLabel(item.details.before.nextDate)}</p>}
+        </details>}
+      </>}
+      {item.action === 'saveEquipment' && <>
+        <details><summary>Inventario registrado</summary><EquipmentEditor value={item.details?.after || []} readOnly /></details>
+        <details><summary>Inventario anterior</summary><EquipmentEditor value={item.details?.before || []} readOnly /></details>
+      </>}
+    </Entry>
+  </li>)}</ol>
 }
-export function CctvFileField({ value, onChange, onBusyChange, disabled, allowImages = false }) {
+export function CctvFileField({ value, onChange, onBusyChange, disabled, allowImages = false, label = 'Archivo adjunto (opcional)' }) {
   const [error, setError] = useState('')
   const input = useRef(null), alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
@@ -384,5 +422,5 @@ export function CctvFileField({ value, onChange, onBusyChange, disabled, allowIm
     catch (cause) { if (alive.current) setError(cause.message) }
     finally { if (input.current) input.current.value = ''; onBusyChange?.(false) }
   }
-  return <div className="cctv-file-field"><label>Archivo adjunto (opcional)<input ref={input} type="file" accept={allowImages ? '.pdf,.jpg,.jpeg,.png,.webp' : '.pdf'} disabled={disabled} onChange={choose} /></label><small>{allowImages ? 'PDF, JPG, PNG o WEBP' : 'PDF'} · Hasta 3 MB</small>{value && <div className="cctv-inline-actions"><span>{value.fileName}</span><button type="button" className="secondary" disabled={disabled} onClick={() => { onChange(null); setError('') }}>Quitar archivo del borrador</button></div>}{error && <p className="field-error" role="alert">{error}</p>}</div>
+  return <div className="cctv-file-field"><label>{label}<input ref={input} type="file" accept={allowImages ? '.pdf,.jpg,.jpeg,.png,.webp' : '.pdf'} disabled={disabled} onChange={choose} /></label><small>{allowImages ? 'PDF, JPG, PNG o WEBP' : 'PDF'} · Hasta 3 MB</small>{value && <div className="cctv-inline-actions"><span>{value.fileName}</span><button type="button" className="secondary" disabled={disabled} onClick={() => { onChange(null); setError('') }}>Quitar archivo del borrador</button></div>}{error && <p className="field-error" role="alert">{error}</p>}</div>
 }

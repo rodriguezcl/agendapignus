@@ -11,8 +11,11 @@ function validateCctvAttachment(file, action) {
   const data = Buffer.from(file.data, 'base64')
   if (!data.length || data.length > MAX_FILE_BYTES || data.toString('base64') !== file.data) fail('El archivo está vacío o su codificación no es válida.')
   const mimeType = detectedMime(data)
-  const allowed = action === 'addNews' ? ['application/pdf'] : action === 'addPlan' ? ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] : []
-  if (!allowed.includes(mimeType) || mimeType !== (file.mimeType || file.mime)) fail(action === 'addNews' ? 'En Novedades sólo se admiten archivos PDF.' : 'El contenido debe coincidir con un archivo PDF, JPG, PNG o WEBP.')
+  const pdfOnly = action === 'addNews' || action === 'saveMaintenance'
+  const allowed = pdfOnly ? ['application/pdf'] : action === 'addPlan' ? ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] : []
+  if (!allowed.includes(mimeType) || mimeType !== (file.mimeType || file.mime)) {
+    fail(pdfOnly ? 'En esta sección solo se admiten archivos PDF.' : 'El contenido debe coincidir con un archivo PDF, JPG, PNG o WEBP.')
+  }
   const fileName = String(file.fileName || file.name || 'Adjunto').replace(/[\\/\x00-\x1f\x7f]/g, '_').trim().slice(0, 180) || 'Adjunto'
   return { id: randomUUID(), fileName, mimeType, byteSize: data.length, digest: createHash('sha256').update(data).digest('hex'), data }
 }

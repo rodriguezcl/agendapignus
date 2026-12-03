@@ -117,6 +117,8 @@ test('el alta desde la ficha conserva la cuenta visible y el alta general permit
 
 test('una mejora realizada conserva la propuesta, el autor y la fecha de realización', () => {
   const { html, document } = render('improvements', fixture(false, true))
+  assert.match(html, /role="tab"[^>]*>Mejoras propuestas<\/button>/)
+  assert.match(html, /<h3>Mejoras propuestas<\/h3>/)
   assert.equal(nodes(document, node => node.name === 's').length, 1)
   const checkbox = nodes(document, node => node.name === 'input' && node.attribs?.type === 'checkbox')[0]
   assert.ok(Object.hasOwn(checkbox.attribs, 'checked'))
@@ -139,6 +141,28 @@ test('los formularios mantienen los datos actuales y los planos anteriores queda
     assert.equal(readonly.html.includes('attachmentId=plan-file'), download)
     assert.equal(nodes(readonly.document, node => node.name === 'form').length, 0)
   }
+})
+
+test('mantenimiento admite PDF y muestra cada informe en el historial con el permiso de descarga', () => {
+  const data = fixture()
+  const report = { id: 'maintenance-report', fileName: 'poda.pdf', mimeType: 'application/pdf' }
+  data.dossier.activity[1].details.after.file = report
+  const editable = render('maintenance', data)
+  assert.match(editable.html, /Informe PDF \(opcional\)/)
+  assert.equal(nodes(editable.document, node => node.attribs?.type === 'file')[0].attribs.accept, '.pdf')
+  assert.match(editable.html, /attachmentId=maintenance-report/)
+
+  data.capabilities = { edit: false, download: true }
+  data.dossier.maintenance.file = { ...report, id: 'latest-report', fileName: 'revisión.pdf' }
+  const readonly = render('maintenance', data)
+  assert.doesNotMatch(readonly.html, /type="file"/)
+  assert.match(readonly.html, /attachmentId=latest-report/)
+  assert.match(readonly.html, /attachmentId=maintenance-report/)
+
+  data.capabilities.download = false
+  const restricted = render('maintenance', data)
+  assert.match(restricted.html, /poda\.pdf/)
+  assert.doesNotMatch(restricted.html, /attachmentId=/)
 })
 
 test('las búsquedas ignoran acentos y las fechas de novedades respetan Buenos Aires', () => {
@@ -280,7 +304,7 @@ test('los nombres accesibles de selectores y observaciones no dependen del conte
   assert.equal(type.length, 1)
 })
 
-const cleanDrafts = () => ({ news: { title: '', body: '', file: null }, plans: { title: '', notes: '', file: null, drawing: null }, improvements: { title: '', description: '', priority: 'Normal' }, maintenance: { observation: 'Observación original', nextDate: '' }, equipment: [{ id: 'old', model: 'Equipo original' }] })
+const cleanDrafts = () => ({ news: { title: '', body: '', file: null }, plans: { title: '', notes: '', file: null, drawing: null }, improvements: { title: '', description: '', priority: 'Normal' }, maintenance: { observation: 'Observación original', nextDate: '', file: null }, equipment: [{ id: 'old', model: 'Equipo original' }] })
 
 test('actualizar un conflicto conserva la novedad sin guardar y renueva el inventario que no se había editado', () => {
   const baseline = cleanDrafts(), drafts = structuredClone(baseline)
@@ -291,7 +315,7 @@ test('actualizar un conflicto conserva la novedad sin guardar y renueva el inven
   assert.deepEqual(result.baseline.news, baseline.news)
   assert.deepEqual(result.drafts.equipment, dossier.equipment)
   assert.deepEqual(result.baseline.equipment, dossier.equipment)
-  assert.deepEqual(result.drafts.maintenance, dossier.maintenance)
+  assert.deepEqual(result.drafts.maintenance, { ...dossier.maintenance, file: null })
   assert.deepEqual(baseline.equipment, [{ id: 'old', model: 'Equipo original' }])
   result.drafts.equipment[0].model = 'Edición local posterior'
   assert.equal(result.baseline.equipment[0].model, 'Equipo agregado por otra sesión')
@@ -318,7 +342,11 @@ test('guardar una sección limpia su borrador, renueva los apartados intactos y 
   assert.deepEqual(result.drafts.plans, drafts.plans)
   assert.deepEqual(result.baseline.plans, baseline.plans)
   assert.deepEqual(result.drafts.equipment, dossier.equipment)
-  assert.deepEqual(result.drafts.maintenance, dossier.maintenance)
+  assert.deepEqual(result.drafts.maintenance, { ...dossier.maintenance, file: null })
+  const draftFile = { fileName: 'mantenimiento.pdf', data: 'ZmlsZQ==' }
+  const maintenanceDrafts = { ...drafts, maintenance: { ...drafts.maintenance, file: draftFile } }
+  assert.deepEqual(ui.rebaseCctvDrafts({ drafts: maintenanceDrafts, baseline, dossier }).drafts.maintenance.file, draftFile)
+  assert.equal(ui.rebaseCctvDrafts({ drafts: maintenanceDrafts, baseline, dossier, savedSection: 'maintenance' }).drafts.maintenance.file, null)
   const savedEquipment = ui.rebaseCctvDrafts({ drafts: { ...drafts, equipment: [{ id: 'local', model: 'Guardando' }] }, baseline, dossier, savedSection: 'equipment' })
   assert.deepEqual(savedEquipment.drafts.equipment, dossier.equipment)
   assert.deepEqual(savedEquipment.baseline.equipment, dossier.equipment)

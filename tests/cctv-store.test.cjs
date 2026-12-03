@@ -93,11 +93,17 @@ for (const engine of ['sqlite', 'postgres']) {
   test(`CCTV ${engine}: trazabilidad, planos versionados, mejoras y equipamiento conservan autoría`, async () => {
     const env = await environment(engine), state = fixture()
     try {
-      let result = await env.store.run(admin, state, command('saveMaintenance', { observation: 'Limpieza de lentes', nextDate: '2027-01-20' }))
+      let result = await env.store.run(admin, state, command('saveMaintenance', { observation: 'Limpieza de lentes', nextDate: '2027-01-20', file: fileFor() }))
+      const report = result.dossier.maintenance.file
+      assert.equal(report.fileName, 'informe.pdf')
+      assert.equal(report.data, undefined)
       result = await env.store.run(supervisor, state, command('saveMaintenance', { observation: 'Limpieza y revisión', nextDate: '2027-02-20' }, 1))
       assert.equal(result.dossier.activity[1].details.before.observation, 'Limpieza de lentes')
       assert.equal(result.dossier.activity[1].details.after.observation, 'Limpieza y revisión')
       assert.equal(result.dossier.maintenance.author.id, supervisor.id)
+      assert.equal(result.dossier.maintenance.file, undefined)
+      assert.deepEqual(result.dossier.activity[0].details.after.file, report)
+      assert.deepEqual((await env.store.attachment(tech, state, 'a', report.id)).data, pdf)
       const drawing = { width: 1000, height: 650, elements: [
         { id: 'camera', type: 'camera', x: 20, y: 40, label: 'Ingreso', model: 'IPC-HFW3449T1-AS-PV-PRO' },
         { id: 'wall', type: 'wall', x: 20, y: 60, x2: 175, y2: 60, label: 'Frente' }
@@ -206,6 +212,7 @@ for (const engine of ['sqlite', 'postgres']) {
       let version = 1
       for (const [bytes, mime] of images) {
         await rejects(() => env.store.run(admin, state, command('addNews', { title: 'No PDF', body: 'Texto', file: fileFor(bytes, mime) }, version)), 400)
+        await rejects(() => env.store.run(admin, state, command('saveMaintenance', { file: fileFor(bytes, mime) }, version)), 400, 'CCTV_ATTACHMENT_INVALID')
         const plan = await env.store.run(admin, state, command('addPlan', { title: 'Plano imagen', file: fileFor(bytes, mime) }, version++))
         assert.equal(plan.dossier.plans.at(-1).file.mimeType, mime)
       }
