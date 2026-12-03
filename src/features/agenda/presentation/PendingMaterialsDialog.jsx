@@ -1,44 +1,69 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import catalog from '../../../../shared/product-catalog.cjs'
 import Icon from '../../../components/ui/Icon.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
+import { useProductCatalog } from '../../products/application/useProductCatalog.mjs'
+import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
+import '../../products/presentation/products.css'
 import './pending-materials.css'
 
 const endpoint = '/api/material-orders'
 const dateFormat = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })
 
-function MaterialsTable({ rows, selected, toggle, busy }) {
+function productForRow(row, productsById) {
+  // Previously registered orders identify their product in the saved row key.
+  try {
+    const identity = JSON.parse(row.key)
+    if (!Array.isArray(identity)) return undefined
+    const productId = identity[1]
+    return productsById.get(productId) || catalog.baseProductsById.get(productId)
+  } catch {
+    return undefined
+  }
+}
+
+function MaterialsTable({ rows, productsById, selected, toggle, busy }) {
   const quantityLabel = toggle ? 'Por pedir' : 'Pedidas'
   return <div className="pending-materials-list">
     <table role="table" aria-label={toggle ? 'Materiales pendientes de pedir al proveedor' : 'Materiales pedidos al proveedor'}>
       <thead role="rowgroup"><tr role="row">
+        <th role="columnheader" scope="col" className="pending-material-photo">Foto</th>
         <th role="columnheader" scope="col">Producto</th>
-        <th role="columnheader" scope="col">{quantityLabel}</th>
-        <th role="columnheader" scope="col">Cliente</th>
-        <th role="columnheader" scope="col">Servicio</th>
-        <th role="columnheader" scope="col">Fecha y hora</th>
+        <th role="columnheader" scope="col" className="pending-material-quantity">{quantityLabel}</th>
+        <th role="columnheader" scope="col" className="pending-material-client">Cliente</th>
+        <th role="columnheader" scope="col" className="pending-material-service">Servicio</th>
+        <th role="columnheader" scope="col" className="pending-material-date">Fecha y hora</th>
       </tr></thead>
-      <tbody role="rowgroup">{rows.map((row, index) => <tr key={row.key || index} role="row">
-        <td role="cell" className="pending-material-product">
-          <div className="pending-material-product-info">
-            {toggle && row.canOrder && <input type="checkbox" aria-label={`Seleccionar ${row.model || row.name} de ${row.client || 'servicio sin cliente'}`}
-              checked={selected.includes(row.key)} disabled={busy || (selected.length >= 200 && !selected.includes(row.key))} onChange={() => toggle(row.key)} />}
-            <div><strong>{row.name}</strong>{row.model && row.model !== row.name && <small>{row.model}</small>}</div>
-          </div>
-        </td>
-        <td role="cell" className="pending-material-quantity"><span aria-hidden="true">{quantityLabel}</span> {row.quantity.toLocaleString('es-AR')}</td>
-        <td role="cell">{row.client || 'Sin cliente'}</td>
-        <td role="cell">{row.service || 'Sin tipo de servicio'}</td>
-        <td role="cell" className="pending-material-date">{row.date ? <>
-          <time dateTime={row.date}>{row.date.split('-').reverse().join('/')}</time>
-          {row.time && <small>{row.time}</small>}
-        </> : 'Sin fecha'}</td>
-      </tr>)}</tbody>
+      <tbody role="rowgroup">{rows.map((row, index) => {
+        const product = productForRow(row, productsById)
+        return <tr key={row.key || index} role="row">
+          <td role="cell" className="pending-material-photo">
+            <ReferencePhoto image={product?.image} model={row.model || row.name} caption={product?.caption} />
+          </td>
+          <td role="cell" className="pending-material-product">
+            <div className="pending-material-product-info">
+              {toggle && row.canOrder && <input type="checkbox" aria-label={`Seleccionar ${row.model || row.name} de ${row.client || 'servicio sin cliente'}`}
+                checked={selected.includes(row.key)} disabled={busy || (selected.length >= 200 && !selected.includes(row.key))} onChange={() => toggle(row.key)} />}
+              <div><strong>{row.name}</strong>{row.model && row.model !== row.name && <small>{row.model}</small>}</div>
+            </div>
+          </td>
+          <td role="cell" className="pending-material-quantity"><span aria-hidden="true">{quantityLabel}</span> {row.quantity.toLocaleString('es-AR')}</td>
+          <td role="cell">{row.client || 'Sin cliente'}</td>
+          <td role="cell">{row.service || 'Sin tipo de servicio'}</td>
+          <td role="cell" className="pending-material-date">{row.date ? <>
+            <time dateTime={row.date}>{row.date.split('-').reverse().join('/')}</time>
+            {row.time && <small>{row.time}</small>}
+          </> : 'Sin fecha'}</td>
+        </tr>
+      })}</tbody>
     </table>
   </div>
 }
 
 export default function PendingMaterialsDialog({ close }) {
+  const { products } = useProductCatalog()
+  const productsById = useMemo(() => new Map(products.map(product => [product.id, product])), [products])
   const [data, setData] = useState(null)
   const [view, setView] = useState('pending')
   const [selected, setSelected] = useState([])
@@ -122,13 +147,13 @@ export default function PendingMaterialsDialog({ close }) {
             {busy ? 'Registrando…' : selected.length ? `Registrar pedido (${selected.length})` : 'Registrar pedido'}
           </button>
         </form>}
-        {data.pending.length ? <MaterialsTable rows={data.pending} selected={selected} toggle={toggle} busy={busy || loading} /> :
+        {data.pending.length ? <MaterialsTable rows={data.pending} productsById={productsById} selected={selected} toggle={toggle} busy={busy || loading} /> :
           <p className="empty-state">No hay materiales pendientes de pedir al proveedor.</p>}
       </>}
       {data && view === 'ordered' && (data.orders.length ? <div className="pending-materials-orders">
         {data.orders.map(order => <details key={order.id}>
           <summary><strong>Pedido {order.number}</strong><span>{dateFormat.format(new Date(order.createdAt))}{order.by && ` · ${order.by}`}</span></summary>
-          <MaterialsTable rows={order.items} />
+          <MaterialsTable rows={order.items} productsById={productsById} />
         </details>)}
       </div> : <p className="empty-state">Todavía no hay pedidos registrados.</p>)}
     </section>

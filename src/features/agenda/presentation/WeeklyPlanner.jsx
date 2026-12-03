@@ -9,7 +9,6 @@ import HolidayTransfer from './HolidayTransfer.jsx'
 import addressChange from '../../../../api/_lib/address-change.cjs'
 import AddressChangeFields from '../../../components/AddressChangeFields.jsx'
 import ServiceMaterialsField from './ServiceMaterialsField.jsx'
-import PendingMaterialsDialog from './PendingMaterialsDialog.jsx'
 import RegistrationForms from '../../registration/RegistrationForms.jsx'
 import { vehicleLabel } from '../../../domain/vehicles/vehicle-controls.mjs'
 import { canReadRecord, canWriteRecord } from '../../../domain/access/record-scope.mjs'
@@ -18,7 +17,7 @@ import { permittedPlanningPatch, canEditPlanningFields, canSavePlanningFields, s
 import { beginWeeklyServiceSaveTiming } from '../application/weekly-service-save-timing.mjs'
 import { serviceScheduleConflicts, taskOccupiedInterval } from "../../../domain/agenda/service-scheduling.mjs";
 import { taskHasContent, defaultServiceTasksForDate, isSaturday, assignGuardToEmptySaturday, defaultServiceTimesForDate, alignDefaultServiceTimes, fallbackDefaultServiceTimesForDate, mergeStoredTeamsWithDefaults, renumberVisibleWeeklyTeams, applyRemovedWeeklyTeams, applyRemovedWeeklySlots, applyRemovedWeeklyTasks, normalizeSaturdayTeams, removeUnavailableDefaultSlots, sortPlanTasksByTime, taskStatus, historyRecordForTask, createTaskHistoryIndex, traceLines, blankTask, serviceTimeInMinutes, nextLiveScheduleMinute, taskForScheduleOccupancy as baseTaskForScheduleOccupancy, planningConflictMessage, stampServiceRecord, taskIsResolvedForPlanning, taskMoveScheduleState, teamLabelNumber, removedWeeklyTeamMatches, technicianTimeConflicts, serviceTrace, scheduleConflictMessage, taskOccupiedTimeLabel, scheduleConflictForTaskMessage, dayAgendaPreview, recordHolidayDecision } from "../application/agenda-model.mjs";
-import React, { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } from "react";
+import React, { lazy, Suspense, useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } from "react";
 import { useWeeklyWeather, WeatherCredit, WeatherArt, WeeklyWeather } from "../../../components/WeeklyWeather.jsx";
 import { createServiceLocalityLookup } from "../../../domain/agenda/service-locality.mjs";
 import { normalizeRoleName, isGranular } from "../../../domain/access/permissions.mjs";
@@ -63,6 +62,7 @@ import TicketServiceSchedule from './TicketServiceSchedule.jsx';
 import WeeklyTeamHeader, { WeeklyTeamSelectionContext } from './WeeklyTeamHeader.jsx';
 
 const EMPTY_HISTORY = []
+const PendingMaterialsDialog = lazy(() => import('./PendingMaterialsDialog.jsx'))
 const useBoardActionEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 const WeeklyBoardDay = React.memo(function WeeklyBoardDay({ day, renderDay }) {
@@ -1080,7 +1080,9 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
       <button type="button" className="secondary" title="Volvé a la jornada actual de la agenda semanal." onClick={() => { weeklyAnchorFollowsCurrentRef.current = true; setAnchor(defaultWeeklyAnchor()) }}>Hoy</button>
       <button type="button" className="secondary" aria-label="Jornada siguiente" title="Avanzar una jornada, omitiendo domingos" onClick={() => { weeklyAnchorFollowsCurrentRef.current = false; setAnchor(value => shiftWeeklyAnchor(value, 1)) }}><span>Siguiente</span> →</button>
     </nav></div></div>
-    {pendingMaterialsOpen && <PendingMaterialsDialog close={() => setPendingMaterialsOpen(false)} />}
+    {pendingMaterialsOpen && <Suspense fallback={<p role="status">Cargando materiales…</p>}>
+      <PendingMaterialsDialog close={() => setPendingMaterialsOpen(false)} />
+    </Suspense>}
     {completedService && <HistoryDetail customers={customers} record={completedService} close={() => setCompletedService(null)} actions={!readOnly && weeklyServiceSource && weeklyModalActions(weeklyServiceSource, true)} />}
     {pastService && <div className="modal-layer"><section className="modal detail-modal history-detail past-service-detail" role="dialog" aria-modal="true" aria-label="Servicio · solo lectura"><button title="Cerrá esta ventana y volvé a la pantalla anterior." type="button" className="close-modal" aria-label="Cerrar" onClick={() => setPastService(null)}><Icon name="close" /></button><p className="eyebrow">{prettyDate(pastService.date)} · SOLO LECTURA</p><h2>{pastService.client || pastService.service}</h2>{!readOnly && weeklyServiceSource && weeklyModalActions(weeklyServiceSource, true)}{[
       ['Resumen del servicio', [

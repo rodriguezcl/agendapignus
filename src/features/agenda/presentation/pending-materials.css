@@ -28,11 +28,11 @@
   overflow-wrap: break-word;
 }
 .pending-materials-list th { background: var(--ap-surface-alt); }
-.pending-materials-list th:nth-child(2) { width: 6rem; }
-.pending-materials-list th:nth-child(3) { width: 23%; }
-.pending-materials-list th:nth-child(4) { width: 25%; }
-.pending-materials-list th:nth-child(5) { width: 8rem; }
-.pending-materials-list th:nth-child(2), .pending-materials-list th:nth-child(5) { white-space: nowrap; }
+.pending-materials-list th.pending-material-photo { width: 5.25rem; }
+.pending-materials-list th.pending-material-quantity { width: 6rem; white-space: nowrap; }
+.pending-materials-list th.pending-material-client { width: 21%; }
+.pending-materials-list th.pending-material-service { width: 23%; }
+.pending-materials-list th.pending-material-date { width: 8rem; }
 .pending-materials-list small { display: block; margin-top: 3px; color: var(--ap-muted); }
 .pending-material-date { white-space: nowrap; }
 .pending-material-quantity { font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -50,16 +50,18 @@
   }
   .pending-materials-list tbody tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 10px;
     padding: 12px;
     border: 1px solid var(--ap-border);
     border-radius: 8px;
   }
   .pending-materials-list tbody tr + tr { margin-top: 8px; }
   .pending-materials-list td { grid-column: 1 / -1; padding: 0; border: 0; }
-  .pending-materials-list td.pending-material-product { grid-column: 1; }
-  .pending-materials-list td.pending-material-quantity { grid-column: 2; text-align: right; }
+  .pending-materials-list td.pending-material-photo { grid-column: 1; }
+  .pending-material-photo .products-photo { width: 48px; height: 42px; }
+  .pending-materials-list td.pending-material-product { grid-column: 2; }
+  .pending-materials-list td.pending-material-quantity { grid-column: 3; text-align: right; }
   .pending-material-quantity > span { display: block; color: var(--ap-muted); font-size: .75rem; font-weight: 400; }
   .pending-material-date small { display: inline; margin-left: 8px; }
 }
