@@ -1,8 +1,9 @@
 import { useActionPermissions } from '../presentation/hooks/useActionPermissions.mjs'
 import { captureCameraPhoto } from '../infrastructure/media/camera-capture.mjs'
-import React, { useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson } from '../infrastructure/http/json-request.mjs'
 import { compactVehiclePhoto } from '../infrastructure/media/image-upload.mjs'
+import AttachmentPhotoViewer from './AttachmentPhotoViewer.jsx'
 import './attachments.css'
 
 const endpoint = (scope, id) => `/api/attachments/${scope}/${encodeURIComponent(String(id))}`
@@ -61,7 +62,7 @@ export function AttachmentDraftField({ files = [], onChange, disabled = false, c
   </section>
 }
 
-export default function Attachments({ scope = 'service', entityId, readOnly = false, pendingFiles, onPendingFilesChange, onPreparingChange, disabled = false }) {
+export default function Attachments({ scope = 'service', entityId, expanded = false, readOnly = false, pendingFiles, onPendingFilesChange, onPreparingChange, disabled = false }) {
   const { can, user } = useActionPermissions()
   const mayRead = can(`${scope === 'vehicle' ? 'vehicle' : 'service'}.documents.read`)
   const mayUpload = can(`${scope === 'vehicle' ? 'vehicle' : 'service'}.documents.upload`)
@@ -81,30 +82,50 @@ export default function Attachments({ scope = 'service', entityId, readOnly = fa
   const [canWrite, setCanWrite] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [cameraOnly, setCameraOnly] = useState(false)
   const [removing, setRemoving] = useState(null)
+  const [photoId, setPhotoId] = useState(null)
   const guard = useRef(false)
-  const load = async () => {
-    if (!mayRead) return
+  const load = useCallback(async () => {
     const result = await requestJson(endpoint(scope, entityId))
     setFiles(result.attachments); setCanWrite(result.canWrite); setCameraOnly(Boolean(result.cameraOnly)); setLoaded(true)
-  }
-  const perform = async action => {
+  }, [scope, entityId])
+  const perform = useCallback(async action => {
     if (guard.current) return
     guard.current = true; setBusy(true); setError(''); onPreparingChange?.(true)
     try { await action() } catch (e) { setError(e.message) } finally { guard.current = false; setBusy(false); onPreparingChange?.(false) }
-  }
+  }, [onPreparingChange])
+  useEffect(() => {
+    if (expanded && mayRead && entityId) void perform(load)
+  }, [expanded, mayRead, entityId, load, perform])
   if (!mayRead) return null
   if (!entityId) return <p>Guardá el registro para agregar adjuntos.</p>
-  return <details className="attachments" onToggle={e => { if (e.currentTarget.open && !loaded) void perform(load) }} onClick={e => e.stopPropagation()} onKeyDown={e => {
-    if (e.key === 'Escape' && removing) { e.preventDefault(); e.stopPropagation(); setRemoving(null) }
+  const Container = expanded ? 'section' : 'details'
+  const Heading = expanded ? 'h3' : 'summary'
+  const fileUrl = file => `${endpoint(scope, entityId)}/${encodeURIComponent(file.id)}`
+  const photos = photoId ? files.filter(file => file.mime.startsWith('image/')) : []
+  return <Container className="attachments" onToggle={expanded ? undefined : e => { if (e.currentTarget.open && !loaded) void perform(load) }} onClick={e => e.stopPropagation()} onKeyDown={e => {
+    if (e.key === 'Escape' && removing && !photoId) { e.preventDefault(); e.stopPropagation(); setRemoving(null) }
     else if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
   }}>
-    <summary>Fotos y archivos adjuntos{loaded ? ` (${files.length})` : ''}</summary>
-    {loaded && <><button title="Consultá nuevamente los adjuntos de este registro." type="button" className="secondary small" disabled={busy || disabled} onClick={() => perform(load)}>Actualizar adjuntos</button><ul className="attachment-list">{files.map(file => <li key={file.id}><a href={`${endpoint(scope, entityId)}/${file.id}`} target="_blank" rel="noreferrer" title={`Abrí ${file.name}`}>{file.mime.startsWith('image/') ? 'Foto · ' : 'PDF · '}{file.name}</a><small>{Math.ceil(file.bytes / 1024)} KB</small>{file.canDelete && mayDelete(file) && !readOnly && <button type="button" title="Solicitá quitar únicamente este adjunto." disabled={busy || disabled} onClick={() => setRemoving(file)}>Quitar</button>}</li>)}</ul>{!files.length && <p>No hay adjuntos adicionales.</p>}</>}
+    <Heading>Fotos y archivos adjuntos{loaded ? ` (${files.length})` : ''}</Heading>
+    {loaded && <>
+      <button title="Consultá nuevamente los adjuntos de este registro." type="button" className="secondary small" disabled={busy || disabled} onClick={() => perform(load)}>Actualizar adjuntos</button>
+      {files.length > 0 ? <ul className="attachment-list">{files.map(file => <li key={file.id}>
+        {file.mime.startsWith('image/') ?
+          <button className="attachment-photo-link" type="button" aria-haspopup="dialog" onClick={() => setPhotoId(file.id)}>
+            {expanded && <img loading="lazy" src={fileUrl(file)} alt="" />}<span>Foto · {file.name}</span>
+          </button> :
+          <a href={fileUrl(file)} target="_blank" rel="noreferrer" title={`Abrí ${file.name}`}>PDF · {file.name}</a>}
+        <small>{Math.ceil(file.bytes / 1024)} KB</small>
+        {file.canDelete && mayDelete(file) && !readOnly && <button type="button" title="Solicitá quitar únicamente este adjunto." disabled={busy || disabled} onClick={() => setRemoving(file)}>Quitar</button>}
+      </li>)}</ul> : <p>No hay adjuntos adicionales.</p>}
+    </>}
     {loaded && canWrite && mayUpload && !readOnly && <><AttachmentDraftField scope={scope} cameraOnly={cameraOnly} files={pending} onChange={setPending} onPreparing={onPreparingChange} disabled={busy || disabled} />{pending.length > 0 && <button title="Guardá los archivos seleccionados; los demás adjuntos se conservan." type="button" className="primary" disabled={busy || disabled} onClick={() => perform(async () => {
       await uploadAttachmentBatch(scope, entityId, pending, id => setPending(previous => previous.filter(file => file.id !== id)))
       await load()
     })}>Guardar {pending.length} adjunto(s)</button>}<small>Los adjuntos se guardan con este botón, independientemente del formulario.</small></>}
     {removing && mayDelete(removing) && <div role="alertdialog" aria-label="Quitar adjunto"><p>¿Quitar {removing.name}?</p><button title="Cancelá la eliminación y conservá este adjunto." type="button" disabled={busy || disabled} onClick={() => setRemoving(null)}>Cancelar</button><button title="Confirmá la eliminación de este adjunto." type="button" disabled={busy || disabled} onClick={() => perform(async () => { await requestJson(`${endpoint(scope, entityId)}/${removing.id}`, { method: 'DELETE' }); setRemoving(null); await load() })}>Quitar adjunto</button></div>}
     {busy && <p role="status">Procesando adjuntos…</p>}{error && <p role="alert" className="field-error">{error} <button title="Volvé a consultar los adjuntos de este registro." type="button" disabled={busy || disabled} onClick={() => perform(load)}>Reintentar</button></p>}
-  </details>
+    {photos.some(file => file.id === photoId) && <AttachmentPhotoViewer photos={photos} photoId={photoId}
+      photoUrl={fileUrl} onSelect={setPhotoId} onClose={() => setPhotoId(null)} />}
+  </Container>
 }

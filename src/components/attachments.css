@@ -1,5 +1,6 @@
 .attachments { grid-column: 1 / -1; min-width: 0; padding: 12px; border: 1px solid #94a89b; border-radius: 10px; margin-block: 12px; }
 .attachments summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.attachments > h3 { margin: 0 0 10px; font-size: .95rem; }
 .attachment-actions, .attachment-list li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .attachment-list { list-style: none; padding: 0; }
 .attachment-list li { padding-block: 8px; border-bottom: 1px solid #94a89b55; }
@@ -7,3 +8,56 @@
 .attachment-list img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
 .attachment-picker p, .attachments small { font-size: .85rem; }
 .attachments button, .attachment-picker button { min-height: 40px; }
+
+.attachment-list .attachment-photo-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.attachment-list .attachment-photo-link span { min-width: 0; text-decoration: underline; text-underline-offset: .16em; }
+.attachment-photo-link img { flex: none; width: 52px; height: 52px; background: var(--ap-surface-alt); }
+.attachment-photo-viewer {
+  box-sizing: border-box;
+  width: min(1080px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--ap-border);
+  border-radius: 12px;
+  background: var(--ap-surface, #fff);
+  color: var(--ap-text, #243041);
+}
+.attachment-photo-viewer::backdrop { background: #11161dd9; }
+.attachment-photo-content > header, .attachment-photo-content > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.attachment-photo-content > header p { display: grid; gap: 4px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.attachment-photo-content > header span { min-width: 0; font-size: .82rem; }
+.attachment-photo-content > footer { justify-content: center; flex-wrap: wrap; font-size: .875rem; }
+.attachment-photo-content > footer a { color: inherit; padding: 6px; text-align: center; }
+.attachment-photo-image {
+  height: min(65dvh, 740px);
+  display: grid;
+  place-items: center;
+  background: #15191e;
+  color: #fff;
+}
+.attachment-photo-image img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+@media (max-width: 480px) {
+  .attachment-photo-content > header, .attachment-photo-content > footer { padding-inline: 8px; }
+  .attachment-photo-content > footer button { padding-inline: 8px; }
+  .attachment-photo-image { height: min(60dvh, 580px); }
+}
