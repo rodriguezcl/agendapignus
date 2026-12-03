@@ -72,10 +72,10 @@ function allFamilyState() {
     history: [
       { id: 'collection', createdBy: { id: 'reader' }, date: '2026-10-19', status: 'Completado', client: 'Cliente cobrado', amount: '1000', paymentMethod: 'Efectivo' },
       { id: 'reservation', date: '2026-11-01', time: '08:30', client: 'Reserva visible', subscriberReservation: true, status: 'Pendiente', form: 'Completo', formEmail: 'reserva@example.test' },
-      { id: 'today', date: '2026-10-20', status: 'Pendiente' },
+      { id: 'today', date: '2026-10-20', status: 'Pendiente', technicianIds: ['reader'] },
       { id: 'confirmation', date: '2026-10-21', status: 'Pendiente', awaitingConfirmation: true },
       { id: 'rescheduling', date: '2026-10-20', status: 'Requiere revisión', technicalStatus: 'Reprogramación solicitada' },
-      { id: 'overdue', date: '2026-10-19', status: 'Pendiente' }
+      { id: 'overdue', date: '2026-10-19', status: 'Pendiente', technicianIds: ['reader'] }
     ],
     vehicles: [{ id: 'vehicle', brand: 'Ford', model: 'Ka', plate: 'ABC123', insuranceExpiresOn: '2026-10-19' }],
     customers: [{ customerId: 'pig', account: 'PIG-1000', name: 'Cliente' }, { customerId: 'cli', account: 'CLI-0001', name: 'Cliente', convertedFromAccount: 'PIG-1000' }],
@@ -92,7 +92,7 @@ test('la reprogramación asignada solo aparece en la campana y su listado para e
     workCompletion: { items: [{ id: 'item', name: 'Trabajo', status: 'pending' }] } }
   const assign = (record, assigneeId) => ({ ...record, rescheduleAssignment: { assigneeId, name: 'Responsable', requestKey: rescheduleRequestKey(record) } })
   const unassigned = { id: 's', date: today, status: 'Reprogramación pendiente' }
-  const unrelated = { id: 't', date: today, status: 'Pendiente' }
+  const unrelated = { id: 't', date: today, status: 'Pendiente', technicianIds: ['42'] }
   for (const assigneeId of [42, 'otro', null]) {
     const record = assigneeId == null ? pending : assign(pending, assigneeId)
     const history = [record, unassigned, unrelated]
@@ -105,7 +105,7 @@ test('la reprogramación asignada solo aparece en la campana y su listado para e
       assert.equal(notice.title, 'Pendientes de reprogramación: ' + ids.length + ' servicio(s)')
       assert.deepEqual(historyReminderRecords(history, { ...notice.target, fromNotification: true }, id).map(r => r.id), ids)
       assert.equal(notices.some(n => n.id === 'pending-work:r'), receives)
-      assert.deepEqual(notices.find(n => n.id === 'pending:today').soundKeys, ['pending:today:t'])
+      assert.deepEqual(notices.find(n => n.id === 'pending:today')?.soundKeys, id === '42' ? ['pending:today:t'] : undefined)
     }
     assert.deepEqual(dashboardPendingGroups(history, today).rescheduling.map(r => r.id), ['r', 's'])
     assert.deepEqual(historyReminderRecords(history, null), history)
@@ -141,14 +141,14 @@ test('collection notices include today and earlier dates, become due across mont
 test('includes every existing dashboard notice family without modifying the snapshot', async () => {
   const { selectDashboardNotifications } = await load()
   const input = {
-    today, now, isAdministrator: true,
+    today, now, isAdministrator: true, user: { id: 'admin' },
     history: [
       { id: 'advance', date: today, time: '15:00', client: 'Cliente A', status: 'Pendiente', advanceRequest: { status: 'pending', requestedByName: 'Técnico' } },
       { id: 'reservation', date: '2026-10-30', time: '08:30', client: 'Reserva B', subscriberReservation: true, form: 'Completo', formEmail: ' cliente@example.com ', status: 'Pendiente' },
-      { id: 'today', date: today, status: 'Pendiente' },
+      { id: 'today', date: today, status: 'Pendiente', technicianIds: ['admin'] },
       { id: 'confirmation', date: '2026-10-14', status: 'Pendiente', awaitingConfirmation: true },
       { id: 'reschedule', date: today, status: 'Requiere revisión', technicalStatus: 'Reprogramación solicitada' },
-      { id: 'overdue', date: '2026-10-12', status: 'Pendiente' }
+      { id: 'overdue', date: '2026-10-12', status: 'Pendiente', technicianIds: ['admin'] }
     ],
     vehicles: [{ id: 'vehicle', brand: 'Ford', model: 'Ka', plate: 'ABC123', insuranceExpiresOn: '2026-10-12' }],
     passwordResetRequests: [{ id: 'reset', email: 'usuario@example.com' }],
@@ -168,12 +168,12 @@ test('operational notices follow module access instead of dashboard visibility a
   const { selectDashboardNotifications } = await load()
   const state = {
     today, now,
-    history: [{ id: 'r', date: today, client: 'Reserva', subscriberReservation: true, status: 'Pendiente', time: '15:00', advanceRequest: { status: 'pending' } }],
+    history: [{ id: 'r', date: today, client: 'Reserva', subscriberReservation: true, status: 'Pendiente', time: '15:00', advanceRequest: { status: 'pending' }, technicianIds: ['planner'] }],
     vehicles: [{ id: 'v', insuranceExpiresOn: '2026-10-01' }],
     passwordResetRequests: [{ id: 'p', email: 'privado@example.com' }]
   }
   assert.deepEqual(selectDashboardNotifications(state), [])
-  const operational = selectDashboardNotifications({ ...state, permissions: { weekly: true, history: true } })
+  const operational = selectDashboardNotifications({ ...state, user: { id: 'planner', permissions: { weekly: true, history: true } } })
   assert.deepEqual(noticeIds(operational), ['pending:today', 'reservation:r'])
   const limited = selectDashboardNotifications({ ...state, permissions: { dashboard: true } })
   assert.deepEqual(limited, [])
@@ -306,11 +306,41 @@ test('CCTV scope filters notices and grouped totals using customer identity and 
     { id: 'regular', customerId: 'regular-client', date: today, status: 'Pendiente', subscriberReservation: true },
     { id: 'projected', customerId: 'not-in-client-list', supervisorVisible: true, date: today, status: 'Pendiente' },
     { id: 'unknown', customerId: 'not-in-client-list', date: today, status: 'Pendiente' }
-  ]
+  ].map(record => ({ ...record, technicianIds: ['reader'] }))
   const customers = [{ customerId: 'cctv-client', cctvService: true }, { customerId: 'regular-client', cctvService: false }]
   const notices = selectDashboardNotifications({ today, user, history, customers })
   assert.deepEqual(noticeIds(notices), ['pending:today', 'reservation:cctv'])
   assert.match(notices.find(notice => notice.id === 'pending:today').title, /: 2 servicio\(s\)$/)
+})
+
+test('los pendientes de gestión llegan solo a técnicos asignados y dejan de aparecer al informar el servicio', async () => {
+  const { selectDashboardNotifications, selectTechnicianPendingNotifications } = await load()
+  const { historyReminderRecords, dashboardPendingGroups } = await import('../src/domain/dashboard/dashboard-metrics.mjs')
+  const history = [
+    { id: 'older', date: '2026-10-12', status: 'Pendiente', technicianIds: [12] },
+    { id: 'team', date: today, status: 'Pendiente', technicianIds: ['12', '13'] },
+    { id: 'unassigned', date: today, status: 'Pendiente' },
+    { id: 'reported', date: today, status: 'Requiere revisión', technicalStatus: 'Completado', technicianIds: ['12'] },
+    { id: 'completed', date: today, status: 'Completado', technicianIds: ['12'] },
+    { id: 'future', date: '2026-10-14', status: 'Pendiente', technicianIds: ['12'] }
+  ]
+  const tech = id => ({ id, roleCode: 'technician' })
+  const forTech = user => selectTechnicianPendingNotifications({ history, today, user })
+  assert.deepEqual(forTech(tech('12')).map(notice => [notice.target.type, notice.soundKeys]), [
+    ['technician-pending', ['pending:today:team']], ['technician-pending', ['pending:overdue:older']]
+  ])
+  assert.deepEqual(forTech(tech('13')).flatMap(notice => notice.soundKeys), ['pending:today:team'])
+  assert.deepEqual(forTech(tech('99')), [])
+  const admin = id => ({ id, roleCode: 'administrator' })
+  assert.deepEqual(selectDashboardNotifications({ history, today, user: admin('99') }), [])
+  const leadNotices = selectDashboardNotifications({ history, today, user: admin('12') })
+  assert.deepEqual(leadNotices.map(notice => historyReminderRecords(history, { ...notice.target, fromNotification: true }, '12').map(record => record.id)),
+    [['team'], ['older']])
+  assert.ok(dashboardPendingGroups(history, today).today.some(record => record.id === 'unassigned'))
+  history[0].technicianIds = ['13']
+  history[1].status = 'Completado'
+  assert.deepEqual(forTech(tech('12')), [])
+  assert.deepEqual(forTech(tech('13')).flatMap(notice => notice.soundKeys), ['pending:overdue:older'])
 })
 
 test('reservation notices omit contact and commercial form details unless both are authorized', async () => {

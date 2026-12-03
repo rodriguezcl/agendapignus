@@ -1,5 +1,5 @@
 import { collectionRecords, collectionConfirmed, collectionVoided, collectionMoney, collectionServiceResolver } from '../collections/collections.mjs'
-import { dashboardPendingGroups, receivesReschedulingNotice } from './dashboard-metrics.mjs'
+import { dashboardPendingGroups, isAssignedUnmanagedService, receivesReschedulingNotice } from './dashboard-metrics.mjs'
 import { isAdvanceRequestActive } from '../agenda/advance-request-active.mjs'
 import { reservationFormReady } from '../agenda/reservation-form-ready.mjs'
 import { compareReservationReminders } from '../agenda/reservation-reminder-order.mjs'
@@ -11,6 +11,7 @@ import policy from '../../../api/_lib/permission-catalog.cjs'
 import alarmZones from '../../../api/_lib/alarm-zones.cjs'
 import addressChange from '../../../api/_lib/address-change.cjs'
 import controlPause from '../../../api/_lib/vehicle-controls-pause.cjs'
+import technicalCapability from '../../../api/_lib/technical-capability.cjs'
 
 export const DASHBOARD_PENDING_NOTICES = [
   { key: 'today', title: 'Pendientes de gestión', detail: 'Servicios de hoy que todavía requieren gestión.', tone: 'warning' },
@@ -18,6 +19,27 @@ export const DASHBOARD_PENDING_NOTICES = [
   { key: 'rescheduling', title: 'Pendientes de reprogramación', detail: 'El técnico ya informó su gestión. Falta definir una nueva fecha en Historial; no bloquean su siguiente servicio.', tone: 'warning' },
   { key: 'overdue', title: 'Pendientes de días anteriores', detail: 'Servicios anteriores que todavía requieren una definición.', tone: 'danger' }
 ]
+const pendingPermissions = { today: 'pendingToday', confirmation: 'confirmation', rescheduling: 'rescheduling', overdue: 'overdue' }
+
+function pendingNotices(groups, today, user, access, technicalOnly) {
+  const technical = technicalCapability.canPerformTechnicalServices(user)
+  return DASHBOARD_PENDING_NOTICES.flatMap(group => {
+    const personal = group.key === 'today' || group.key === 'overdue'
+    if (technicalOnly && !personal) return []
+    if (!(personal && technical && access['records.read']) && !access[`notifications.${pendingPermissions[group.key]}`]) return []
+    const records = groups[group.key] || []
+    const visible = personal ? records.filter(record => isAssignedUnmanagedService(record, user.id))
+      : group.key === 'rescheduling' ? records.filter(record => receivesReschedulingNotice(record, user.id)) : records
+    if (!visible.length) return []
+    const target = !technicalOnly && access['history.view'] ? { type: 'history', pendingGroup: group.key, date: today }
+      : personal && technical ? { type: 'technician-pending', pendingGroup: group.key, date: today }
+      : { type: 'dashboard', section: `pending-${group.key}` }
+    return [{
+      id: `pending:${group.key}`, soundKeys: visible.map(record => `pending:${group.key}:${record.id}`),
+      title: `${group.title}: ${visible.length} servicio(s)`, detail: group.detail, tone: group.tone, target
+    }]
+  })
+}
 
 function nextCalendarDay(today) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(today || ''))) return ''
@@ -46,6 +68,15 @@ export function dashboardExpiredInsuranceVehicles(vehicles = [], today) {
 }
 
 export const dashboardNotificationAccess = user => policy.permissionsWithAliases(user)
+
+export function selectTechnicianPendingNotifications({ history = [], weekly = {}, customers = [], today, user }) {
+  const access = dashboardNotificationAccess(user)
+  if (!technicalCapability.canPerformTechnicalServices(user) || !access['records.read']) return []
+  const readable = createRecordReadFilter(user, customers)
+  const assigned = history.filter(record => isAssignedUnmanagedService(record, user.id) && readable(record) &&
+    !controlPause.pausedVehicleControl(record, weekly))
+  return pendingNotices(dashboardPendingGroups(assigned, today), today, user, access, true)
+}
 
 // Recheck scopes when a session's role changes while an unsaved draft keeps
 // the previous business snapshot in memory. The server remains authoritative.
@@ -78,8 +109,7 @@ export function selectDashboardNotifications({ history = [], weekly = {}, vehicl
   const access = dashboardNotificationAccess(subject)
   const can = key => access[key] === true
   const receives = category => administrator || can(`notifications.${category}`)
-  const categories = { today: 'pendingToday', confirmation: 'confirmation', rescheduling: 'rescheduling', overdue: 'overdue' }
-  const includePending = Object.values(categories).some(receives)
+  const includePending = Object.values(pendingPermissions).some(receives) || (can('records.read') && technicalCapability.canPerformTechnicalServices(subject))
   const needsHistory = includePending || ['softguard', 'reservations', 'collections', 'followups'].some(receives)
   if (needsHistory) {
     const readable = createRecordReadFilter(subject, customers)
@@ -185,18 +215,7 @@ export function selectDashboardNotifications({ history = [], weekly = {}, vehicl
     })
   }
 
-  const pending = includePending ? dashboardPendingGroups(history, today) : {}
-  if (pending.rescheduling) {
-    pending.rescheduling = pending.rescheduling.filter(record => receivesReschedulingNotice(record, subject.id))
-  }
-  for (const group of DASHBOARD_PENDING_NOTICES) {
-    if (!receives(categories[group.key]) || !pending[group.key].length) continue
-    notices.push({
-      id: `pending:${group.key}`, soundKeys: pending[group.key].map(record => `pending:${group.key}:${record.id}`), title: `${group.title}: ${pending[group.key].length} servicio(s)`,
-      detail: group.detail, tone: group.tone,
-      target: can('history') ? { type: 'history', pendingGroup: group.key, date: today } : dashboard(`pending-${group.key}`)
-    })
-  }
+  if (includePending) notices.push(...pendingNotices(dashboardPendingGroups(history, today), today, subject, access, false))
 
   for (const customer of receives('softguard') ? pendingSoftguardRetirements(visibleCustomers) : []) {
     notices.push({

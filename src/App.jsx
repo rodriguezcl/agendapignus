@@ -1302,6 +1302,8 @@ export default function App() {
     if (target.type === 'technician-agenda' && technicalEnabled) {
       agendaNoticeState.open(current)
       setModule('myServices')
+    } else if (target.type === 'technician-pending' && technicalEnabled) {
+      setModule('myServices')
     } else if (target.type === 'registration' && allowed('forms.view')) {
       setFormsOpenRequest({id:target.id,serviceId:target.recordId}); setModule('forms')
     } else if (target.type === 'ticket' && allowed('tickets.view')) {

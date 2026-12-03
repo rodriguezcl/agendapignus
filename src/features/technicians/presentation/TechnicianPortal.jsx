@@ -12,6 +12,7 @@ import FollowupSummary from '../../followups/FollowupSummary.jsx'
 import Tickets from '../../tickets/Tickets.jsx'
 import useTicketNotifications from '../../tickets/useTicketNotifications.mjs'
 import NotificationCenter from '../../../components/NotificationCenter.jsx'
+import { selectTechnicianPendingNotifications } from '../../../domain/dashboard/dashboard-notifications.mjs'
 import React, { useState, useRef, useEffect, Suspense, lazy } from "react";
 import { TechnicianPortalErrorBoundary } from "../../../presentation/components/TechnicianPortalErrorBoundary.jsx";
 import { fetchWithTimeout } from "../../../infrastructure/http/fetch-timeout.mjs";
@@ -109,18 +110,26 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const attachmentOperationsBusy = Object.values(attachmentsPreparing).some(count => count > 0)
   const [confirm, setConfirm] = useState(null)
   const [view, setView] = useState('agenda')
+  const [agendaReady, setAgendaReady] = useState(false)
   const refreshAgenda = useRef(null)
   const [ticketRequest, setTicketRequest] = useState(null)
   const [budgetRequest, setBudgetRequest] = useState(null)
   const ticketNotificationState = useTicketNotifications({ enabled: can('notifications.tickets'), userKey: user.id })
   const requestTicketNavigation = proceed => { const event = new CustomEvent('pignus:before-navigate', { cancelable: true, detail: { proceed } }); if (window.dispatchEvent(event)) proceed() }
   const openTicket = detail => requestTicketNavigation(() => { setTicketRequest(detail); setView('tickets'); setMenuOpen(false) })
+  const today = currentLocalDate()
+  const pendingNotices = selectTechnicianPendingNotifications({ history, weekly, today, user: permissionSubject })
   const openNotice = notice => {
     if (notice.target.type === 'ticket') return openTicket({ ticketId: notice.target.ticketId })
     if (notice.target.type === 'budget' && can('budgets.view')) return requestTicketNavigation(() => {
       setBudgetRequest({ id: notice.target.id })
       setView('budgets')
       setMenuOpen(false)
+    })
+    if (notice.target.type === 'technician-pending') return requestTicketNavigation(() => {
+      setView('agenda')
+      setMenuOpen(false)
+      void refreshAgenda.current?.()
     })
     if (notice.target.type === 'technician-agenda') requestTicketNavigation(() => {
       agendaNoticeState.open(notice)
@@ -129,9 +138,9 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
       void refreshAgenda.current?.()
     })
   }
-  const notificationCenter = (agendaNoticeState?.enabled || can('notifications.tickets') || can('budgets.view')) && <NotificationCenter key={user.id} userKey={user.id}
-    notifications={[...(agendaNoticeState?.items || []), ...(budgetNoticeState?.items || []), ...ticketNotificationState.items]}
-    readySources={{ technicianAgenda: agendaNoticeState?.ready, budgets: budgetNoticeState?.ready, tickets: ticketNotificationState.ready }} onSelect={openNotice} />
+  const notificationCenter = (agendaNoticeState?.enabled || pendingNotices.length > 0 || can('notifications.tickets') || can('budgets.view')) && <NotificationCenter key={user.id} userKey={user.id}
+    notifications={[...(agendaNoticeState?.items || []), ...pendingNotices, ...(budgetNoticeState?.items || []), ...ticketNotificationState.items]}
+    readySources={{ operational: agendaReady, technicianAgenda: agendaNoticeState?.ready, budgets: budgetNoticeState?.ready, tickets: ticketNotificationState.ready }} onSelect={openNotice} />
   const selectedNotice = agendaNoticeState?.selected
   const agendaNotice = selectedNotice && <div className="technician-agenda-notice" role="status">
     <div><strong>{selectedNotice.title}</strong><p>{selectedNotice.detail}</p></div>
@@ -144,7 +153,6 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const [clock, setClock] = useState(Date.now())
   const [connectionStatus, setConnectionStatus] = useState(() => navigator.onLine ? 'online' : 'offline')
   const expandedServiceCardsRef = useRef(new Set())
-  const today = currentLocalDate()
   const resolved = technicianRecordResolved
   const directChildWithClass = (element, className) => Array.from(element?.children || []).find(child => child.classList.contains(className)) || null
   const assignedServices = history.filter(record => !controlPause.pausedVehicleControl(record, weekly) && canReadRecord(record, permissionSubject) && can(record.vehicleControl ? 'vehicle.controls.read' : 'records.read') && record.technicianIds?.some(id => String(id) === String(user.id))).sort((a, b) => `${a.date}-${a.time || ''}`.localeCompare(`${b.date}-${b.time || ''}`))
@@ -198,7 +206,7 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
         const day = currentLocalDate()
         const data = await loadPersonalTechnicalState(loadedDay === day ? loadedRevision : null, day)
         if (!stopped && Number.isFinite(Number(data?.revision))) { loadedRevision = Number(data.revision); loadedDay = day }
-        if (!stopped && Array.isArray(data?.history)) setHistory(data.history)
+        if (!stopped && Array.isArray(data?.history)) { setHistory(data.history); setAgendaReady(true) }
         if (!stopped && Array.isArray(data?.vehicles)) setVehicles?.(data.vehicles)
         if (!stopped && data?.agenda?.weekly) setWeekly?.(data.agenda.weekly)
         if (!stopped) setConnectionStatus('online')

@@ -49,7 +49,7 @@ test('Push conserva los avisos del técnico al quitarle su último servicio y co
   const { argentinaToday } = require('../api/_lib/past-agenda.cjs')
   const pg = await PGlite.create(), sql = pgliteAdapter(pg)
   try {
-    await pg.exec('create role anon; create role authenticated;')
+    await pg.exec('create role anon; create role authenticated; create table pignus_preferences(key text primary key,value text);')
     const now = new Date(), day = argentinaToday(now)
     const event = { id: 'evt-a', userId: 'tech-a', day, at: now.toISOString(), kind: 'removed', time: '12:30', previousTime: '12:30' }
     await sql.begin(tx => persistAgendaChanges(tx, [event, { ...event, id: 'evt-b', userId: 'tech-b' }]))
@@ -62,6 +62,15 @@ test('Push conserva los avisos del técnico al quitarle su último servicio y co
     assert.deepEqual(await ids({ ...user, roleCode: 'custom', technicalEnabled: false }), [])
     assert.deepEqual(await ids({ ...user, permissions: { __catalogV2: true } }), [])
     assert.deepEqual(await ids(user, new Date(now.getTime() + 86400000)), [])
+    state.history = [
+      { id: 'own', date: day, status: 'Pendiente', technicianIds: ['tech-a'] },
+      { id: 'other', date: day, status: 'Pendiente', technicianIds: ['tech-b'] },
+      { id: 'unassigned', date: day, status: 'Pendiente' }
+    ]
+    assert.deepEqual((await push.notificationsFor(sql, state, user, now)).find(notice => notice.id === 'pending:today')?.soundKeys,
+      ['pending:today:own'])
+    assert.deepEqual(await ids({ ...user, id: 'tech-c' }), [])
+    assert.deepEqual(await ids({ id: 'admin', roleCode: 'administrator' }), [])
   } finally { await pg.close() }
 })
 test('PostgreSQL subscriptions: silent enrollment, due dates, ownership, retries, expiry, revocation and inactive users',async()=>{

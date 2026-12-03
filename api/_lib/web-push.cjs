@@ -53,7 +53,7 @@ function deviceDelivery(notices, userId, now = new Date()) {
   return { payload: payloadFor(current, userId), ttl }
 }
 async function notificationsFor(sql, state, user, now = new Date()) {
-  const { selectDashboardNotifications } = require('../_vendor/push-notifications.cjs')
+  const { selectDashboardNotifications, selectTechnicianPendingNotifications } = require('../_vendor/push-notifications.cjs')
   const projected = visibleStateForUser(state, user)
   const access = policy.permissionsWithAliases(user)
   const technicalOnly = policy.roleCode(user) === 'technician' || (policy.can(user, 'technical.view') && !['dashboard','weekly','agenda','history','collections','accounts','map','employees','services','vehicles','settings','audit'].some(key => access[key]))
@@ -63,7 +63,8 @@ async function notificationsFor(sql, state, user, now = new Date()) {
     try { passwordResetRequests = JSON.parse(row?.value || '[]') } catch { /* malformed legacy preference */ }
   }
   const today = argentinaToday(now)
-  const operational = technicalOnly ? [] : selectDashboardNotifications({ ...projected, weekly: state.agenda?.weekly, user, today, now: now.getTime(), passwordResetRequests })
+  const noticeState = { ...projected, weekly: state.agenda?.weekly, user, today, now: now.getTime(), passwordResetRequests }
+  const operational = technicalOnly ? selectTechnicianPendingNotifications(noticeState) : selectDashboardNotifications(noticeState)
   const tickets = policy.can(user, 'notifications.tickets') && policy.can(user, 'tickets.view')
     ? (await require('./tickets-http.cjs').storeFor(sql, 'sql').query(user, state, { mode: 'notifications' })).notifications : []
   const registrations=await require('./native-registration.cjs').notices(sql,'sql',state,user)

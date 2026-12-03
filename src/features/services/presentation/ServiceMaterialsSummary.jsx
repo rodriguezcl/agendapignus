@@ -1,6 +1,8 @@
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import { materialPurchaseInfo, useServiceMaterialOrders } from '../application/service-material-orders.mjs'
 import './service-materials-summary.css'
+
+const ServiceMaterialThumbnail = lazy(() => import('./ServiceMaterialThumbnail.jsx'))
 
 export default function ServiceMaterialsSummary({ materials, children, orderReference, materialOrders, packingList = false }) {
   const loadedOrders = useServiceMaterialOrders(orderReference, !packingList && Boolean(materials?.length))
@@ -12,7 +14,10 @@ export default function ServiceMaterialsSummary({ materials, children, orderRefe
     {materials?.length > 0 && <ul className="service-materials-summary-lines">
       {materials.map(line => {
         const purchase = packingList ? null : materialPurchaseInfo(line, orders)
-        return <li key={line.productId}>
+        return <li key={line.productId} className={packingList ? 'packing-material-line' : undefined}>
+          {packingList && <div className="service-material-thumbnail">
+            <Suspense fallback={null}><ServiceMaterialThumbnail material={line} /></Suspense>
+          </div>}
           <div><strong>{line.name}</strong><small>{line.model}</small>
             {purchase && <div className="service-material-breakdown">
               <span>{purchase.stock == null ? 'Stock sin verificar' : `En stock: ${purchase.stock}`}</span>

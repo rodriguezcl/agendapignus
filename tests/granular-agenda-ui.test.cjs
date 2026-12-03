@@ -111,6 +111,7 @@ test('technical completion is independent of start, cancellation and reschedulin
   const markup = render('TechnicianPortal', ids, { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.match(markup, /Marcar completado/)
   assert.match(markup, /Materiales para llevar/)
+  assert.match(markup, /class="service-material-thumbnail"/)
   assert.match(markup, /Cable de alarma<\/strong><small>C-10<\/small><\/div><span>3(?:<!-- -->)? (?:<!-- -->)?unidades/)
   assert.match(markup, /Detector<\/strong><small>S-10<\/small><\/div><span>1(?:<!-- -->)? (?:<!-- -->)?unidad/)
   assert.doesNotMatch(markup, /En stock|Stock sin verificar|Por pedir|Pedido al proveedor|Consultando pedidos/)
@@ -133,4 +134,20 @@ test('el servicio muestra el número del pedido y solo indica las unidades que t
   const partial = render('ServiceMaterialsSummary', planning, { materials: [{ ...material, quantity: 4 }], materialOrders })
   assert.match(partial, /Pedido al proveedor · IR-751/)
   assert.match(partial, /Por pedir: 1/)
+})
+
+test('la campana de Mis servicios solo cuenta pendientes asignados al técnico de la sesión', t => {
+  const browser = { window: globalThis.window, location: globalThis.location }
+  Object.assign(globalThis, { window: { isSecureContext: false }, location: { href: 'https://agenda.example.test/' } })
+  t.after(() => Object.assign(globalThis, browser))
+  const ids = ['technical.view', 'records.read', 'technical.complete']
+  const actor = user(ids, { roleCode: 'technician' })
+  const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
+  const service = { id: 'own', date, time: '09:00', service: 'Service', status: 'Pendiente', technicianIds: [actor.id] }
+  const other = { ...service, id: 'other', date: '2026-01-01', technicianIds: ['otra-persona'] }
+  const portal = history => render('TechnicianPortal', ids, {
+    user: actor, history, setHistory: noop, logout: noop, agendaNoticeState: { enabled: true, items: [] }
+  }, { roleCode: 'technician' })
+  assert.match(portal([service, other]), /Notificaciones: 1 aviso activo"/)
+  assert.match(portal([{ ...service, technicalStatus: 'Completado' }, other]), /Notificaciones: 0 avisos activos"/)
 })

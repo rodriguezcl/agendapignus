@@ -1,4 +1,5 @@
 import rescheduleAssignment from '../../../api/_lib/reschedule-assignment-model.cjs'
+import agendaGate from '../../../api/_lib/technician-agenda-gate.cjs'
 
 export function countYearToDateCompletedRecords(records, { throughDate, matches = () => true }) {
   const year = String(throughDate || '').slice(0, 4)
@@ -50,12 +51,20 @@ export function receivesReschedulingNotice(record, userId) {
   return !assignment || (userId != null && String(assignment.assigneeId) === String(userId))
 }
 
+export function isAssignedUnmanagedService(record, userId) {
+  return userId != null && String(userId) !== '' && Array.isArray(record.technicianIds) &&
+    record.technicianIds.some(id => id != null && String(id) === String(userId)) && !agendaGate.resolved(record)
+}
+
 export function historyReminderRecords(records, filter, userId) {
   if (filter?.recordId) return records.filter(record => String(record.id) === String(filter.recordId))
   if (!filter || !['today', 'overdue', 'rescheduling', 'confirmation'].includes(filter.pendingGroup)) return records
   const group = dashboardPendingGroups(records, filter.date)[filter.pendingGroup]
   if (filter.fromNotification && filter.pendingGroup === 'rescheduling') {
     return group.filter(record => receivesReschedulingNotice(record, userId))
+  }
+  if (filter.fromNotification && ['today', 'overdue'].includes(filter.pendingGroup)) {
+    return group.filter(record => isAssignedUnmanagedService(record, userId))
   }
   return group
 }
