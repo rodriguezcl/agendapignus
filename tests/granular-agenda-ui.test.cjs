@@ -110,8 +110,10 @@ test('technical completion is independent of start, cancellation and reschedulin
   const ids = ['technical.view', 'records.read', 'technical.complete']
   const markup = render('TechnicianPortal', ids, { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.match(markup, /Marcar completado/)
-  assert.match(markup, /Cable de alarma[\s\S]*En stock: 1[\s\S]*Consultando pedidos/)
-  assert.match(markup, /Detector[\s\S]*Stock sin verificar/)
+  assert.match(markup, /Materiales para llevar/)
+  assert.match(markup, /Cable de alarma<\/strong><small>C-10<\/small><\/div><span>3(?:<!-- -->)? (?:<!-- -->)?unidades/)
+  assert.match(markup, /Detector<\/strong><small>S-10<\/small><\/div><span>1(?:<!-- -->)? (?:<!-- -->)?unidad/)
+  assert.doesNotMatch(markup, /En stock|Stock sin verificar|Por pedir|Pedido al proveedor|Consultando pedidos/)
   assert.doesNotMatch(markup, /Anotación administrativa privada/)
   assert.doesNotMatch(markup, /Solicitar reprogramación|Informar cancelación|Ver historial del cliente/)
   const withoutReport = render('TechnicianPortal', ['technical.view', 'records.read', 'technical.start'], { user: user(ids), history: [record], setHistory: noop, logout: noop })
