@@ -1,41 +1,134 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Icon from '../../../components/ui/Icon.jsx'
-import { createRecordReadFilter } from '../../../domain/access/record-scope.mjs'
-import { pendingMaterialRows } from '../application/pending-materials.mjs'
+import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import './pending-materials.css'
 
-export default function PendingMaterialsDialog({ history, weekly, historyIndex, user, customers, close }) {
-  const rows = useMemo(() => pendingMaterialRows(history, weekly, historyIndex, createRecordReadFilter(user, customers)),
-    [history, weekly, historyIndex, user, customers])
+const endpoint = '/api/material-orders'
+const dateFormat = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })
+
+function MaterialsTable({ rows, selected, toggle, busy }) {
+  const quantityLabel = toggle ? 'Por pedir' : 'Pedidas'
+  return <div className="pending-materials-list">
+    <table role="table" aria-label={toggle ? 'Materiales pendientes de pedir al proveedor' : 'Materiales pedidos al proveedor'}>
+      <thead role="rowgroup"><tr role="row">
+        <th role="columnheader" scope="col">Producto</th>
+        <th role="columnheader" scope="col">{quantityLabel}</th>
+        <th role="columnheader" scope="col">Cliente</th>
+        <th role="columnheader" scope="col">Servicio</th>
+        <th role="columnheader" scope="col">Fecha y hora</th>
+      </tr></thead>
+      <tbody role="rowgroup">{rows.map((row, index) => <tr key={row.key || index} role="row">
+        <td role="cell" className="pending-material-product">
+          <div className="pending-material-product-info">
+            {toggle && row.canOrder && <input type="checkbox" aria-label={`Seleccionar ${row.model || row.name} de ${row.client || 'servicio sin cliente'}`}
+              checked={selected.includes(row.key)} disabled={busy || (selected.length >= 200 && !selected.includes(row.key))} onChange={() => toggle(row.key)} />}
+            <div><strong>{row.name}</strong>{row.model && row.model !== row.name && <small>{row.model}</small>}</div>
+          </div>
+        </td>
+        <td role="cell" className="pending-material-quantity"><span aria-hidden="true">{quantityLabel}</span> {row.quantity.toLocaleString('es-AR')}</td>
+        <td role="cell">{row.client || 'Sin cliente'}</td>
+        <td role="cell">{row.service || 'Sin tipo de servicio'}</td>
+        <td role="cell" className="pending-material-date">{row.date ? <>
+          <time dateTime={row.date}>{row.date.split('-').reverse().join('/')}</time>
+          {row.time && <small>{row.time}</small>}
+        </> : 'Sin fecha'}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>
+}
+
+export default function PendingMaterialsDialog({ close }) {
+  const [data, setData] = useState(null)
+  const [view, setView] = useState('pending')
+  const [selected, setSelected] = useState([])
+  const [number, setNumber] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const attempt = useRef(null)
+  const submitting = useRef(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    requestJson(endpoint, { signal: controller.signal, cache: 'no-store' }).then(result => {
+      if (!controller.signal.aborted) setData(result)
+    }).catch(failure => {
+      if (!controller.signal.aborted) setError(failure.message)
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [refresh])
+  const toggle = key => setSelected(keys => keys.includes(key) ? keys.filter(value => value !== key) : [...keys, key])
+  const reload = () => {
+    setError('')
+    setSelected([])
+    setRefresh(value => value + 1)
+  }
+  async function register(event) {
+    event.preventDefault()
+    if (submitting.current || loading || !number.trim() || !selected.length) return
+    const items = data.pending.filter(row => selected.includes(row.key)).map(({ key, quantity }) => ({ key, quantity }))
+    if (items.length !== selected.length) return
+    const draft = { number: number.trim(), items }
+    const key = JSON.stringify(draft)
+    if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() }
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await requestJson(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...draft, commandId: attempt.current.id })
+      })
+      setData(result)
+      setSelected([])
+      setNumber('')
+      setNotice(`Pedido ${draft.number} registrado.`)
+      attempt.current = null
+    } catch (failure) {
+      if (failure.status === 409) reload()
+      setError(failure.message)
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
 
   return <div className="modal-layer">
     <section className="modal pending-materials-dialog" role="dialog" aria-modal="true" aria-labelledby="pending-materials-title">
-      <button className="close-modal" type="button" aria-label="Cerrar" onClick={close}><Icon name="close" /></button>
+      <button className="close-modal" type="button" aria-label="Cerrar" disabled={busy} onClick={close}><Icon name="close" /></button>
       <h2 id="pending-materials-title">Materiales por pedir</h2>
-      {rows.length === 0 ? <p className="empty-state">No hay materiales pendientes de pedir al proveedor.</p> :
-        <div className="pending-materials-list">
-          <table role="table" aria-label="Materiales pendientes de pedir al proveedor">
-            <thead role="rowgroup"><tr role="row">
-              <th role="columnheader" scope="col">Producto</th>
-              <th role="columnheader" scope="col">Por pedir</th>
-              <th role="columnheader" scope="col">Cliente</th>
-              <th role="columnheader" scope="col">Servicio</th>
-              <th role="columnheader" scope="col">Fecha y hora</th>
-            </tr></thead>
-            <tbody role="rowgroup">{rows.map(row => <tr key={row.key} role="row">
-              <td role="cell" className="pending-material-product"><strong>{row.name}</strong>
-                {row.model && row.model !== row.name && <small>{row.model}</small>}
-              </td>
-              <td role="cell" className="pending-material-quantity"><span aria-hidden="true">Por pedir</span> {row.quantity.toLocaleString('es-AR')}</td>
-              <td role="cell">{row.client || 'Sin cliente'}</td>
-              <td role="cell">{row.service || 'Sin tipo de servicio'}</td>
-              <td role="cell" className="pending-material-date">{row.date ? <>
-                <time dateTime={row.date}>{row.date.split('-').reverse().join('/')}</time>
-                {row.time && <small>{row.time}</small>}
-              </> : 'Sin fecha'}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
+      <div className="pending-materials-toolbar">
+        <div role="group" aria-label="Estado de los materiales">
+          <button type="button" className={view === 'pending' ? 'primary' : 'secondary'} aria-pressed={view === 'pending'} onClick={() => setView('pending')}>Pendientes de pedir</button>
+          <button type="button" className={view === 'ordered' ? 'primary' : 'secondary'} aria-pressed={view === 'ordered'} onClick={() => setView('ordered')}>Pedidos al proveedor</button>
+        </div>
+        <button type="button" className="secondary" disabled={busy || loading} onClick={reload}><Icon name="refresh" size={16} />Actualizar</button>
+      </div>
+      {loading && <p role="status">Cargando materiales…</p>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {data && view === 'pending' && <>
+        {data.canManage && data.pending.some(row => row.canOrder) && <form className="pending-materials-order" onSubmit={register}>
+          <label>Número de pedido del proveedor
+            <input required maxLength={100} disabled={busy || loading} value={number} onChange={event => setNumber(event.target.value)} />
+          </label>
+          <button className="primary" disabled={busy || loading || !selected.length || !number.trim()}>
+            {busy ? 'Registrando…' : selected.length ? `Registrar pedido (${selected.length})` : 'Registrar pedido'}
+          </button>
+        </form>}
+        {data.pending.length ? <MaterialsTable rows={data.pending} selected={selected} toggle={toggle} busy={busy || loading} /> :
+          <p className="empty-state">No hay materiales pendientes de pedir al proveedor.</p>}
+      </>}
+      {data && view === 'ordered' && (data.orders.length ? <div className="pending-materials-orders">
+        {data.orders.map(order => <details key={order.id}>
+          <summary><strong>Pedido {order.number}</strong><span>{dateFormat.format(new Date(order.createdAt))}{order.by && ` · ${order.by}`}</span></summary>
+          <MaterialsTable rows={order.items} />
+        </details>)}
+      </div> : <p className="empty-state">Todavía no hay pedidos registrados.</p>)}
     </section>
   </div>
 }

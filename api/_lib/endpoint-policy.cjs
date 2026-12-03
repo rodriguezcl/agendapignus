@@ -11,6 +11,12 @@ function assertEndpointPermission(user, method, route) {
   if (route.startsWith('/auth/') && !route.includes('password-reset-requests')) return
   if (route === '/sales/bookings') return require(method === 'GET' ? 'sales.view' : 'sales.reserve')
   if (['/budgets', '/budgets/pending', '/budgets/attachment'].includes(route)) return require('budgets.view')
+  if (route === '/material-orders') {
+    require('weekly.view')
+    require('records.read')
+    if (method === 'POST') return require('planning.edit')
+    return
+  }
   if (route === '/registration/forms') return require('registration.read')
   if (route === '/auth/password-reset-requests') return require(method === 'GET' ? 'employees.requests.read' : 'employees.requests.resolve')
   if (['/state', '/state/revision', '/weather', '/holidays'].includes(route) && method === 'GET') return

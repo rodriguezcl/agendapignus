@@ -1079,8 +1079,7 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
       <button type="button" className="secondary" title="Volvé a la jornada actual de la agenda semanal." onClick={() => { weeklyAnchorFollowsCurrentRef.current = true; setAnchor(defaultWeeklyAnchor()) }}>Hoy</button>
       <button type="button" className="secondary" aria-label="Jornada siguiente" title="Avanzar una jornada, omitiendo domingos" onClick={() => { weeklyAnchorFollowsCurrentRef.current = false; setAnchor(value => shiftWeeklyAnchor(value, 1)) }}><span>Siguiente</span> →</button>
     </nav></div></div>
-    {pendingMaterialsOpen && <PendingMaterialsDialog history={historyRecords} weekly={weekly}
-      historyIndex={operationalHistory} user={authUser} customers={customers} close={() => setPendingMaterialsOpen(false)} />}
+    {pendingMaterialsOpen && <PendingMaterialsDialog close={() => setPendingMaterialsOpen(false)} />}
     {completedService && <HistoryDetail customers={customers} record={completedService} close={() => setCompletedService(null)} actions={!readOnly && weeklyServiceSource && weeklyModalActions(weeklyServiceSource, true)} />}
     {pastService && <div className="modal-layer"><section className="modal detail-modal history-detail past-service-detail" role="dialog" aria-modal="true" aria-label="Servicio · solo lectura"><button title="Cerrá esta ventana y volvé a la pantalla anterior." type="button" className="close-modal" aria-label="Cerrar" onClick={() => setPastService(null)}><Icon name="close" /></button><p className="eyebrow">{prettyDate(pastService.date)} · SOLO LECTURA</p><h2>{pastService.client || pastService.service}</h2>{!readOnly && weeklyServiceSource && weeklyModalActions(weeklyServiceSource, true)}{[
       ['Resumen del servicio', [

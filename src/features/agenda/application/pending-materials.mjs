@@ -3,9 +3,9 @@ import { serviceTypesLabel } from '../../../domain/services/multi-service.mjs'
 import { historyRecordForTask } from './agenda-model.mjs'
 import materialStock from '../../../../shared/service-material-stock.cjs'
 
-const { materialOrderQuantity } = materialStock
+const { materialOrderQuantity, materialStockQuantity } = materialStock
 
-export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
+export function pendingMaterialRows(history, weekly, historyIndex, canRead, { includeSettled = false, canWrite = () => false } = {}) {
   const rows = []
   const listed = new Set()
 
@@ -16,12 +16,15 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
     const date = record.scheduledDate || record.date
     for (const material of materials) {
       const quantity = materialOrderQuantity(material)
-      if (!(quantity > 0)) continue
+      if (!includeSettled && !(quantity > 0)) continue
       rows.push({
         key: JSON.stringify([key, material.productId]),
+        aliases: [record.sourceTaskId, record.taskId].filter(Boolean).map(id => JSON.stringify([`task:${id}`, material.productId])),
         name: material.name || material.model,
         model: material.model,
         quantity,
+        stock: materialStockQuantity(material),
+        canOrder: !key.startsWith('[') && canWrite(record),
         client: record.client,
         service: serviceTypesLabel(record),
         date,
@@ -40,12 +43,12 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     for (const [teamIndex, team] of (plan?.teams || []).entries()) {
       for (const [taskIndex, task] of (team.tasks || []).entries()) {
-        if (!Array.isArray(task.materials) || !task.materials.some(material => materialOrderQuantity(material) > 0)) continue
+        if (!Array.isArray(task.materials) || (!includeSettled && !task.materials.some(material => materialOrderQuantity(material) > 0))) continue
         const record = historyRecordForTask(task, date, historyIndex)
         if (Array.isArray(record?.materials)) continue
         const historyId = record?.id || task.historyId || task.sourceHistoryId
-        const key = historyId ? `history:${historyId}` : JSON.stringify([date, team.teamId || teamIndex, task.taskId || taskIndex])
-        add({ date, ...task, ...record }, key, task.materials)
+        const key = historyId ? `history:${historyId}` : task.taskId ? `task:${task.taskId}` : JSON.stringify([date, team.teamId || teamIndex, taskIndex])
+        add({ date, technicianIds: team.memberIds || [], ...task, ...record }, key, task.materials)
       }
     }
   }

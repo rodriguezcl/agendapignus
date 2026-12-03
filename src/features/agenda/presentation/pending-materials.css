@@ -3,6 +3,21 @@
 }
 
 .pending-materials-dialog h2 { padding-right: 40px; }
+.pending-materials-toolbar, .pending-materials-toolbar > div, .pending-materials-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pending-materials-toolbar { justify-content: space-between; margin-top: 14px; }
+.pending-materials-order { align-items: end; margin-top: 16px; }
+.pending-materials-order label { display: grid; gap: 6px; flex: 1 1 235px; max-width: 360px; }
+.pending-material-product-info { display: flex; align-items: start; gap: 8px; }
+.pending-material-product-info > input[type="checkbox"] { width: 1rem; min-width: 1rem; height: 1rem; min-height: 1rem; margin: 2px 0 0; }
+.pending-materials-orders { display: grid; gap: 8px; margin-top: 16px; }
+.pending-materials-orders details { border: 1px solid var(--ap-border); border-radius: 8px; padding: 12px; }
+.pending-materials-orders summary { cursor: pointer; overflow-wrap: anywhere; }
+.pending-materials-orders summary > span { margin-inline-start: .6rem; color: var(--ap-muted); font-size: .8rem; }
 .pending-materials-list { margin-top: 18px; }
 .pending-materials-list table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem; }
 .pending-materials-list th, .pending-materials-list td {

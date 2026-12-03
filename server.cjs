@@ -2236,6 +2236,18 @@ const server = http.createServer((req, res) => {
       return send(res, 200, result.body)
     }).catch(error => { const failure = productError(error); return send(res, failure.status, failure.body) })
   }
+  if (url.pathname === '/api/material-orders') {
+    const user = requireSession(req, res)
+    if (!user) return
+    res.setHeader('Cache-Control', 'private, no-store')
+    const { materialOrdersRequest } = require('./api/_lib/material-orders.cjs')
+    const input = req.method === 'POST' ? readJson(req, 240_000).catch(error => {
+      error.statusCode = error.message === 'Solicitud demasiado grande.' ? 413 : 400
+      throw error
+    }) : Promise.resolve()
+    return input.then(body => materialOrdersRequest({ connection: db, kind: 'db', method: req.method, user, readState, input: body })).then(result => send(res, 200, result))
+      .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }))
+  }
   if (url.pathname === '/api/budgets' || url.pathname.startsWith('/api/budgets/')) {
     const user = requireSession(req, res)
     if (!user) return

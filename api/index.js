@@ -1461,6 +1461,15 @@ module.exports = async function handler(req, res) {
     }
     if(route === '/sales/bookings')return handleNativeRegistration(req,res,sql,session.user,true)
     if(route === '/registration/forms')return handleNativeRegistration(req,res,sql,session.user)
+    if (route === '/material-orders') {
+      res.setHeader('Cache-Control', 'private, no-store')
+      const { materialOrdersRequest } = require('./_lib/material-orders.cjs')
+      try {
+        const result = await materialOrdersRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
+          readState: () => readState(sql), input: req.method === 'POST' ? requestBody(req) : undefined })
+        return send(res, 200, result)
+      } catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }) }
+    }
     if (route === '/budgets' || route.startsWith('/budgets/')) {
       const { budgetRequest, budgetError, attachmentHeaders } = require('./_lib/budgets-http.cjs')
       res.setHeader('Cache-Control', 'private, no-store')
