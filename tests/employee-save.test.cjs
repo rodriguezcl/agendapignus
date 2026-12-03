@@ -21,7 +21,8 @@ test('alta y edición usan el modal y el éxito ocurre después de la respuesta 
   const React = require('react'), { renderToString } = require('react-dom/server')
   const root = path.resolve(__dirname, '..')
   const source = fs.readFileSync(path.join(root, 'src/features/employees/presentation/Employees.jsx'), 'utf8')
-  const bundle = require('esbuild').buildSync({ stdin: { contents: `${source}\nexport { EmployeeForm };`, loader: 'jsx', resolveDir: path.join(root, 'src/features/employees/presentation') }, bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react', 'react-dom'], loader: { '.css': 'empty' }, logLevel: 'silent' })
+  const contents = `${source}\nexport { EmployeeForm };\nexport { PermissionsProvider } from '../../../presentation/contexts/permissions-context.jsx';`
+  const bundle = require('esbuild').buildSync({ stdin: { contents, loader: 'jsx', resolveDir: path.join(root, 'src/features/employees/presentation') }, bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react', 'react-dom'], loader: { '.css': 'empty' }, logLevel: 'silent' })
   const compiled = new Module(path.join(root, 'employee-render.cjs'), module)
   compiled.paths = module.paths
   compiled._compile(bundle.outputFiles[0].text, path.join(root, 'employee-render.cjs'))
@@ -32,10 +33,41 @@ test('alta y edición usan el modal y el éxito ocurre después de la respuesta 
     assert.match(html, /Este rol es de solo lectura/)
     assert.match(html, /type="checkbox" disabled=""/)
   }
+  const { EmployeeForm, PermissionsProvider } = compiled.exports
+  const role = { id: 'admin', code: 'administrator', name: 'Administrador del sistema' }
+  const collaborator = { id: 'colaborador', roleId: role.id, role: role.name }
+  const renderBudgetCheckbox = user => {
+    const markup = renderToString(React.createElement(PermissionsProvider, { user },
+      React.createElement(EmployeeForm, { form: collaborator, editing: collaborator.id, roles: [role], setForm() {}, save() {}, cancel() {} })))
+    return markup.match(/<input\b[^>]*aria-describedby="employee-budget-help"[^>]*>/)?.[0]
+  }
+  const administrator = { id: 'actor', name: 'Nombre personal', roleCode: 'administrator', role: role.name }
+  const granularAdministrator = { ...administrator, permissions: { __catalogV2: true, 'employees.view': true, 'employees.edit': true } }
+  const editor = { ...granularAdministrator, role: 'Editor', roleCode: 'user' }
+  for (const user of [administrator, granularAdministrator]) assert.doesNotMatch(renderBudgetCheckbox(user), /\bdisabled\b/)
+  assert.match(renderBudgetCheckbox(editor), /\bdisabled\b/)
   const save = source.slice(source.indexOf('  const save = event =>', source.indexOf('function Employees(')), source.indexOf('  const removeEmployee', source.indexOf('function Employees(')))
   assert.ok(save.indexOf('await persistEmployee(baseline, record)') < save.indexOf("setNotice('El colaborador fue guardado correctamente.')"))
   assert.ok(save.indexOf('await persistEmployee(baseline, record)') < save.indexOf('setOpen(false)'))
   assert.doesNotMatch(save, /setEmployees\(/)
+})
+
+test('un administrador puede habilitar y quitar a un colaborador del listado de responsables', () => {
+  const { applyEmployeeOperation } = require('../api/_lib/employee-operation.cjs')
+  const { assigneeOptions } = require('../api/_lib/budget-access.cjs')
+  const role = { id: 'admin', code: 'administrator', name: 'Administrador del sistema' }
+  const before = { id: 'employee', firstName: 'Colaborador', lastName: 'Prueba', name: 'Colaborador Prueba',
+    email: 'colaborador@example.test', roleId: role.id, role: role.name, status: 'Activo' }
+  const current = { roles: [role], employees: [before], history: [], agenda: { weekly: {} } }
+  const actor = { id: 'actor', name: 'Nombre personal', roleCode: 'administrator', role: role.name }
+  const command = (record, canManageBudgets) => [{
+    path: ['employees', { key: 'id', id: record.id }], existed: true, exists: true,
+    before: record, after: { ...record, canManageBudgets }
+  }]
+  const enabled = applyEmployeeOperation(current, command(before, true), actor)
+  assert.deepEqual(assigneeOptions(enabled).map(candidate => candidate.id), [before.id])
+  const disabled = applyEmployeeOperation(enabled, command(enabled.employees[0], false), actor)
+  assert.deepEqual(assigneeOptions(disabled), [])
 })
 
 test('el guardado de empleado valida permisos, contraseña y duplicados sin tocar servicios completados', () => {

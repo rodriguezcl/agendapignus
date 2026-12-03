@@ -15,12 +15,14 @@ function canManageBudgets(employee, employees, roles) {
     employees.filter(item => item.status === 'Activo' && administrator(item) && identity(item) === name).length === 1
 }
 
+const canConfigureBudgetManagers = user => roleCode(user) === 'administrator'
+
 function assertBudgetEmployeeChange(before, after, user) {
   if (!after || Object.is(before?.canManageBudgets, after.canManageBudgets)) return
-  if (roleCode(user) !== 'administrator') {
+  if (!canConfigureBudgetManagers(user)) {
     throw Object.assign(new Error('Solo Administración puede cambiar quién gestiona presupuestos.'), { statusCode: 403 })
   }
   if (typeof after.canManageBudgets !== 'boolean') throw Object.assign(new Error('Habilitación de presupuestos inválida.'), { statusCode: 400 })
 }
 
-module.exports = { canManageBudgets, assertBudgetEmployeeChange }
+module.exports = { canManageBudgets, canConfigureBudgetManagers, assertBudgetEmployeeChange }
