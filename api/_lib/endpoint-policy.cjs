@@ -12,9 +12,11 @@ function assertEndpointPermission(user, method, route) {
   if (route === '/sales/bookings') return require(method === 'GET' ? 'sales.view' : 'sales.reserve')
   if (['/budgets', '/budgets/pending', '/budgets/attachment'].includes(route)) return require('budgets.view')
   if (route === '/material-orders') {
-    require('weekly.view')
     require('records.read')
-    if (method === 'POST') return require('planning.edit')
+    if (method === 'POST') {
+      require('weekly.view')
+      return require('planning.edit')
+    }
     return
   }
   if (route === '/registration/forms') return require('registration.read')

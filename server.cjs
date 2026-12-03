@@ -2245,7 +2245,8 @@ const server = http.createServer((req, res) => {
       error.statusCode = error.message === 'Solicitud demasiado grande.' ? 413 : 400
       throw error
     }) : Promise.resolve()
-    return input.then(body => materialOrdersRequest({ connection: db, kind: 'db', method: req.method, user, readState, input: body })).then(result => send(res, 200, result))
+    return input.then(body => materialOrdersRequest({ connection: db, kind: 'db', method: req.method, user, readState, input: body,
+      service: url.searchParams.get('service') })).then(result => send(res, 200, result))
       .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }))
   }
   if (url.pathname === '/api/budgets' || url.pathname.startsWith('/api/budgets/')) {

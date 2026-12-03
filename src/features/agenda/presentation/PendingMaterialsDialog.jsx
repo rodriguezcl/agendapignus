@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Icon from '../../../components/ui/Icon.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
+import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
 import './pending-materials.css'
 
 const endpoint = '/api/material-orders'
@@ -87,6 +88,7 @@ export default function PendingMaterialsDialog({ close }) {
       setSelected([])
       setNumber('')
       setNotice(`Pedido ${draft.number} registrado.`)
+      window.dispatchEvent(new Event(materialOrdersChanged))
       attempt.current = null
     } catch (failure) {
       if (failure.status === 409) reload()

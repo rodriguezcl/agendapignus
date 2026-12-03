@@ -2,6 +2,7 @@ const permissions = require('./permission-catalog.cjs')
 const { serviceReadable, serviceWritable } = require('./granular-read-policy.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
+const { pendingOrderQuantity } = require('../../shared/service-material-stock.cjs')
 
 const schema = `CREATE TABLE IF NOT EXISTS pignus_material_orders (
   actor_id TEXT NOT NULL, command_id TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -44,7 +45,7 @@ function purchaseInput(input) {
   return { number, items, commandId: input.commandId }
 }
 
-function overview(rows, saved, administrator) {
+function overview(rows, saved, administrator, focused) {
   const byKey = new Map(rows.map(row => [row.key, row]))
   for (const row of rows) for (const alias of row.aliases) if (!byKey.has(alias)) byKey.set(alias, row)
   const outstanding = new Map()
@@ -55,30 +56,34 @@ function overview(rows, saved, administrator) {
       const row = byKey.get(item.key)
       if (!row && !administrator) continue
       if (row) {
-        const previous = outstanding.get(row.key) || { quantity: 0, stock: item.stock }
+        const previous = outstanding.get(row.key) || { quantity: 0, stock: item.stock, numbers: new Set() }
         const received = Math.max(0, item.stock - previous.stock)
-        outstanding.set(row.key, { quantity: Math.max(0, previous.quantity - received) + item.quantity, stock: item.stock })
+        previous.numbers.add(order.number)
+        outstanding.set(row.key, { quantity: Math.max(0, previous.quantity - received) + item.quantity, stock: item.stock, numbers: previous.numbers })
       }
+      if (focused) continue
       const { stock, ...visible } = item
       items.push(visible)
     }
     if (items.length) orders.push({ id: order.id, number: order.number, createdAt: order.createdAt, by: order.by, items })
   }
+  if (focused) return { materials: [...outstanding].map(([key, order]) => ({
+    productId: JSON.parse(key)[1], quantity: order.quantity, stock: order.stock, numbers: [...order.numbers]
+  })) }
   const pending = rows.flatMap(({ aliases, ...row }) => {
-    if (!(row.quantity > 0)) return []
-    const previous = outstanding.get(row.key)
-    const received = previous && row.stock != null ? Math.max(0, row.stock - previous.stock) : 0
-    const quantity = row.quantity - Math.max(0, (previous?.quantity || 0) - received)
+    const quantity = pendingOrderQuantity(row.quantity, row.stock, outstanding.get(row.key))
     return quantity > 0 ? [{ ...row, quantity }] : []
   })
   return { pending, orders: orders.reverse() }
 }
 
-async function materialOrdersRequest({ connection, kind, method, user, readState, input }) {
+async function materialOrdersRequest({ connection, kind, method, user, readState, input, service }) {
   if (!user?.id) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   user = permissions.permissionSnapshot(user)
-  if (!permissions.can(user, 'weekly.view') || !permissions.can(user, 'records.read')) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   if (!['GET', 'POST'].includes(method)) fail('Acción de materiales no disponible.', 405)
+  const focused = method === 'GET' && service != null
+  if (!permissions.can(user, 'records.read') || (!focused && !permissions.can(user, 'weekly.view'))) fail('No tenés permiso para consultar Materiales por pedir.', 403)
+  if (focused && (typeof service !== 'string' || service.length > 500 || !/^(history|task):.+$/.test(service))) fail('El servicio no es válido.', 400)
   const canManage = permissions.can(user, 'planning.edit')
   if (method === 'POST' && !canManage) fail('No tenés permiso para registrar pedidos de materiales.', 403)
   const command = method === 'POST' ? purchaseInput(input) : null
@@ -91,13 +96,15 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   const history = state.history || []
   const rows = pendingMaterialRows(history, state.agenda?.weekly || {}, createTaskHistoryIndex(history),
     record => serviceReadable(record, user, state),
-    { includeSettled: true, canWrite: record => canManage && serviceWritable(record, user, state) })
+    { includeSettled: true, service: focused ? service : undefined, canWrite: record => canManage && serviceWritable(record, user, state) })
+  if (focused && !rows.length) return { materials: [] }
   const admin = permissions.roleCode(user) === 'administrator' && permissions.readScope(user, 'services') === 'all'
   await ensure(connection, pg)
 
   function apply(records) {
     const saved = records.map(record => JSON.parse(record.data))
-    const response = overview(rows, saved, admin)
+    const response = overview(rows, saved, admin && !focused, focused)
+    if (focused) return { body: response }
     if (!command) return { body: { ...response, canManage } }
     const existing = records.findIndex(record => record.actor_id === String(user.id) && record.command_id === command.commandId)
     const request = JSON.stringify([command.number, command.items])

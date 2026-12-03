@@ -42,8 +42,9 @@
 .service-material-controls input { width: 100%; min-width: 0; }
 .service-material-to-order output {
   display: grid; align-content: center; min-height: 44px; padding-inline: .45rem;
-  border-radius: 6px; background: var(--ap-surface-alt); font-variant-numeric: tabular-nums;
+  border-radius: 6px; background: var(--ap-surface-alt); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
+.service-material-to-order small { overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .service-materials-lines li { grid-template-columns: minmax(0, 1fr) auto; }
   .service-material-description { grid-column: 1 / -1; }

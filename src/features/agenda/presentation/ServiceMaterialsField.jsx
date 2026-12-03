@@ -2,14 +2,16 @@ import React, { lazy, Suspense, useState } from 'react'
 import materialStock from '../../../../shared/service-material-stock.cjs'
 import Icon from '../../../components/ui/Icon.jsx'
 import ServiceMaterialsSummary from '../../services/presentation/ServiceMaterialsSummary.jsx'
+import { materialPurchaseInfo, useServiceMaterialOrders } from '../../services/application/service-material-orders.mjs'
 import './service-materials-field.css'
 
 const ServiceMaterialSearch = lazy(() => import('./ServiceMaterialSearch.jsx'))
-const { materialStockQuantity, materialOrderQuantity } = materialStock
+const { materialStockQuantity } = materialStock
 
-export default function ServiceMaterialsField({ materials = [], readOnly, onChange, children }) {
+export default function ServiceMaterialsField({ materials = [], readOnly, onChange, children, orderReference }) {
   const [searchOpen, setSearchOpen] = useState(false)
-  if (readOnly) return <ServiceMaterialsSummary materials={materials}>{children}</ServiceMaterialsSummary>
+  const orders = useServiceMaterialOrders(orderReference, Boolean(materials.length))
+  if (readOnly) return <ServiceMaterialsSummary materials={materials} materialOrders={orders}>{children}</ServiceMaterialsSummary>
 
   function setQuantity(productId, quantity) {
     if (Number.isSafeInteger(quantity) && quantity > 0) {
@@ -39,11 +41,15 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
       </button>
     </header>
     {materials.length > 0 && <p className="service-materials-help">Indicá cuántas unidades necesitás y cuántas hay en stock. Ingresá 0 si no hay stock o dejá el campo vacío si todavía no lo verificaste.</p>}
+    {orders?.loading && <p className="service-materials-help" role="status">Consultando pedidos…</p>}
+    {orders?.error && <p className="service-materials-help" role="status">No se pudieron consultar los pedidos.</p>}
     {searchOpen && <Suspense fallback={<small role="status">Cargando buscador…</small>}>
       <ServiceMaterialSearch onSelect={add} />
     </Suspense>}
     {materials.length > 0 && <ul className="service-materials-lines">
-      {materials.map(line => <li key={line.productId}>
+      {materials.map(line => {
+        const { pending, numbers } = materialPurchaseInfo(line, orders)
+        return <li key={line.productId}>
         <div className="service-material-description"><strong>{line.name}</strong><small>{line.model}</small></div>
         <div className="service-material-controls">
           <label>Cantidad necesaria
@@ -57,15 +63,18 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
               onChange={event => setStock(line, event.currentTarget)} />
           </label>
           <div className="service-material-to-order">
-            <span>Por pedir</span>
-            <output aria-label={`Por pedir de ${line.model}`}>{materialOrderQuantity(line) ?? 'Sin verificar'}</output>
+            <span>{pending > 0 ? 'Por pedir' : numbers.length ? 'Pedido al proveedor' : 'Estado del pedido'}</span>
+            <output aria-label={`Estado del pedido de ${line.model}`}>
+              {pending > 0 ? pending : numbers.length ? numbers.join(', ') : pending === 0 ? 'Sin pendientes' : 'Sin verificar'}
+            </output>
+            {pending > 0 && numbers.length > 0 && <small>Pedido al proveedor · {numbers.join(', ')}</small>}
           </div>
         </div>
         <button type="button" className="secondary small" aria-label={`Quitar ${line.model}`}
           title={`Quitar ${line.model}`} onClick={() => onChange(materials.filter(item => item.productId !== line.productId))}>
           <Icon name="trash" size={16} />
         </button>
-      </li>)}
+      </li>})}
     </ul>}
     {children}
   </section>

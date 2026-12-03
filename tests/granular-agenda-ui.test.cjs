@@ -14,6 +14,7 @@ test.before(async () => {
     export { PermissionsProvider } from './src/presentation/contexts/permissions-context.jsx'
     import React from 'react'
     import ServiceMaterialsSummary from './src/features/services/presentation/ServiceMaterialsSummary.jsx'
+    export { ServiceMaterialsSummary }
     import { useLegacyPreparationDetails } from './src/features/services/presentation/LegacyPreparationDetails.jsx'
     export function MaterialsWithArchive({ task }) {
       const legacyDetails = useLegacyPreparationDetails()
@@ -109,7 +110,7 @@ test('technical completion is independent of start, cancellation and reschedulin
   const ids = ['technical.view', 'records.read', 'technical.complete']
   const markup = render('TechnicianPortal', ids, { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.match(markup, /Marcar completado/)
-  assert.match(markup, /Cable de alarma[\s\S]*En stock: (?:<!-- -->)?1[\s\S]*Por pedir: (?:<!-- -->)?2/)
+  assert.match(markup, /Cable de alarma[\s\S]*En stock: 1[\s\S]*Consultando pedidos/)
   assert.match(markup, /Detector[\s\S]*Stock sin verificar/)
   assert.doesNotMatch(markup, /Anotación administrativa privada/)
   assert.doesNotMatch(markup, /Solicitar reprogramación|Informar cancelación|Ver historial del cliente/)
@@ -119,4 +120,15 @@ test('technical completion is independent of start, cancellation and reschedulin
   const financial = render('TechnicianPortal', [...ids, 'records.financial'], { user: user(ids), history: [record], setHistory: noop, logout: noop })
   assert.match(financial, /Forma de pago/)
   assert.match(financial, /12.345/)
+})
+
+test('el servicio muestra el número del pedido y solo indica las unidades que todavía faltan pedir', () => {
+  const material = { productId: 'camera', name: 'Cámara', model: 'CAM-1', quantity: 3, stockQuantity: 1 }
+  const materialOrders = { materials: new Map([['camera', { quantity: 2, stock: 1, numbers: ['IR-751'] }]]) }
+  const complete = render('ServiceMaterialsSummary', planning, { materials: [material], materialOrders })
+  assert.match(complete, /Pedido al proveedor · IR-751/)
+  assert.doesNotMatch(complete, /Por pedir/)
+  const partial = render('ServiceMaterialsSummary', planning, { materials: [{ ...material, quantity: 4 }], materialOrders })
+  assert.match(partial, /Pedido al proveedor · IR-751/)
+  assert.match(partial, /Por pedir: 1/)
 })

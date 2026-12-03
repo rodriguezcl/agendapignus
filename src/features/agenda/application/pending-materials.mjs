@@ -5,21 +5,23 @@ import materialStock from '../../../../shared/service-material-stock.cjs'
 
 const { materialOrderQuantity, materialStockQuantity } = materialStock
 
-export function pendingMaterialRows(history, weekly, historyIndex, canRead, { includeSettled = false, canWrite = () => false } = {}) {
+export function pendingMaterialRows(history, weekly, historyIndex, canRead, { includeSettled = false, canWrite = () => false, service } = {}) {
   const rows = []
   const listed = new Set()
 
   function add(record, key, materials) {
+    const aliases = [record.sourceTaskId, record.taskId].filter(Boolean).map(id => `task:${id}`)
+    if (service && service !== key && !aliases.includes(service)) return
     if (listed.has(key) || !canRead(record)) return
     listed.add(key)
-    if (record.status === 'Cancelado' || record.technicalStatus === 'Cancelado') return
+    if (!service && (record.status === 'Cancelado' || record.technicalStatus === 'Cancelado')) return
     const date = record.scheduledDate || record.date
     for (const material of materials) {
       const quantity = materialOrderQuantity(material)
       if (!includeSettled && !(quantity > 0)) continue
       rows.push({
         key: JSON.stringify([key, material.productId]),
-        aliases: [record.sourceTaskId, record.taskId].filter(Boolean).map(id => JSON.stringify([`task:${id}`, material.productId])),
+        aliases: aliases.map(alias => JSON.stringify([alias, material.productId])),
         name: material.name || material.model,
         model: material.model,
         quantity,

@@ -26,7 +26,7 @@ for (const kind of ['db', 'sql']) {
       t.after(() => pg.close())
     }
     const state = fixture()
-    const request = (user = admin, input) => materialOrdersRequest({ connection, kind, user, method: input ? 'POST' : 'GET', input, readState: () => state })
+    const request = (user = admin, input, service) => materialOrdersRequest({ connection, kind, user, method: input ? 'POST' : 'GET', input, service, readState: () => state })
     const initial = await request()
     assert.deepEqual(initial.pending.map(row => row.quantity), [2, 2])
     assert.ok(initial.pending.every(row => row.canOrder))
@@ -44,6 +44,13 @@ for (const kind of ['db', 'sql']) {
     assert.equal(registered.orders[0].number, 'IR-751')
     assert.deepEqual(registered.orders[0].items.map(row => row.quantity), [2, 2])
     assert.deepEqual((await request(reader)).orders[0].items.map(item => item.client), ['Cliente a'])
+    assert.deepEqual((await request(reader, undefined, 'history:a')).materials, [
+      { productId: 'camera', quantity: 2, stock: 1, numbers: ['IR-751'] }
+    ])
+    assert.deepEqual((await request(reader, undefined, 'history:b')).materials, [])
+    state.history[0].sourceTaskId = 'task-a'
+    assert.deepEqual((await request(reader, undefined, 'task:task-a')).materials,
+      (await request(reader, undefined, 'history:a')).materials)
     const completedId = left.status === 'fulfilled' ? 'original' : 'another'
     assert.equal((await request(admin, { ...input, commandId: completedId })).orders.length, 1)
     await assert.rejects(request(admin, { ...input, number: 'IR-752', commandId: completedId }), conflict)
@@ -57,5 +64,8 @@ for (const kind of ['db', 'sql']) {
     updated = await request(admin, { number: 'IR-752', commandId: 'extra', items: postItems(updated.pending) })
     assert.deepEqual(updated.pending, [])
     assert.deepEqual(updated.orders.map(order => order.number).sort(), ['IR-751', 'IR-752'])
+    assert.deepEqual((await request(admin, undefined, 'history:a')).materials, [
+      { productId: 'camera', quantity: 1, stock: 3, numbers: ['IR-751', 'IR-752'] }
+    ])
   })
 }

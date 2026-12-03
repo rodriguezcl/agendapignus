@@ -1466,7 +1466,8 @@ module.exports = async function handler(req, res) {
       const { materialOrdersRequest } = require('./_lib/material-orders.cjs')
       try {
         const result = await materialOrdersRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
-          readState: () => readState(sql), input: req.method === 'POST' ? requestBody(req) : undefined })
+          readState: () => readState(sql), input: req.method === 'POST' ? requestBody(req) : undefined,
+          service: new URL(req.url, 'http://localhost').searchParams.get('service') })
         return send(res, 200, result)
       } catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }) }
     }
