@@ -24,4 +24,9 @@ function guardEligibleOnDate(entry, date) {
   return !from || (isCalendarDate(from) && date >= from)
 }
 
-module.exports = { guardEligibleFrom, guardEligibleOnDate, isCalendarDate }
+const monthlyEligibleTechnicians = technicians => (technicians || []).filter(technician =>
+  technician.status === 'Activo' && (technician.roleCode === 'technician' || (!technician.roleCode &&
+    String(technician.role || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() === 'tecnico'))
+)
+
+module.exports = { guardEligibleFrom, guardEligibleOnDate, isCalendarDate, monthlyEligibleTechnicians }

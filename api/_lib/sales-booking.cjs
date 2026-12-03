@@ -3,6 +3,7 @@ const policy = require('./permission-catalog.cjs')
 const { workdayForDate, workingEnd } = require('./workday.cjs')
 const { customerForRecord } = require('./granular-read-policy.cjs')
 const { agendaTaskForScheduleOccupancy } = require('./scheduling-validation.cjs')
+const { annualGuardForDate } = require('./annual-guard-planning.cjs')
 const native = require('./native-registration.cjs')
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }) }
 const time = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3))
@@ -23,7 +24,6 @@ async function teamsFor(state, day) {
   const { salesDayTeams } = require('./sales-day-teams.cjs')
   let defaults = (weekly._monthlyTeams?.[day.slice(0, 7)]?.teams || []).map(team => ({ ...team, tasks: [] }))
   if (new Date(`${day}T12:00:00Z`).getUTCDay() === 6) {
-    const { annualGuardForDate } = await import('../../src/domain/agenda/annual-guards.mjs')
     const guard = annualGuardForDate(day, weekly)
     defaults = guard?.technicianId ? [{ teamId: `sales-guard-${day}`, label: 'Equipo 1', memberIds: [guard.technicianId], members: [guard.name], tasks: [] }] : []
     if (stored.teams?.length) defaults = []

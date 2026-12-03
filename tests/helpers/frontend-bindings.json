@@ -157,7 +157,7 @@
   {
     "name": "guardForDateWithDefaults",
     "order": 27594,
-    "file": "src/domain/agenda/annual-guards.mjs"
+    "file": "api/_lib/annual-guard-planning.cjs"
   },
   {
     "name": "assignGuardToEmptySaturday",

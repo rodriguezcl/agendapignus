@@ -1,5 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
 const { applyStateOperations } = require('../api/_lib/state-operations.cjs')
 const { mirrorWeeklyServiceCreations } = require('../api/_lib/weekly-service-creation-mirror.cjs')
 async function fixture() {
@@ -186,6 +187,21 @@ test('el alta del sábado compara únicamente la guardia efectiva, tanto program
     assert.deepEqual(saved.agenda.weekly[day].teams[0].tasks.map(card => card.taskId).sort(), ['otro', task.taskId].sort())
     assert.deepEqual(saved.agenda.weekly._annualGuards, concurrent.agenda.weekly._annualGuards)
   }
+})
+test('el sábado 19 de diciembre se puede validar sin cargar módulos ES mediante require', () => {
+  const guardPath = require.resolve('../api/_lib/planning-guard.cjs')
+  const result = execFileSync(process.execPath, ['--no-experimental-require-module', '-e', `
+    const { guardForPlanningDate } = require(${JSON.stringify(guardPath)})
+    const technician = { id: 'guard', name: 'Técnico de guardia', roleCode: 'technician', status: 'Activo' }
+    const state = {
+      employees: [technician],
+      agenda: { weekly: { _annualGuards: { 2026: { startDate: '2026-12-19', rotation: [
+        { technicianId: technician.id, name: technician.name }
+      ] } } } }
+    }
+    process.stdout.write(JSON.stringify(guardForPlanningDate(state, '2026-12-19')))
+  `], { encoding: 'utf8', timeout: 5000 })
+  assert.deepEqual(JSON.parse(result), { technicianId: 'guard', name: 'Técnico de guardia' })
 })
 test('reservas y clientes nuevos se crean atómicamente junto con el servicio', async () => {
   const f = await fixture(), customer = { customerId: 'new-client', account: 'CLI-1', name: 'CLIENTE' }

@@ -1,5 +1,5 @@
 const catalog = require('./permission-catalog.cjs')
-const { guardForDateWithDefaults } = require('../../src/domain/agenda/annual-guards.mjs')
+const { guardForDateWithDefaults } = require('./annual-guard-planning.cjs')
 
 function guardForPlanningDate(state, day) {
   const technicians = (state.employees || []).filter(employee => employee.status === 'Activo').flatMap(employee => {
