@@ -1,22 +1,15 @@
 import React from 'react'
 import './service-materials-summary.css'
 
-export function MaterialDeliveryStatus({ line, onChange }) {
+function MaterialDeliveryStatus({ line }) {
+  const order = line.orderFromSupplier === true
   const delivered = line.delivered !== false
-  const status = delivered ? 'Entregado al equipo' : 'Pedir al proveedor'
-  const statusText = <span className="service-material-status-text">{status}</span>
-  const className = 'service-material-delivery' + (delivered ? ' is-delivered' : ' is-pending')
-  if (!onChange) return <span className={className}>
-    <span className="service-material-check" aria-hidden="true">{delivered ? '✓' : ''}</span>
-    {statusText}
+  const status = order ? 'Pedir al proveedor' : delivered ? 'Entregado al equipo' : 'Pendiente de entrega'
+  const mode = order ? 'is-order' : delivered ? 'is-delivered' : 'is-pending'
+  return <span className={`service-material-delivery ${mode}`}>
+    <span className="service-material-check" aria-hidden="true">{order || delivered ? '✓' : ''}</span>
+    {status}
   </span>
-
-  return <label className={className}>
-    <input type="checkbox" checked={delivered}
-      aria-label={`Entregado al equipo: ${line.name} (${line.model})`}
-      onChange={event => onChange(event.target.checked)} />
-    {statusText}
-  </label>
 }
 
 export default function ServiceMaterialsSummary({ materials, children }) {

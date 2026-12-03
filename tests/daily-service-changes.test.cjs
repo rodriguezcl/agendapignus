@@ -61,4 +61,7 @@ test('las cantidades de materiales cuentan como edición y descartar recupera la
   assert.equal(inAgenda(changedStatus), true)
   assert.equal(serviceHasChanges({ ...task, materials: [{ ...line, delivered: true }] }, record), false)
   assert.deepEqual(restoreSavedService(changedStatus, record).materials, record.materials)
+  const requested = { ...changedStatus, materials: [{ ...changedStatus.materials[0], orderFromSupplier: true }] }
+  assert.equal(serviceHasChanges(requested, changedStatus), true)
+  assert.equal(serviceHasChanges(requested, requested), false)
 })

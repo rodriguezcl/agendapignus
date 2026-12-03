@@ -39,11 +39,15 @@ function selection(lines, existing) {
     }
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw invalid('La cantidad a entregar debe ser un número entero mayor que cero.')
     if (line.delivered !== undefined && typeof line.delivered !== 'boolean') throw invalid('El estado de entrega del material debe estar tildado o destildado.')
+    if (line.orderFromSupplier !== undefined && typeof line.orderFromSupplier !== 'boolean') throw invalid('Marcá si es necesario pedir el material al proveedor.')
+    if (line.orderFromSupplier === true && line.delivered === true) throw invalid('Un material entregado no puede quedar pendiente de pedir.')
     ids.add(line.productId)
-    // Older clients can edit quantities without sending a delivery status.
-    // Their edits preserve any later supplier request on the same product.
-    const delivered = line.delivered ?? existing?.get(line.productId)?.delivered ?? true
-    return { productId: line.productId, quantity: line.quantity, delivered }
+    const previous = existing?.get(line.productId)
+    // Preserve the request when an older form omits the flag. Explicitly
+    // confirming delivery in any form also resolves a pending request.
+    const orderFromSupplier = line.delivered !== true && (line.orderFromSupplier ?? previous?.orderFromSupplier) === true
+    const delivered = !orderFromSupplier && (line.delivered ?? previous?.delivered ?? true)
+    return { productId: line.productId, quantity: line.quantity, delivered, orderFromSupplier }
   })
 }
 
@@ -96,17 +100,23 @@ function prepareServiceMaterials(state, previous) {
       const products = needsCatalog ? new Map(require('../../shared/product-catalog.cjs').mergeCatalog(overrides).map(product => [product.id, product])) : null
       const patches = new Map()
       for (const { copies, existing, lines } of pending) {
-        const materials = lines.map(({ productId, quantity, delivered }) => {
+        const materials = lines.map(({ productId, quantity, delivered, orderFromSupplier }) => {
           if (existing.has(productId)) {
             const previous = existing.get(productId)
             const item = { ...previous, quantity }
             if (delivered !== (previous.delivered !== false)) item.delivered = delivered
+            if (orderFromSupplier) item.orderFromSupplier = true
+            else delete item.orderFromSupplier
             return item
           }
           const product = products.get(productId)
           if (!product?.active) throw invalid('Un producto de la entrega ya no está disponible. Revisá la selección en el catálogo.')
           const name = require('../../shared/product-name.cjs').productName(product)
           const snapshot = { productId, model: product.model, brand: product.brand, name, quantity }
+          if (orderFromSupplier) {
+            snapshot.orderFromSupplier = true
+            snapshot.delivered = false
+          }
           for (const row of copies) {
             const supplied = row.materials?.find(line => line.productId === productId)
             if (supplied?.delivered !== undefined) snapshot.delivered = delivered

@@ -12,7 +12,7 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
     if (record.status === 'Cancelado' || record.technicalStatus === 'Cancelado') return
     const date = record.scheduledDate || record.date
     for (const material of materials) {
-      if (material.delivered !== false) continue
+      if (material.orderFromSupplier !== true) continue
       rows.push({
         key: JSON.stringify([key, material.productId]),
         name: material.name || material.model,
@@ -36,7 +36,7 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     for (const [teamIndex, team] of (plan?.teams || []).entries()) {
       for (const [taskIndex, task] of (team.tasks || []).entries()) {
-        if (!Array.isArray(task.materials) || !task.materials.some(material => material.delivered === false)) continue
+        if (!Array.isArray(task.materials) || !task.materials.some(material => material.orderFromSupplier === true)) continue
         const record = historyRecordForTask(task, date, historyIndex)
         if (Array.isArray(record?.materials)) continue
         const historyId = record?.id || task.historyId || task.sourceHistoryId

@@ -1,25 +1,29 @@
 .modal.pending-materials-dialog {
-  width: min(1040px, calc(100vw - 32px));
-  max-width: 1040px;
+  --ap-modal-width: 1080px;
 }
 
 .pending-materials-dialog h2 { padding-right: 40px; }
 .pending-materials-list { margin-top: 18px; }
-.pending-materials-list table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.pending-materials-list table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem; }
 .pending-materials-list th, .pending-materials-list td {
   padding: 11px 12px;
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--ap-border);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .pending-materials-list th { background: var(--ap-surface-alt); }
+.pending-materials-list th:nth-child(2) { width: 6rem; }
+.pending-materials-list th:nth-child(3) { width: 23%; }
+.pending-materials-list th:nth-child(4) { width: 25%; }
+.pending-materials-list th:nth-child(5) { width: 8rem; }
+.pending-materials-list th:nth-child(2), .pending-materials-list th:nth-child(5) { white-space: nowrap; }
 .pending-materials-list small { display: block; margin-top: 3px; color: var(--ap-muted); }
 .pending-material-date { white-space: nowrap; }
 .pending-material-quantity { font-weight: 650; font-variant-numeric: tabular-nums; }
 .pending-material-quantity > span { display: none; }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .pending-materials-list table, .pending-materials-list tbody { display: block; }
   .pending-materials-list thead {
     position: absolute;

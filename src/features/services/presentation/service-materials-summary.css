@@ -28,8 +28,9 @@
   line-height: 1.4;
 }
 .service-material-delivery.is-delivered { --material-status-color: var(--ap-success, #176f46); }
-.service-material-delivery.is-pending { --material-status-color: var(--ap-accent, #815400); }
-.service-material-delivery, .service-material-status-text { color: var(--material-status-color); }
+.service-material-delivery.is-pending { --material-status-color: var(--ap-muted, #516071); }
+.service-material-delivery.is-order { --material-status-color: var(--ap-accent, #815400); }
+.service-material-delivery { color: var(--material-status-color); }
 .service-materials-summary-lines .service-material-delivery { margin-top: .35rem; }
 .service-material-check {
   display: inline-grid;

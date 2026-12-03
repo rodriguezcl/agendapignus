@@ -34,5 +34,6 @@ export function restoreSavedService(task, saved) {
 export function sameServiceMaterials(left = [], right = []) {
   return left.length === right.length && left.every((item, index) =>
     item.productId === right[index].productId && item.quantity === right[index].quantity &&
-    (item.delivered !== false) === (right[index].delivered !== false))
+    (item.delivered !== false) === (right[index].delivered !== false) &&
+    (item.orderFromSupplier === true) === (right[index].orderFromSupplier === true))
 }

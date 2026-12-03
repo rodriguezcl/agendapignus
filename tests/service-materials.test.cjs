@@ -59,7 +59,7 @@ test('rechaza cantidades inválidas, repetidos, desconocidos, bajas, datos desac
   assert.throws(() => prepareServiceMaterials(state, {}).apply(), { code: 'SERVICE_MATERIAL_INVALID' })
 })
 
-test('la entrega por material se sincroniza entre vistas, admite cambios de stock y conserva pendientes al editar desde una versión anterior', () => {
+test('la entrega por material se sincroniza entre vistas y conserva su estado al editar desde una versión anterior', () => {
   const initial = example()
   initial.history[0].materials = [{ ...line, delivered: false }]
   const pending = prepareServiceMaterials(initial, {}).apply()
@@ -81,6 +81,28 @@ test('la entrega por material se sincroniza entre vistas, admite cambios de stoc
   const requested = structuredClone(historical)
   requested.agenda.teams[0].tasks[0].materials[0].delivered = false
   for (const row of copies(prepareServiceMaterials(requested, historical).apply())) assert.equal(row.materials[0].delivered, false)
+})
+
+test('el pedido al proveedor se guarda de forma explícita y se quita al marcar la entrega', () => {
+  const initial = example()
+  initial.history[0].materials = [{ ...line, delivered: false, orderFromSupplier: true }]
+  const ordered = prepareServiceMaterials(initial, {}).apply()
+  for (const row of copies(ordered)) assert.deepEqual(row.materials, initial.history[0].materials)
+
+  const oldClient = structuredClone(ordered)
+  oldClient.history[0].materials = [{ ...line, quantity: 3 }]
+  const updated = prepareServiceMaterials(oldClient, ordered).apply()
+  for (const row of copies(updated)) assert.deepEqual(row.materials, [{ ...line, quantity: 3, delivered: false, orderFromSupplier: true }])
+
+  for (const patch of [{ orderFromSupplier: false }, { delivered: true, orderFromSupplier: false }]) {
+    const edit = structuredClone(updated)
+    Object.assign(edit.history[0].materials[0], patch)
+    const saved = prepareServiceMaterials(edit, updated).apply()
+    for (const row of copies(saved)) assert.deepEqual(row.materials, [{ ...line, quantity: 3, delivered: patch.delivered === true }])
+  }
+  const invalid = example()
+  invalid.history[0].materials = [{ ...line, delivered: true, orderFromSupplier: true }]
+  assert.throws(() => prepareServiceMaterials(invalid, {}).apply(), { code: 'SERVICE_MATERIAL_INVALID' })
 })
 
 test('una reasignación y el guardado de un borrador previo conservan los productos retirados del catálogo', () => {
