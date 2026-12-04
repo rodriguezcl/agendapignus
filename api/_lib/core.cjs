@@ -124,7 +124,7 @@ function userForEmployee(employee, roles) {
 
 function technicianSafeRecord(record = {}, user = { roleCode: 'technician' }) {
   const { servicePreparation: _servicePreparation, internalNote: _internalNote, internalChecklist: _internalChecklist, monthlyFee: _monthlyFee, ...visible } = record
-  for (const field of ['collection', 'collectionReview', 'collectionCancellation', 'monthlyFeeEffectiveFrom', 'freezeMonthlyFee', 'frozenMonths', 'subscriptionCorrectedAt', 'subscriptionCorrectedBy']) delete visible[field]
+  for (const field of ['collection', 'collectionReview', 'collectionCancellation', 'collectionAssignment', 'monthlyFeeEffectiveFrom', 'freezeMonthlyFee', 'frozenMonths', 'subscriptionCorrectedAt', 'subscriptionCorrectedBy']) delete visible[field]
   if (visible.workCompletion) visible.workCompletion = { items: visible.workCompletion.items, at: visible.workCompletion.at, byId: visible.workCompletion.byId, byName: visible.workCompletion.byName }
   const cashPayment = normalizedRoleName(visible.paymentMethod) === 'efectivo'
   const handwrittenForm = normalizedRoleName(visible.form).startsWith('incompleto')

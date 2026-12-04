@@ -1140,28 +1140,32 @@ async function handleClearAgenda(req, res, sql, user) {
 async function handleCollectionManagement(req, res, sql, user) {
   if ((!isGranular(user) && user.roleCode === 'technician') || !userCan(user, 'collectionsManage')) return send(res, 403, { error: 'No tenés permiso para gestionar cobranzas.' })
   try {
+    const collectionDomain = await import('../src/domain/collections/collections.mjs')
+    const { manageCollection, collectionBase } = collectionDomain
+    if (req.method === 'GET') {
+      return send(res, 200, endpointPolicy.collectionResponsibleOptions(await readState(sql), req.query.recordId, user, collectionDomain))
+    }
     const input = requestBody(req)
     if (Buffer.byteLength(typeof req.body === 'string' ? req.body : JSON.stringify(input), 'utf8') > 4_100_000) throw Object.assign(new Error('La solicitud supera el tamaño permitido. Seleccioná un comprobante de menor tamaño.'), { statusCode: 413 })
-    const { manageCollection, collectionBase } = await import('../src/domain/collections/collections.mjs')
     const { prepareCollectionReceipt } = require('./_lib/collection-receipts.cjs')
     const { postgresCollectionReceiptStore } = require('./_lib/collection-receipt-store.cjs')
-    await postgresCollectionReceiptStore(sql).ensure()
+    if (input.action !== 'assign') await postgresCollectionReceiptStore(sql).ensure()
     const result = await sql.begin(async transaction => {
       await transaction`set local lock_timeout = '5s'`
       await transaction`set local statement_timeout = '25s'`
       await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
       const locked = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
       const current = await readState(transaction)
-      endpointPolicy.assertCollectionAction(user, current, input)
+      endpointPolicy.assertCollectionAction(user, current, input, collectionDomain)
       const command = endpointPolicy.collectionInput(current, input, user, collectionBase)
       const store = postgresCollectionReceiptStore(transaction)
       const now = new Date().toISOString()
-      const receipt = await prepareCollectionReceipt(current, command, user, store, now)
+      const receipt = input.action === 'assign' ? {} : await prepareCollectionReceipt(current, command, user, store, now)
       const correction = manageCollection(current, command, user, now, receipt)
       if (receipt.file) await store.put(correction.before.id, receipt.file)
       const revision = Number(locked[0]?.value || 0) + 1
       await persistStateCollections(transaction, current, correction.state, revision, undefined, { collectionCorrectionIds: correction.recordIds })
-      await appendAudit(transaction, [auditEntry(user, input.action === 'confirm' ? 'Confirmó pago' : input.action === 'receipt' ? 'Actualizó comprobante de pago' : 'Rectificó cobranza', 'Servicio / historial', String(correction.before.id), correction.before, correction.after)])
+      await appendAudit(transaction, [auditEntry(user, collectionDomain.collectionAuditAction(input.action), 'Servicio / historial', String(correction.before.id), correction.before, correction.after)])
       return { revision, state: correction.state }
     })
     return send(res, 200, { ok: true, revision: result.revision, state: visibleStateForUser({ ...result.state, revision: result.revision }, user) })
@@ -1666,7 +1670,7 @@ module.exports = async function handler(req, res) {
       } catch (error) { const failure = ticketError(error); return send(res, failure.status, failure.body) }
     }
     if (['GET', 'POST'].includes(req.method) && route === '/followups') return send(res, 410, { error: 'Los seguimientos se gestionan desde Tickets. Actualizá la plataforma.' })
-    if (req.method === 'POST' && route === '/collections/manage') return await handleCollectionManagement(req, res, sql, session.user)
+    if (['GET', 'POST'].includes(req.method) && route === '/collections/manage') return await handleCollectionManagement(req, res, sql, session.user)
     if (['GET','POST'].includes(req.method) && route === '/customers/experience-mail') {
       try { return send(res, 200, await require('./_lib/installation-experience-http.cjs').experienceRequest({connection:sql,kind:'sql',state:await readState(sql),user:session.user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams)})) }
       catch(error) { return send(res,error.statusCode||500,{error:error.statusCode?error.message:'No se pudo consultar el correo de experiencia.'}) }

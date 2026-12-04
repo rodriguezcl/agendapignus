@@ -5,12 +5,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import ModuleIntroduction from './ModuleIntroduction.jsx'
 import EditorModal from './ui/EditorModal.jsx'
 import Icon from './ui/Icon.jsx'
-import { cashRecipients, COLLECTION_PAYMENT_METHODS, collectionBase, collectionConfirmed, collectionVoided, collectionNeedsReview, collectionPending, collectionMoney, collectionRecords, collectionServiceResolver } from '../domain/collections/collections.mjs'
+import { cashRecipients, COLLECTION_PAYMENT_METHODS, collectionAssignable, collectionBase, collectionConfirmed, collectionVoided, collectionNeedsReview, collectionPending, collectionMoney, collectionRecords, collectionResponsible, collectionServiceResolver } from '../domain/collections/collections.mjs'
 import './collections.css'
 import { parseCollectionAmount, displayCollectionAmount } from '../domain/collections/collection-amount.mjs'
 import CollectionReceiptField from './CollectionReceiptField.jsx'
 import { collectionSegments } from '../domain/collections/collection-segments.mjs'
 import { currentLocalDate } from '../presentation/formatting.mjs'
+import { collectionRepository } from '../infrastructure/repositories/collection-repository.mjs'
 
 const dateLabel = value => value?.split('-').reverse().join('/') || 'Sin fecha'
 const timestamp = value => new Date(value).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })
@@ -104,7 +105,7 @@ function CollectionSegment({ segment, today, schedule, mayManage, onSelect, focu
       <tbody>{segment.records.slice((currentPage - 1) * 25, currentPage * 25).map(record => <tr key={record.id}>
         <td data-label="Fecha del servicio">{dateLabel(schedule(record).date)}<small>{schedule(record).time || 'Sin horario'}</small></td>
         <td data-label="Cliente y servicio"><strong>{record.client}</strong><small>{record.service}</small><small>{schedule(record).status} · {(schedule(record).technicians || []).join(' / ') || 'Sin técnicos asignados'}</small></td>
-        <td data-label="Responsable de cobranza">{record.createdBy?.name || 'Autor original no disponible'}</td>
+        <td data-label="Responsable de cobranza">{collectionResponsible(record)?.name || 'Sin responsable registrado'}</td>
         <td data-label="Monto"><strong>{collectionMoney(record.amount)}</strong></td>
         <td data-label="Forma de pago">{record.paymentMethod}</td>
         <td data-label="Recibió el efectivo">{record.paymentMethod === 'Efectivo' ? record.collection?.cashRecipient || 'Sin declarar' : 'No aplica'}</td>
@@ -138,9 +139,22 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState(null)
   const [preparingReceipt, setPreparingReceipt] = useState(false)
+  const [editingResponsible, setEditingResponsible] = useState(false)
+  const [responsibleOptions, setResponsibleOptions] = useState(null)
+  const [responsibleId, setResponsibleId] = useState('')
+  const [loadingResponsible, setLoadingResponsible] = useState(false)
+  const [responsibleError, setResponsibleError] = useState('')
   const saving = useRef(false), preparing = useRef(false)
   const normalizedAmount = parseCollectionAmount(amount)
-  const changed = needsReview || normalizedAmount === null || Number(normalizedAmount) !== Number(record.amount) || method !== record.paymentMethod || (method === 'Efectivo' ? cashRecipient : '') !== (record.collection?.cashRecipient || '')
+  const termsChanged = normalizedAmount === null || Number(normalizedAmount) !== Number(record.amount) || method !== record.paymentMethod || (method === 'Efectivo' ? cashRecipient : '') !== (record.collection?.cashRecipient || '')
+  const changed = needsReview || termsChanged
+  const canAssignResponsible = canManage && user?.roleCode === 'administrator' && collectionAssignable(currentRecord)
+  const assigning = canAssignResponsible && editingResponsible
+  const responsible = collectionResponsible(record)
+  const receiptDraft = Boolean(receipt) || preparingReceipt
+  const paymentDraft = amount !== String(record.amount) || method !== record.paymentMethod || cashRecipient !== (record.collection?.cashRecipient || '') || Boolean(note) || receiptDraft
+  const responsibleChanged = assigning && Boolean(responsibleOptions) && responsibleId !== responsibleOptions.responsibleId
+  const collectionEvents = [...(record.collectionAssignment?.events || []), ...(record.collection?.events || [])].reverse().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
   const confirmed = collectionConfirmed(record)
   const currentReceipt = record.collection?.receipt
   const receiptRequired = ['Transferencia', 'Débito', 'Crédito'].includes(method)
@@ -149,9 +163,32 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
   const missingCorrectionReceipt = needsNewReceipt && !receipt
   const prepareReceipt = value => { preparing.current = value; setPreparingReceipt(value) }
   const changeReceipt = value => { setReceipt(value); setError('') }
+  const editResponsible = async () => {
+    if (!canAssignResponsible || saving.current || paymentDraft) return
+    setEditingResponsible(true)
+    setResponsibleOptions(null)
+    setResponsibleError('')
+    setLoadingResponsible(true)
+    try {
+      const data = await collectionRepository.responsibles(record.id)
+      setResponsibleOptions(data)
+      setResponsibleId(data.responsibleId)
+    } catch (failure) { setResponsibleError(failure.message) }
+    finally { setLoadingResponsible(false) }
+  }
+  const saveResponsible = async event => {
+    event.preventDefault()
+    if (!canAssignResponsible || !responsibleChanged || saving.current || !responsibleOptions.candidates.some(person => person.id === responsibleId)) return
+    saving.current = true; setBusy(true); setResponsibleError('')
+    try {
+      await onSave({ recordId: record.id, base: collectionBase(record), action: 'assign', responsibleId })
+      onSaved('Responsable de cobranza actualizado.')
+    } catch (failure) { setResponsibleError(failure.message || 'No se pudo guardar el responsable.') }
+    finally { saving.current = false; setBusy(false) }
+  }
   const save = async event => {
     event.preventDefault()
-    if (saving.current || preparing.current || !canView) return
+    if (saving.current || preparing.current || !canView || assigning) return
     const action = event.nativeEvent.submitter?.value || (confirmed && receipt && !changed ? 'receipt' : 'correct')
     if (action === 'void') {
       if (!canAmount || !canMethod || confirmed || !note.trim() || receipt) { setError('Indicá el motivo de la anulación; no adjuntes un comprobante de pago.'); return }
@@ -184,15 +221,30 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
   const receiptField = <CollectionReceiptField recordId={record.id} current={currentReceipt} versions={record.collection?.receipts || []}
     value={receipt} onChange={changeReceipt} onPreparing={prepareReceipt} editable={canConfirm} disabled={busy}
     required={receiptRequired} confirmed={confirmed} needsReplacement={needsNewReceipt} showHistory={can('collections.timeline')} />
-  return <div className="collections-editor"><EditorModal active title={canManage ? 'Gestionar cobranza' : 'Detalle de cobranza'} eyebrow={voided ? 'COBRANZA ANULADA' : needsReview ? 'IMPORTE EN REVISIÓN' : confirmed ? 'PAGO CONFIRMADO' : 'PENDIENTE DE PAGO'} onClose={close} dirty={canManage && (changed || Boolean(note) || Boolean(receipt) || preparingReceipt)} busy={busy || preparingReceipt}>
+  return <div className="collections-editor"><EditorModal active title={canManage ? 'Gestionar cobranza' : 'Detalle de cobranza'} eyebrow={voided ? 'COBRANZA ANULADA' : needsReview ? 'IMPORTE EN REVISIÓN' : confirmed ? 'PAGO CONFIRMADO' : 'PENDIENTE DE PAGO'} onClose={close} dirty={responsibleChanged || canManage && (changed || paymentDraft)} busy={busy || preparingReceipt}>
     <p><strong>{record.client}</strong><br />{record.service} · {dateLabel(serviceDate)}{record.serviceJourney && <><br />Cobranza única del servicio, desde su primera jornada vigente.</>}</p>
     <section className="collection-owner" aria-label="Responsable de cobranza">
       <span>Responsable de cobranza</span>
-      <strong>{record.createdBy?.name || 'Autor original no disponible'}</strong>
-      <small>{record.createdBy?.name ? 'Cargó el servicio en la agenda semanal.' : 'Este servicio no tiene registrado el nombre de quien lo cargó.'}</small>
+      <strong>{responsible?.name || 'Sin responsable registrado'}</strong>
+      {!record.collectionAssignment && record.createdBy?.name && <small>Cargó el servicio en la agenda semanal.</small>}
+      {canAssignResponsible && !assigning && <button type="button" className="secondary collection-owner-change" disabled={busy || paymentDraft} title={paymentDraft ? 'Guardá los cambios del pago antes de cambiar el responsable.' : 'Elegí quién se encargará de gestionar la cobranza.'} onClick={editResponsible}>Cambiar responsable</button>}
+      {assigning && <form className="collection-owner-form" onSubmit={saveResponsible}>
+        {loadingResponsible ? <small role="status">Cargando responsables…</small> : responsibleOptions && <label>Nuevo responsable
+          <select value={responsibleId} disabled={busy || !responsibleOptions.candidates.length} onChange={event => { setResponsibleId(event.target.value); setResponsibleError('') }}>
+            {!responsibleOptions.candidates.some(person => person.id === responsibleOptions.responsibleId) && <option value={responsibleOptions.responsibleId} disabled>{responsible?.name || 'Seleccionar colaborador'}</option>}
+            {responsibleOptions.candidates.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+          </select>
+        </label>}
+        {responsibleOptions && !responsibleOptions.candidates.length && <small>No hay colaboradores habilitados para gestionar esta cobranza.</small>}
+        {responsibleError && <p className="collection-error" role="alert">{responsibleError}</p>}
+        <div className="collection-actions">
+          <button type="button" className="secondary" disabled={busy || loadingResponsible} title="Volvé al detalle sin cambiar el responsable." onClick={() => setEditingResponsible(false)}>Cancelar</button>
+          {!loadingResponsible && !responsibleOptions ? <button type="button" className="secondary" title="Volvé a cargar la lista de responsables." onClick={editResponsible}>Reintentar</button> : <button type="submit" className="primary" title="Guardá el nuevo responsable de esta cobranza." disabled={busy || !responsibleChanged}>{busy ? 'Guardando…' : 'Guardar responsable'}</button>}
+        </div>
+      </form>}
     </section>
     {record.collection?.confirmedAt && <p>Confirmado por {record.collection.confirmedBy?.name} · {timestamp(record.collection.confirmedAt)}</p>}
-    {canManage ? <form onSubmit={save}><fieldset disabled={busy}>
+    {canManage ? <form onSubmit={save}><fieldset disabled={busy || assigning}>
       {needsReview && <p role="status" className="collections-help">{record.collectionReview.reason} {confirmed ? 'El dinero recibido conserva su confirmación. Revisá la imputación del pago y dejá constancia de la gestión.' : 'Esta suma no se considera deuda exigible. Rectificá únicamente lo realizado o anulá la cobranza si no corresponde cobrar.'}</p>}
       <div className="collection-fields">
         <label>Monto {collectionConfirmed(record) ? 'cobrado' : 'a cobrar'} ($)<input disabled={!canAmount} required type="text" inputMode="decimal" value={amountFocused ? amount : displayCollectionAmount(amount)} onFocus={() => { setAmountFocused(true); if (normalizedAmount !== null) setAmount(normalizedAmount.replace('.', ',')) }} onChange={event => setAmount(event.target.value)} onBlur={() => setAmountFocused(false)} /></label>
@@ -209,7 +261,7 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
     {voided && <p className="collections-help">Esta cobranza está anulada y no genera deuda ni avisos de pago.</p>}
     {can('collections.timeline') && <section className="collection-trace" aria-label="Historial de la cobranza"><h3>Historial de la cobranza</h3>
       <p>Datos iniciales: {terms(record.collection?.original || record.collectionCancellation?.original || record)}</p>{record.collectionCancellation && <p><b>Anulación:</b> {record.collectionCancellation.reason}<br /><small>{timestamp(record.collectionCancellation.at)} · {record.collectionCancellation.actor?.name}</small></p>}
-      {record.collection?.events?.length ? <ol>{[...record.collection.events].reverse().map((entry, index) => <li key={`${entry.at}-${index}`}><strong>{entry.action === 'confirm' ? 'Pago confirmado' : entry.action === 'receipt' ? 'Comprobante registrado' : 'Datos rectificados'}</strong><small>{timestamp(entry.at)} · {entry.actor.name}</small>{entry.action !== 'receipt' && <p>{terms(entry.before)} → {terms(entry.after)}</p>}{entry.note && <p>{entry.note}</p>}</li>)}</ol> : <p className="collections-help">Todavía no se registraron gestiones de esta cobranza.</p>}
+      {collectionEvents.length ? <ol>{collectionEvents.map((entry, index) => <li key={`${entry.at}-${index}`}><strong>{entry.action === 'assign' ? 'Cambio de responsable' : entry.action === 'confirm' ? 'Pago confirmado' : entry.action === 'receipt' ? 'Comprobante registrado' : 'Datos rectificados'}</strong><small>{timestamp(entry.at)} · {entry.actor.name}</small>{entry.action === 'assign' ? <p>{entry.before.responsible?.name || 'Sin responsable registrado'} → {entry.after.responsible.name}</p> : entry.action !== 'receipt' && <p>{terms(entry.before)} → {terms(entry.after)}</p>}{entry.note && <p>{entry.note}</p>}</li>)}</ol> : <p className="collections-help">Todavía no se registraron gestiones de esta cobranza.</p>}
     </section>}
   </EditorModal></div>
 }

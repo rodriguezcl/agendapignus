@@ -115,7 +115,29 @@ function assertTechnicalAction(user, record, state, type) {
   if (!require('./technical-capability.cjs').canPerformTechnicalServices(user) || !(record?.technicianIds || []).some(value => id(value) === id(user.id))) write.fail(key)
 }
 
-function assertCollectionAction(user, state, input) {
+function collectionResponsibleOptions(state, recordId, actor, domain) {
+  const canManage = (user, records) => user?.id != null && catalog.can(user, 'collections.view') && catalog.can(user, 'records.financial') &&
+    ['collections.confirm', 'collections.amount', 'collections.method'].some(key => catalog.can(user, key)) &&
+    records.every(record => read.serviceReadable(record, user, state) && read.serviceWritable(record, user, state))
+  if (catalog.roleCode(actor) !== 'administrator' || !canManage(actor, [])) write.fail('collections.assign', 'Solo Administración puede cambiar el responsable de una cobranza.')
+  const owner = (state.history || []).find(record => id(record.id) === id(recordId))
+  if (!owner || !domain.hasCollection(owner, state.history)) throw Object.assign(new Error('La cobranza ya no está disponible.'), { statusCode: 404 })
+  const records = [owner, domain.collectionService(owner, state.history) || owner]
+  if (!canManage(actor, records)) write.fail('scope.services.write', 'La cobranza no está incluida en tu alcance.')
+  if (!domain.collectionAssignable(owner)) throw Object.assign(new Error('La cobranza ya no requiere gestión.'), { statusCode: 409 })
+  const { userForEmployee } = require('./core.cjs')
+  const candidates = (state.employees || []).filter(employee => employee.status === 'Activo' && canManage(userForEmployee(employee, state.roles), records))
+    .map(employee => ({ id: id(employee.id), name: employee.name || [employee.firstName, employee.lastName].filter(Boolean).join(' ') }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es-AR', { sensitivity: 'base' }) || a.id.localeCompare(b.id))
+  return { candidates, responsibleId: id(domain.collectionResponsible(owner)?.id) }
+}
+
+function assertCollectionAction(user, state, input, domain) {
+  if (input.action === 'assign') {
+    const { candidates } = collectionResponsibleOptions(state, input.recordId, user, domain)
+    if (!candidates.some(person => person.id === id(input.responsibleId))) throw Object.assign(new Error('La persona seleccionada no puede gestionar esta cobranza.'), { statusCode: 400 })
+    return
+  }
   if (!catalog.isGranular(user)) return
   const record = (state.history || []).find(row => id(row.id) === id(input.recordId))
   assertServiceAccess(user, record, state, { write: true })
@@ -192,4 +214,4 @@ function subscriptionInput(state, input, user, baseFor) {
   if (!visible || !write.same(baseFor(visible), input.base)) throw Object.assign(new Error('Los datos de la instalación cambiaron en otra sesión. Volvé a abrir el detalle.'), { statusCode: 409 })
   return { ...input, base: baseFor(record) }
 }
-module.exports = { assertEndpointPermission, assertServiceAccess, assertTechnicalAction, assertCollectionAction, collectionInput, assertLegacyPhoto, serviceResponse, recordBaseMatches, restoreServiceProposal, catalogInput, assertImportScope, subscriptionInput }
+module.exports = { assertEndpointPermission, assertServiceAccess, assertTechnicalAction, assertCollectionAction, collectionResponsibleOptions, collectionInput, assertLegacyPhoto, serviceResponse, recordBaseMatches, restoreServiceProposal, catalogInput, assertImportScope, subscriptionInput }

@@ -20,6 +20,37 @@ async function command(state, action = 'confirm', values = {}) {
   return { recordId: 'payment', base: collectionBase(state.history[0]), amount: '9500.50', paymentMethod: 'Transferencia', action, note: 'Transferencia verificada', ...values }
 }
 
+test('reasignar una cobranza conserva los datos de pago y avisa al nuevo responsable', async () => {
+  const { manageCollection, collectionResponsible, collectionBase } = await domain
+  const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')
+  const state = fixture()
+  const nextOwner = { id: 'another', name: 'Nuevo responsable', status: 'Activo' }
+  state.employees = [nextOwner]
+  const [before] = state.history
+  const input = { recordId: before.id, base: collectionBase(before), action: 'assign', responsibleId: nextOwner.id }
+  const reassigned = manageCollection(state, input, actor)
+  const { collectionAssignment, ...remaining } = reassigned.after
+  assert.deepEqual(remaining, before)
+  assert.strictEqual(reassigned.state.agenda, state.agenda)
+  assert.deepEqual(collectionResponsible(reassigned.after), { id: nextOwner.id, name: nextOwner.name })
+  assert.deepEqual(collectionAssignment.events[0].before.responsible, actor)
+  assert.deepEqual(collectionAssignment.events[0].actor, actor)
+  assert.throws(() => manageCollection(reassigned.state, input, actor), { statusCode: 409 })
+  assert.throws(() => assertCompletedServices(reassigned.state, state), /conservar su historial/)
+  assert.doesNotThrow(() => assertCompletedServices(reassigned.state, state, { collectionCorrectionIds: reassigned.recordIds }))
+  assert.equal(technicianSafeRecord(reassigned.after).collectionAssignment, undefined)
+  const noticesFor = (id, history) => selectDashboardNotifications({ history, today: before.date, isAdministrator: true, user: { id } }).filter(item => item.target?.type === 'collection')
+  assert.equal(noticesFor(actor.id, state.history).length, 1)
+  assert.equal(noticesFor(actor.id, reassigned.state.history).length, 0)
+  assert.equal(noticesFor(nextOwner.id, reassigned.state.history).length, 1)
+  const updated = await command(reassigned.state, 'confirm')
+  const paid = manageCollection(reassigned.state, updated, actor)
+  assert.deepEqual(collectionResponsible(paid.after), collectionResponsible(reassigned.after))
+  assert.equal(noticesFor(nextOwner.id, paid.state.history).length, 0)
+  const afterPayment = { ...input, base: collectionBase(paid.after) }
+  assert.throws(() => manageCollection(paid.state, afterPayment, actor), { statusCode: 409 })
+})
+
 test('corte fijo desde el 14/10, no incluye servicios anteriores ni reprogramados antiguos, cero o sin forma de pago', async () => {
   const { hasCollection, collectionRecords } = await domain
   const base = fixture().history[0]

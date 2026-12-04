@@ -2,7 +2,7 @@ const permissions = require('./permission-catalog.cjs')
 const { sanitizeTechnicianFollowup } = require('./technician-followup-access.cjs')
 const id = value => String(value ?? '')
 const any = (user, keys) => keys.some(key => permissions.can(user, key))
-const FINANCIAL_FIELDS = new Set(['serviceCharges', 'collectionReview', 'collectionCancellation', 'originalCharges', 'amount', 'paymentMethod', 'monthlyFee', 'monthlyFeeEffectiveFrom', 'freezeMonthlyFee', 'frozenMonths', 'collection', 'subscriptionCorrectedAt', 'subscriptionCorrectedBy', 'form', 'formEmail'])
+const FINANCIAL_FIELDS = new Set(['serviceCharges', 'collectionReview', 'collectionCancellation', 'collectionAssignment', 'originalCharges', 'amount', 'paymentMethod', 'monthlyFee', 'monthlyFeeEffectiveFrom', 'freezeMonthlyFee', 'frozenMonths', 'collection', 'subscriptionCorrectedAt', 'subscriptionCorrectedBy', 'form', 'formEmail'])
 const CONTACT_FIELDS = new Set(['newAddress', 'softguardAddress', 'address', 'phone', 'email', 'contact', 'contactName', 'contactPhone', 'location', 'coordinates', 'latitude', 'longitude', 'lat', 'lng', 'mapsUrl', 'googleMapsUrl', 'formEmail', 'visitLocation'])
 const DOCUMENT_FIELDS = new Set(['technicalObservation', 'alarmZones', 'technicalReport', 'servicePhotoUrl', 'servicePhotoUploadedBy', 'servicePhotoCanDelete', 'attachments', 'documents', 'photos'])
 const omitFields = (value, fields) => Array.isArray(value) ? value.map(item => omitFields(item, fields)) : value && typeof value === 'object'
@@ -94,6 +94,9 @@ function sanitizeService(record, user, state) {
     delete result.collection.events
     delete result.collection.original
     delete result.collection.receipts
+  }
+  if (!permissions.can(user, 'collections.timeline') && result.collectionAssignment) {
+    result.collectionAssignment = { responsible: result.collectionAssignment.responsible }
   }
   if (!any(user, ['weekly.view', 'agenda.view', 'history.view'])) {
     delete result.internalNote

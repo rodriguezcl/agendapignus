@@ -1,4 +1,4 @@
-import { collectionRecords, collectionConfirmed, collectionVoided, collectionMoney, collectionServiceResolver } from '../collections/collections.mjs'
+import { collectionRecords, collectionConfirmed, collectionVoided, collectionMoney, collectionResponsible, collectionServiceResolver } from '../collections/collections.mjs'
 import { dashboardPendingGroups, isAssignedUnmanagedService, receivesReschedulingNotice } from './dashboard-metrics.mjs'
 import { isAdvanceRequestActive } from '../agenda/advance-request-active.mjs'
 import { reservationFormReady } from '../agenda/reservation-form-ready.mjs'
@@ -132,10 +132,8 @@ export function selectDashboardNotifications({ history = [], weekly = {}, vehicl
       detail: `${record.client} · Domicilio actual: ${record.address}. Domicilio nuevo: ${record.newAddress}.${verification.status === 'planned' ? ' Prepará el cambio para cuando se complete el traslado.' : verification.address ? ` Última dirección importada: ${verification.address}. Actualizá SoftGuard y volvé a sincronizar.` : ' La próxima sincronización verificará el domicilio nuevo.'}`,
       target: { type: 'history', recordId: String(record.id) }
     })) : []
-  // The service creator owns collection follow-up, including for administrators.
-  // Missing authors must not turn legacy records into broadcast notifications.
   const ownsCollection = record => subject?.id != null && String(subject.id) !== ''
-    && record.createdBy?.id != null && String(record.createdBy.id) === String(subject.id)
+    && String(collectionResponsible(record)?.id ?? '') === String(subject.id)
   const notices = []
   if (receives('collections')) {
     const resolveService = collectionServiceResolver(history)

@@ -54,7 +54,7 @@ const RECORD_GROUPS = {
   confirm: ['awaitingConfirmation', 'confirmedAt', 'confirmedById', 'confirmedByName'],
   journey: ['serviceJourney'], reservation: ['subscriberReservation'],
   technical: ['workCompletion', 'technicalStatus', 'technicalObservation', 'alarmZones', 'technicalReportedAt', 'technicalReportedById', 'technicalReportedByName', 'completedAt', 'journeyClosedAt', 'startedAt', 'startedById', 'startedByName', 'advanceRequest', 'originalScheduledTime', 'vehicleMileage', 'vehiclePhotoUrl', 'vehicleControlReportedAt', 'technicianRequest'],
-  system: ['id', 'historyId', 'taskId', 'sourceTaskId', 'sourceHistoryId', 'createdBy', 'createdAt', 'updatedAt', 'status', 'collection', 'supervisorVisible', 'sourceTicketId', 'ticketNumber', 'ticketResolution'],
+  system: ['id', 'historyId', 'taskId', 'sourceTaskId', 'sourceHistoryId', 'createdBy', 'createdAt', 'updatedAt', 'status', 'collection', 'collectionAssignment', 'supervisorVisible', 'sourceTicketId', 'ticketNumber', 'ticketResolution'],
   general: ['service', 'serviceId', 'services', 'serviceIds', 'serviceTypes', 'estimatedMinutes', 'estimatedMinutesCustomized', 'detail', 'description', 'address', 'newAddress', 'phone', 'location', 'category', 'vehicleId', 'vehicleControl', 'guard', 'guardAdvance', 'advancedGuard']
 }
 const classified = new Set(Object.values(RECORD_GROUPS).flat())
@@ -128,7 +128,7 @@ function assertServiceChange(before, after, user, state, { planning = false, tas
     if (RECORD_GROUPS.commercial.some(key => nonempty(after[key]))) requirePermission(user, 'planning.commercial')
     if (RECORD_GROUPS.freeze.some(key => nonempty(after[key]))) requirePermission(user, 'planning.freeze')
     if (after.servicePreparation?.ready) requirePermission(user, 'planning.ready')
-    if (after.status && after.status !== 'Pendiente' || RECORD_GROUPS.technical.some(key => nonempty(after[key])) || after.collection) fail('planning.create', 'Un servicio nuevo no puede contener un informe o una cobranza ya registrados.')
+    if (after.status && after.status !== 'Pendiente' || RECORD_GROUPS.technical.some(key => nonempty(after[key])) || after.collection || after.collectionAssignment) fail('planning.create', 'Un servicio nuevo no puede contener un informe o una cobranza ya registrados.')
     return
   }
   const scheduled = catalog.can(user, 'weekly.controls.schedule') && validScheduledControl(after, state) && !before.startedAt && !before.completedAt && !before.technicalStatus
@@ -165,7 +165,7 @@ function assertServiceChange(before, after, user, state, { planning = false, tas
     requirePermission(user, permission)
     if (before.vehicleControl && after.status === 'Cancelado') requirePermission(user, 'vehicle.controls.omit')
   }
-  if (changed(before, after, ['collection'])) fail('collections.confirm', 'La cobranza sólo puede modificarse mediante su operación específica.')
+  if (changed(before, after, ['collection', 'collectionAssignment'])) fail('collections.confirm', 'La cobranza sólo puede modificarse mediante su operación específica.')
   if (changed(before, after, RECORD_GROUPS.technical)) {
     const reopening = statusChanged && after.status === 'Pendiente'
     const completing = statusChanged && ['Completado', 'Avance registrado', 'Cancelado'].includes(after.status)

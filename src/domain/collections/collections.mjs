@@ -11,6 +11,11 @@ export const collectionConfirmed = record => record?.collection?.status === 'con
 export const collectionVoided = record => Boolean(record?.collectionCancellation)
 export const collectionNeedsReview = record => Boolean(record?.collectionReview)
 export const collectionPending = record => !collectionConfirmed(record) && !collectionVoided(record) && !collectionNeedsReview(record)
+export const collectionResponsible = record => record?.collectionAssignment?.responsible || record?.createdBy || null
+export const collectionAssignable = record => !collectionVoided(record) && (!collectionConfirmed(record) || collectionNeedsReview(record))
+export const collectionAuditAction = action => ({
+  assign: 'Cambió el responsable de cobranza', confirm: 'Confirmó pago', receipt: 'Actualizó comprobante de pago'
+})[action] || 'Rectificó cobranza'
 const cancelled = record => record?.status === 'Cancelado' || record?.technicalStatus === 'Cancelado'
 const compareVisits = (a, b) => String(a.date).localeCompare(String(b.date)) || a.serviceJourney.index - b.serviceJourney.index
 
@@ -60,7 +65,9 @@ export function collectionRecords(history = [], resolveService = collectionServi
 }
 
 export function collectionBase(record) {
-  return Object.fromEntries(['id', 'customerId', 'client', 'date', 'status', 'serviceJourney', 'amount', 'paymentMethod', 'collection', 'collectionCancellation', 'collectionReview', 'serviceCharges'].map(key => [key, record[key] ?? null]))
+  const keys = ['id', 'customerId', 'client', 'date', 'status', 'serviceJourney', 'amount', 'paymentMethod', 'collection', 'collectionCancellation', 'collectionReview', 'serviceCharges']
+  if (record.collectionAssignment) keys.push('collectionAssignment')
+  return Object.fromEntries(keys.map(key => [key, record[key] ?? null]))
 }
 
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }) }
@@ -72,6 +79,20 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
   if (!before || !hasCollection(before, state.history)) fail('La cobranza ya no está disponible. Actualizá el listado.', 404)
   if (serviceRecordFingerprint(collectionBase(before)) !== serviceRecordFingerprint(input.base)) fail('La cobranza cambió en otra sesión. Cerrá la ficha, actualizá y revisá los datos antes de guardar.', 409)
   if (collectionVoided(before)) fail('La cobranza fue anulada y se conserva únicamente como antecedente.', 409)
+  if (input.action === 'assign') {
+    if (!collectionAssignable(before)) fail('El pago ya fue confirmado y la cobranza no requiere gestión.', 409)
+    if (input.receipt != null) fail('Guardá los comprobantes desde las acciones de pago.')
+    const employee = (state.employees || []).find(item => String(item.id) === String(input.responsibleId) && item.status === 'Activo')
+    if (!employee) fail('Seleccioná un colaborador activo para gestionar la cobranza.')
+    const previous = collectionResponsible(before)
+    if (String(previous?.id) === String(employee.id)) fail('Esta persona ya es responsable de la cobranza.')
+    const responsible = { id: String(employee.id), name: employee.name || [employee.firstName, employee.lastName].filter(Boolean).join(' ') }
+    const actor = { id: String(user.id), name: user.name }
+    const previousResponsible = previous && { id: previous.id, name: previous.name }
+    const event = { action: 'assign', at: now, actor, before: { responsible: previousResponsible }, after: { responsible } }
+    const after = { ...before, collectionAssignment: { responsible, events: [...(before.collectionAssignment?.events || []), event] } }
+    return { before, after, recordIds: [String(before.id)], state: { ...state, history: state.history.map(record => record === before ? after : record) } }
+  }
   if (input.action === 'void') {
     if (collectionConfirmed(before)) fail('Un pago confirmado no puede anularse como deuda pendiente.', 409)
     const reason = String(input.note || '').trim()

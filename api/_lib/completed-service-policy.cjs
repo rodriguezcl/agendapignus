@@ -32,7 +32,7 @@ function assertCompletedServices(state, previous, { subscriptionCorrectionId = n
     if (before.alarmZones && !nextRecords.has(String(before.id))) throw Object.assign(new Error('El servicio tiene un informe de zonas registrado y debe conservarse en el historial.'), { statusCode: 409 })
     if (before.followup && !nextRecords.has(String(before.id))) require('./followups.cjs').assertFollowupChange(before, null)
     if (before.workCompletion && !nextRecords.has(String(before.id))) throw Object.assign(new Error('El informe por trabajo debe conservarse en el historial.'), { statusCode: 409 })
-    if ((before.collection || before.collectionReview || before.collectionCancellation) && !nextRecords.has(String(before.id))) require('./collection-policy.cjs').assertCollectionChange(before, null)
+    if ((before.collection || before.collectionAssignment || before.collectionReview || before.collectionCancellation) && !nextRecords.has(String(before.id))) assertCollectionChange(before, null)
   }
   for (const record of state?.history || []) {
     const before = records.get(String(record.id))

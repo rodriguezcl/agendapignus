@@ -48,6 +48,9 @@
 .collection-owner { display: grid; gap: 4px; padding: 12px 14px; margin: 14px 0; border: 1px solid var(--ap-border); border-radius: 8px; background: var(--ap-surface-alt); color: var(--ap-text); overflow-wrap: anywhere; }
 .collection-owner > span, .collection-owner > small { color: var(--ap-muted); font-size: 12px; line-height: 1.5; }
 .collection-owner > strong { font-size: 14px; }
+.collection-owner-change { justify-self: start; margin-top: 8px; }
+.collection-owner-form { margin-top: 8px; }
+.collection-owner-form .collection-actions { margin-bottom: 0; }
 .collection-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0; }
 .collection-actions { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
 .collection-error { color: var(--ap-danger); }

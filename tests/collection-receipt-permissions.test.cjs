@@ -9,6 +9,27 @@ const record = {
 }
 const state = { history: [record], customers: [], employees: [], roles: [], agenda: {} }
 
+test('Administration can assign only eligible active collaborators within the collection scope', async () => {
+  const domain = await import('../src/domain/collections/collections.mjs')
+  const manager = ['collections.view', 'records.financial', 'collections.amount']
+  const admin = { id: 'admin', roleCode: 'administrator' }
+  const service = { ...record, collection: undefined, technicianIds: ['eligible'] }
+  const pending = { ...state, history: [service], employees: [
+    { id: 'eligible', name: 'Colaborador Activo', status: 'Activo', roleId: 'manager' },
+    { id: 'inactive', name: 'Colaborador Inactivo', status: 'Inactivo', roleId: 'manager' },
+    { id: 'reader', name: 'Colaborador Lector', status: 'Activo', roleId: 'viewer' },
+    { id: 'outside', name: 'Fuera de alcance', status: 'Activo', roleId: 'manager' }
+  ], roles: [
+    { id: 'manager', name: 'Gestión', permissions: user([...manager, 'scope.services.read.assigned', 'scope.services.write.assigned']).permissions },
+    { id: 'viewer', name: 'Lectura', permissions: user(['collections.view', 'records.financial']).permissions }
+  ] }
+  assert.deepEqual(endpoint.collectionResponsibleOptions(pending, service.id, admin, domain).candidates, [{ id: 'eligible', name: 'Colaborador Activo' }])
+  const command = { action: 'assign', recordId: service.id, responsibleId: 'eligible' }
+  assert.doesNotThrow(() => endpoint.assertCollectionAction(admin, pending, command, domain))
+  assert.throws(() => endpoint.assertCollectionAction(user(manager), pending, command, domain), { statusCode: 403 })
+  assert.throws(() => endpoint.assertCollectionAction(admin, pending, { ...command, responsibleId: 'outside' }, domain), { statusCode: 400 })
+})
+
 test('receipt metadata is financial collections data, with older versions restricted to timeline', () => {
   const financialHistory = user(['history.view', 'records.read', 'records.financial'])
   const history = read.sanitizeService(record, financialHistory, state)
