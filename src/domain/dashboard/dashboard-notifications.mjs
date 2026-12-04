@@ -4,6 +4,7 @@ import { isAdvanceRequestActive } from '../agenda/advance-request-active.mjs'
 import { reservationFormReady } from '../agenda/reservation-form-ready.mjs'
 import { compareReservationReminders } from '../agenda/reservation-reminder-order.mjs'
 import { reservationLocality } from '../agenda/service-locality.mjs'
+import { holidayDecisionForDate, holidayForDate, holidayIsBlocked } from '../agenda/holidays.mjs'
 import { softguardVerificationCases } from '../customers/softguard-verification.mjs'
 import { pendingSoftguardRetirements } from '../customers/softguard-retirement.mjs'
 import { createRecordReadFilter } from '../access/record-scope.mjs'
@@ -12,6 +13,7 @@ import alarmZones from '../../../api/_lib/alarm-zones.cjs'
 import addressChange from '../../../api/_lib/address-change.cjs'
 import controlPause from '../../../api/_lib/vehicle-controls-pause.cjs'
 import technicalCapability from '../../../api/_lib/technical-capability.cjs'
+import holidayCalendar from '../../../api/_lib/holidays.cjs'
 
 export const DASHBOARD_PENDING_NOTICES = [
   { key: 'today', title: 'Pendientes de gestión', detail: 'Servicios de hoy que todavía requieren gestión.', tone: 'warning' },
@@ -56,8 +58,20 @@ function dateLabel(value) {
     : 'Fecha a confirmar'
 }
 
-export function dashboardReservationRecords(history = [], today) {
-  const through = nextCalendarDay(today)
+function nextReservationWorkday(today, weekly, holidays) {
+  const loadedYears = new Set(holidays.map(holiday => holiday.date.slice(0, 4)))
+  for (let date = nextCalendarDay(today); date; date = nextCalendarDay(date)) {
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay()
+    if (weekday === 0 || weekday === 6) continue
+    const year = date.slice(0, 4)
+    const calendar = loadedYears.has(year) ? holidays : holidayCalendar.localHolidayFallback(Number(year))
+    if (!holidayIsBlocked(holidayForDate(calendar, date, weekly), holidayDecisionForDate(weekly, date))) return date
+  }
+  return ''
+}
+
+export function dashboardReservationRecords(history = [], today, weekly = {}, holidays = []) {
+  const through = nextReservationWorkday(today, weekly, holidays)
   return history.filter(record => record.subscriberReservation
     && (reservationFormReady(record) || (through && String(record.date || '') <= through))
     && !['Completado', 'Cancelado'].includes(record.status)).sort(compareReservationReminders)
@@ -103,7 +117,7 @@ export function visibleNotificationCustomers(customers = [], history = [], user)
  * request state: this selector performs no requests, mutation or clock reads.
  * Targets describe navigation only; resolution remains in the existing modules.
  */
-export function selectDashboardNotifications({ history = [], weekly = {}, vehicles = [], customers = [], passwordResetRequests = [], today, now, isAdministrator = false, permissions = {}, user } = {}) {
+export function selectDashboardNotifications({ history = [], weekly = {}, holidays = [], vehicles = [], customers = [], passwordResetRequests = [], today, now, isAdministrator = false, permissions = {}, user } = {}) {
   const subject = isAdministrator ? { ...user, roleCode: 'administrator' } : user || { permissions }
   const administrator = policy.roleCode(subject) === 'administrator'
   const access = dashboardNotificationAccess(subject)
@@ -203,7 +217,7 @@ export function selectDashboardNotifications({ history = [], weekly = {}, vehicl
     })
   }
 
-  for (const record of receives('reservations') ? dashboardReservationRecords(history, today) : []) {
+  for (const record of receives('reservations') ? dashboardReservationRecords(history, today, weekly, holidays) : []) {
     const ready = reservationFormReady(record)
     const locality = can('records.contact') ? ` · ${reservationLocality(record, visibleCustomers)}` : ''
     notices.push({

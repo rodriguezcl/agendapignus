@@ -7,6 +7,7 @@ import useRegistrationNotifications from './features/registration/useRegistratio
 import InstallationExperienceMail from './components/InstallationExperienceMail.jsx'
 import useExperienceMailNotifications from './components/useExperienceMailNotifications.mjs'
 import { useMaterialOrderNotices } from './features/agenda/application/useMaterialOrderNotices.mjs'
+import { useNationalHolidays } from './features/agenda/application/useNationalHolidays.js'
 import AlarmZonesSection from './components/AlarmZonesSection.jsx'
 import { AccountAlarmZoneNotice, useAccountAlarmZoneNotices } from './features/customers/presentation/AccountAlarmZones.jsx'
 import { currentLocalDate, initials } from "./presentation/formatting.mjs";
@@ -1291,10 +1292,16 @@ export default function App() {
     window.addEventListener('open-ticket', open)
     return () => window.removeEventListener('open-ticket', open)
   }, [permissionUser])
+  const notificationDate = currentLocalDate()
+  const notificationYear = Number(notificationDate.slice(0, 4))
+  const hasPendingReservations = useMemo(() => history.some(record => record.subscriberReservation && !['Completado', 'Cancelado'].includes(record.status)), [history])
+  const reservationCalendar = useNationalHolidays(authUser && databaseReady && hasPendingReservations && (isAdministrator || notificationAccess['notifications.reservations'])
+    ? [notificationYear, notificationDate.slice(5, 7) === '12' ? notificationYear + 1 : null]
+    : [])
   const operationalNotifications = useMemo(() => selectDashboardNotifications({
     history, weekly, vehicles, customers, passwordResetRequests: passwordResetState.requests,
-    today: currentLocalDate(), now: notificationNow, isAdministrator, user: permissionUser
-  }).filter(item => item.target?.type !== 'followup'), [history, weekly, vehicles, customers, passwordResetState.requests, notificationNow, isAdministrator, permissionUser])
+    today: notificationDate, holidays: reservationCalendar.records, now: notificationNow, isAdministrator, user: permissionUser
+  }).filter(item => item.target?.type !== 'followup'), [history, weekly, vehicles, customers, passwordResetState.requests, notificationDate, reservationCalendar.records, notificationNow, isAdministrator, permissionUser])
   const notifications = useMemo(() => [...agendaNoticeState.items, ...budgetNoticeState.items, ...accountZonesNotices.items, ...combineRegistrationNotifications(operationalNotifications, ticketNotificationState.items, registrationNotificationState.items), ...experienceNotificationState.items, ...materialOrderNoticeState.items], [agendaNoticeState.items, budgetNoticeState.items, accountZonesNotices.items, operationalNotifications, ticketNotificationState.items, registrationNotificationState.items, experienceNotificationState.items, materialOrderNoticeState.items])
   const notificationSnapshotRef = useRef(notifications)
   notificationSnapshotRef.current = notifications

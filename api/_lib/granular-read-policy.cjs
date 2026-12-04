@@ -160,7 +160,11 @@ function granularVisibleState(state, user) {
       }]))
     } else if (key === '_annualGuards') weekly[key] = can('weekly.guards.read') ? value : Object.fromEntries(Object.entries(value || {}).map(([year, config]) => [year, { startDate: config.startDate, rotation: config.rotation, effectiveFrom: config.effectiveFrom, previousRotations: config.previousRotations }]))
   }
-  if (any(user, ['weekly.view', 'agenda.view']) && state.agenda?.weekly?._holidayOverrides) weekly._holidayOverrides = state.agenda.weekly._holidayOverrides
+  const holidayOverrides = state.agenda?.weekly?._holidayOverrides
+  if (holidayOverrides && any(user, ['weekly.view', 'agenda.view'])) weekly._holidayOverrides = holidayOverrides
+  else if (holidayOverrides && can('notifications.reservations')) {
+    weekly._holidayOverrides = Object.fromEntries(Object.entries(holidayOverrides).map(([date, decision]) => [date, { status: decision?.status }]))
+  }
   // Planning needs the applicable workday to validate a proposed appointment.
   if (any(user, ['weekly.view', 'agenda.view', 'settings.workday.read']) && state.agenda?.weekly?._workday) weekly._workday = state.agenda.weekly._workday
   if (any(user, ['planning.freeze', 'settings.frozenMonths']) && state.agenda?.weekly?._frozenMonthOptions) weekly._frozenMonthOptions = state.agenda.weekly._frozenMonthOptions
@@ -213,7 +217,7 @@ function granularVisibleState(state, user) {
     services: any(user, ['services.view', 'planning.create', 'planning.edit', 'history.edit', 'history.category']) ? state.services || [] : can('dashboard.view') ? (state.services || []).map(({ id, name, code, category }) => ({ id, name, code, category })) : [],
     vehicles: (state.vehicles || []).filter(vehicle => vehicleReadable(vehicle, user, state)).map(vehicle => sanitizeVehicle(vehicle, user)),
     history: [...historyWithZones.values()],
-    agenda: any(user, ['weekly.view', 'agenda.view', 'settings.view', 'vehicles.view', 'vehicles.edit', 'technical.view']) ? { date: state.agenda?.date, teams: can('agenda.view') ? teams(state.agenda?.teams) : [], weekly } : state.agenda?.weekly?._vehicleControls ? { weekly: { _vehicleControls: state.agenda.weekly._vehicleControls } } : null,
+    agenda: any(user, ['weekly.view', 'agenda.view', 'settings.view', 'vehicles.view', 'vehicles.edit', 'technical.view', 'notifications.reservations']) ? { date: state.agenda?.date, teams: can('agenda.view') ? teams(state.agenda?.teams) : [], weekly } : state.agenda?.weekly?._vehicleControls ? { weekly: { _vehicleControls: state.agenda.weekly._vehicleControls } } : null,
     preferences: {}
   }
 }

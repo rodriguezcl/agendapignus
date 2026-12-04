@@ -182,19 +182,49 @@ test('operational notices follow module access instead of dashboard visibility a
   assert.deepEqual(reader.find(item => item.id === 'insurance:v').target, { type: 'vehicle', vehicleId: 'v', edit: false })
 })
 
-test('reservations retain ready-form rule, tomorrow boundary and chronological order across month changes', async () => {
+test('reservations keep the ready-form rule and chronological order across the next workday and month boundary', async () => {
   const { dashboardReservationRecords } = await load()
   const base = { subscriberReservation: true, status: 'Pendiente' }
   const records = [
     { ...base, id: 'late', date: '2026-11-01', time: '15:00' },
     { ...base, id: 'ready', date: '2026-12-01', form: 'Completo', formEmail: 'listo@example.com' },
-    { ...base, id: 'too-far', date: '2026-11-02' },
+    { ...base, id: 'monday', date: '2026-11-02' },
+    { ...base, id: 'too-far', date: '2026-11-03' },
     { ...base, id: 'early', date: '2026-11-01', time: '08:30' },
     { ...base, id: 'past', date: '2026-10-01' },
     { ...base, id: 'done', date: '2026-10-01', status: 'Completado' },
     { ...base, id: 'canceled', date: '2026-10-01', status: 'Cancelado' }
   ]
-  assert.deepEqual(dashboardReservationRecords(records, '2026-10-31').map(item => item.id), ['past', 'early', 'late', 'ready'])
+  assert.deepEqual(dashboardReservationRecords(records, '2026-10-30').map(item => item.id), ['past', 'early', 'late', 'monday', 'ready'])
+})
+
+test('PIG reservations look past closed holidays and use the holiday decisions saved in Agenda', async () => {
+  const { dashboardReservationRecords } = await load()
+  const records = ['2026-12-04', '2026-12-07', '2026-12-09', '2026-12-10'].map(date => ({ date, subscriberReservation: true, status: 'Pendiente' }))
+  const holidays = ['2026-12-07', '2026-12-08'].map(date => ({ date }))
+  const decisions = { _holidayOverrides: { '2026-12-07': { status: 'working' }, '2026-12-08': { status: 'closed' } } }
+  const dates = (today, weekly, calendar) => dashboardReservationRecords(records, today, weekly, calendar).map(record => record.date)
+  assert.deepEqual(dates('2026-12-03', decisions, holidays), ['2026-12-04'])
+  assert.deepEqual(dates('2026-12-04', decisions, holidays), ['2026-12-04', '2026-12-07'])
+  assert.deepEqual(dates('2026-12-07', decisions, holidays), ['2026-12-04', '2026-12-07', '2026-12-09'])
+  assert.deepEqual(dates('2026-12-04', {}, holidays), ['2026-12-04', '2026-12-07', '2026-12-09'])
+  assert.deepEqual(dates('2026-12-04', {}), dates('2026-12-04', {}, holidays))
+  const transferred = { _holidayOverrides: { '2026-12-07': { status: 'working', transferredTo: '2026-12-09' }, '2026-12-09': { status: 'closed', transferredFrom: '2026-12-07' } } }
+  assert.deepEqual(dates('2026-12-07', transferred, holidays), ['2026-12-04', '2026-12-07', '2026-12-09', '2026-12-10'])
+})
+
+test('an authorized history-only profile uses saved holiday decisions without receiving Agenda details', async () => {
+  const { selectDashboardNotifications } = await load()
+  const { visibleStateForUser } = require('../api/_lib/core.cjs')
+  const user = granularUser(['history.view', 'records.read', 'planning.reservation.link', 'notifications.reservations'])
+  const state = {
+    history: ['2026-12-07', '2026-12-09'].map(date => ({ id: date, date, subscriberReservation: true, status: 'Pendiente' })),
+    agenda: { weekly: { _holidayOverrides: { '2026-12-07': { status: 'working', decidedByName: 'Administración' } } } },
+  }
+  const projected = visibleStateForUser(state, user)
+  assert.deepEqual(projected.agenda.weekly, { _holidayOverrides: { '2026-12-07': { status: 'working' } } })
+  const visible = selectDashboardNotifications({ history: projected.history, weekly: projected.agenda.weekly, today: '2026-12-04', user })
+  assert.deepEqual(noticeIds(visible), ['reservation:2026-12-07'])
 })
 
 test('resolved notices disappear and insurance expires only after its expiry date', async () => {
