@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useState } from 'react'
 import productCatalog from '../../../../shared/product-catalog.cjs'
 import { productName, productOptionLabel } from '../../products/domain/product-name.mjs'
@@ -27,17 +28,17 @@ export default function EquipmentModelInput({ value, onChange, category, kind, b
   const selectedId = value ? selected?.id || 'saved-model' : ''
   const readOnlyCatalog = disabled || catalogUnavailable
   return <div className="cctv-model-picker">
-    {kinds.length > 1 && <label>Familia de equipo<select disabled={readOnlyCatalog} value={kinds.includes(family) ? family : ''} onChange={event => setFamily(event.target.value)}>
+    {kinds.length > 1 && <label>Familia de equipo<AlphabeticalSelect disabled={readOnlyCatalog} value={kinds.includes(family) ? family : ''} onChange={event => setFamily(event.target.value)}>
       <option value="">Todas</option>
       {kinds.map(kind => <option key={kind} value={kind}>{kindLabels[kind] || kind}</option>)}
-    </select></label>}
+    </AlphabeticalSelect></label>}
     <label>Buscar en el catálogo<input type="search" disabled={readOnlyCatalog} maxLength={100} value={query} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} placeholder="Código, nombre o características" autoComplete="off" /></label>
-    <label>{label}<select disabled={readOnlyCatalog} value={selectedId} onChange={event => selectProduct(event.target.value)}>
+    <label>{label}<AlphabeticalSelect disabled={readOnlyCatalog} value={selectedId} onChange={event => selectProduct(event.target.value)}>
       <option value="">Sin especificar</option>
       {value && !visible.includes(selected) && <option value={selectedId} disabled={!selected || !options.includes(selected)}>{productOptionLabel(selected || snapshot, value)}</option>}
       {visible.map(product => <option key={product.id} value={product.id}>{productOptionLabel(product)}</option>)}
-    </select></label>
+    </AlphabeticalSelect></label>
     <small aria-live="polite">{matches.length > 60 && !showAll ? `60 de ${matches.length} modelos del catálogo.` : `${matches.length} modelo(s) del catálogo.`}</small>
     <ProductPhotos catalog={catalog} selected={value ? { ...snapshot, id: selectedId } : null} choices={matches} photoChoice={product => ({ ...product, detail: productName(product) })} filterKey={JSON.stringify([family, query])}
       disabled={readOnlyCatalog} onChoose={selectProduct} sourceProvided />

@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../presentation/components/forms/AlphabeticalSelect.jsx'
 import { useActionPermissions } from '../presentation/hooks/useActionPermissions.mjs'
 import { usePermissions } from '../presentation/contexts/permissions-context.jsx'
 import { canReadRecord, canWriteRecord } from '../domain/access/record-scope.mjs'
@@ -70,7 +71,7 @@ export default function Collections({ history, employees = [], customers = [], c
     <ModuleIntroduction><h1>Cobranzas</h1><p>Revisá los pagos de cada servicio y confirmá su recepción.</p></ModuleIntroduction>
     <div className="collections-filters collections-filters-compact">
       <label>Buscar<input type="search" placeholder="Cliente, servicio o forma de pago" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <label>Estado del pago<select value={status} onChange={event => setStatus(event.target.value)}><option value="pending">Pendientes</option><option value="review">En revisión</option><option value="void">Anuladas</option><option value="confirmed">Confirmados</option><option value="all">Todos</option></select></label>
+      <label>Estado del pago<AlphabeticalSelect value={status} onChange={event => setStatus(event.target.value)}><option value="pending">Pendientes</option><option value="review">En revisión</option><option value="void">Anuladas</option><option value="confirmed">Confirmados</option><option value="all">Todos</option></AlphabeticalSelect></label>
       <label>Servicio desde<input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
       <label>Servicio hasta<input type="date" value={through} min={from || undefined} onChange={event => setThrough(event.target.value)} /></label>
       <p className="collections-filter-summary" role="status"><b>{filtered.length}</b> cobranza(s) · ambos segmentos</p>
@@ -231,10 +232,10 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
       {canAssignResponsible && !assigning && <button type="button" className="secondary collection-owner-change" disabled={busy || paymentDraft} title={paymentDraft ? 'Guardá los cambios del pago antes de cambiar el responsable.' : 'Elegí quién se encargará de gestionar la cobranza.'} onClick={editResponsible}>Cambiar responsable</button>}
       {assigning && <form className="collection-owner-form" onSubmit={saveResponsible}>
         {loadingResponsible ? <small role="status">Cargando responsables…</small> : responsibleOptions && <label>Nuevo responsable
-          <select value={responsibleId} disabled={busy || !responsibleOptions.candidates.length} onChange={event => { setResponsibleId(event.target.value); setResponsibleError('') }}>
+          <AlphabeticalSelect value={responsibleId} disabled={busy || !responsibleOptions.candidates.length} onChange={event => { setResponsibleId(event.target.value); setResponsibleError('') }}>
             {!responsibleOptions.candidates.some(person => person.id === responsibleOptions.responsibleId) && <option value={responsibleOptions.responsibleId} disabled>{responsible?.name || 'Seleccionar colaborador'}</option>}
             {responsibleOptions.candidates.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
-          </select>
+          </AlphabeticalSelect>
         </label>}
         {responsibleOptions && !responsibleOptions.candidates.length && <small>No hay colaboradores habilitados para gestionar esta cobranza.</small>}
         {responsibleError && <p className="collection-error" role="alert">{responsibleError}</p>}

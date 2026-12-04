@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useId, useState } from 'react'
 import schema from '../../../../shared/cctv-schema.cjs'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
@@ -87,16 +88,16 @@ export default function ProductForm({ initial, isNew, brands, onSave, onClose })
     {({ requestClose }) => <form className="products-form" onSubmit={submit}>
       <fieldset disabled={busy}>
         <label><RequiredLabel>Categoría</RequiredLabel>
-          <select value={form.category} required onChange={event => {
+          <AlphabeticalSelect value={form.category} required onChange={event => {
             const category = event.target.value
             setForm(current => ({ ...current, category, kind: Object.keys(EQUIPMENT_KINDS[category])[0] }))
             setError('')
-          }}>{Object.entries(EQUIPMENT_CATEGORIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+          }}>{Object.entries(EQUIPMENT_CATEGORIES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</AlphabeticalSelect>
         </label>
         <label><RequiredLabel>Tipo de equipo</RequiredLabel>
-          <select value={form.kind} required onChange={event => change('kind', event.target.value)}>
+          <AlphabeticalSelect value={form.kind} required onChange={event => change('kind', event.target.value)}>
             {Object.entries(EQUIPMENT_KINDS[form.category]).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          </AlphabeticalSelect>
         </label>
         <label><RequiredLabel required={Boolean(isNew || initial.brand)}>Marca</RequiredLabel>
           <input list={brandListId} value={form.brand} maxLength={100} required={Boolean(isNew || initial.brand)}

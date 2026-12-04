@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useMemo, useState } from 'react'
 import schema from '../../../../shared/cctv-schema.cjs'
 import ModuleIntroduction from '../../../components/ModuleIntroduction.jsx'
@@ -174,17 +175,17 @@ export default function Products() {
     <div className="products-toolbar">
       <label>Buscar producto<input type="search" placeholder="Código, nombre o características" value={filters.search}
         onChange={event => filter('search', event.target.value)} /></label>
-      <label>Categoría<select aria-label="Categoría" disabled={loading} value={filters.category} onChange={event => filter('category', event.target.value)}>
+      <label>Categoría<AlphabeticalSelect aria-label="Categoría" disabled={loading} value={filters.category} onChange={event => filter('category', event.target.value)}>
         <option value="">Todas</option>{Object.entries(EQUIPMENT_CATEGORIES).filter(([id]) => options.categories.has(id)).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-      </select></label>
+      </AlphabeticalSelect></label>
       <label>Marca<select aria-label="Marca" disabled={loading} value={filters.brand} onChange={event => filter('brand', event.target.value)}>
         <option value="">Todas</option>{options.brands.map(brand => <option value={brand} key={brand}>{brand}</option>)}
       </select></label>
-      <label>Estado<select aria-label="Estado" disabled={loading} value={filters.state} onChange={event => filter('state', event.target.value)}>
+      <label>Estado<AlphabeticalSelect aria-label="Estado" disabled={loading} value={filters.state} onChange={event => filter('state', event.target.value)}>
         {options.states.has('active') && <option value="active">Activos</option>}
         {options.states.has('inactive') && <option value="inactive">De baja</option>}
         <option value="all">Todos</option>
-      </select></label>
+      </AlphabeticalSelect></label>
       {authorized && <button type="button" className="primary" disabled={loading} onClick={newProduct}><Icon name="plus" size={16} />Nuevo producto</button>}
     </div>
     {error ? <div className="products-feedback"><p role="alert" className="products-error">{error.message || String(error)}</p>

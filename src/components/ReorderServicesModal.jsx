@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useState } from 'react'
 import EditorModal from './ui/EditorModal.jsx'
 import { minutesAsTime, timeInMinutes, taskReservationMinutes } from '../domain/agenda/service-scheduling.mjs'
@@ -26,7 +27,7 @@ export default function ReorderServicesModal({ tasks, sourceId, day, onClose, on
     <p>Se guardarán ambos horarios juntos, sin borrar servicios ni cambiar sus duraciones.</p>
     {tasks.length < 2 && <p role="status">No hay otro servicio pendiente y no iniciado para reordenar en este equipo y día.</p>}
     <div className="reorder-service-fields"><label>Otro servicio del mismo equipo<select disabled={busy} value={otherId} onChange={e => { setOtherId(e.target.value); setFirstId(sourceId); setSecondTime('') }}>{tasks.filter(task => task.taskId !== sourceId).map(task => <option key={task.taskId} value={task.taskId}>{task.time} · {task.client}</option>)}</select></label>
-    <label>Realizar primero<select disabled={busy} value={first?.taskId} onChange={e => { setFirstId(e.target.value); setSecondTime('') }}>{pair.map(task => <option key={task.taskId} value={task.taskId}>{task.client}</option>)}</select></label>
+    <label>Realizar primero<AlphabeticalSelect disabled={busy} value={first?.taskId} onChange={e => { setFirstId(e.target.value); setSecondTime('') }}>{pair.map(task => <option key={task.taskId} value={task.taskId}>{task.client}</option>)}</AlphabeticalSelect></label>
     <label>{first?.client} · antes {first?.time}<input disabled={busy} type="time" value={firstTime} onChange={e => { setFirstTime(e.target.value); setSecondTime('') }} /></label>
     <label>{second?.client} · antes {second?.time}<input disabled={busy} type="time" value={secondTime || proposed} onChange={e => setSecondTime(e.target.value)} /></label></div>
     <p>Revisá los nuevos horarios antes de confirmar. El segundo considera la duración y la reserva mínima del primero.</p>

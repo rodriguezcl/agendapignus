@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../presentation/contexts/permissions-context.jsx'
@@ -35,8 +36,8 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
     <ModuleIntroduction><p>Compartí enlaces y revisá respuestas, correcciones y cargas pendientes en SoftGuard.</p></ModuleIntroduction>
     <div className="forms-inbox-filters panel">
       <label>Buscar cliente, cuenta o correo<input type="search" value={search} maxLength={160} placeholder="Nombre, PIG / CLI, correo o ticket" onChange={e=>{setSearch(e.target.value);setPage(1)}} /></label>
-      <label>Tipo de formulario<select value={kind} onChange={e=>{setKind(e.target.value);setPage(1)}}><option value="">Todos los tipos</option>{Object.entries(TITLES).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <label>Estado<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">Todos los estados</option>{Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label>Tipo de formulario<AlphabeticalSelect value={kind} onChange={e=>{setKind(e.target.value);setPage(1)}}><option value="">Todos los tipos</option>{Object.entries(TITLES).map(([key,label])=><option key={key} value={key}>{label}</option>)}</AlphabeticalSelect></label>
+      <label>Estado<AlphabeticalSelect value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">Todos los estados</option>{Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}</AlphabeticalSelect></label>
       <button type="button" className="secondary" disabled={loading} onClick={()=>setRetry(n=>n+1)}>Actualizar</button>
     </div>
     {error&&<p role="alert">{error} <button className="secondary" onClick={()=>setRetry(n=>n+1)}>Reintentar</button></p>}

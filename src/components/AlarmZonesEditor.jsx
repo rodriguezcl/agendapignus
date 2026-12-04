@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useId, useState } from 'react'
 import zones from '../../api/_lib/alarm-zones.cjs'
 import Icon from './ui/Icon.jsx'
@@ -24,8 +25,8 @@ export default function AlarmZonesEditor({ value, onChange, disabled, complete, 
       {(account || row.number !== 1) && <button type="button" className="secondary alarm-zone-remove" title={`Quitar zona ${row.number}`} onClick={() => { setRemoved(row); onChange(rows.filter(zone => zone.number !== row.number)) }}><Icon name="trash" size={15} />Quitar</button>}
       <label>Nombre de la zona{required && ' *'}<input value={row.name} maxLength={120} autoComplete="off" placeholder="Ej.: Puerta principal" required={required} onChange={event => update(row.number, 'name', event.target.value)} /></label>
       <div className="alarm-zone-selects">
-        <label>Atributo{required && ' *'}<select aria-label={`Atributo de zona ${row.number}`} value={row.attribute} required={required} onChange={event => update(row.number, 'attribute', event.target.value)}><option value="">Seleccionar</option>{zones.ATTRIBUTES.map(item => <option key={item}>{item}</option>)}</select></label>
-        <label>Tipo de sensor{required && ' *'}<select aria-label={`Sensor de zona ${row.number}`} value={row.sensor} required={required} onChange={event => update(row.number, 'sensor', event.target.value)}><option value="">Seleccionar</option>{zones.SENSORS.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label>Atributo{required && ' *'}<AlphabeticalSelect aria-label={`Atributo de zona ${row.number}`} value={row.attribute} required={required} onChange={event => update(row.number, 'attribute', event.target.value)}><option value="">Seleccionar</option>{zones.ATTRIBUTES.map(item => <option key={item}>{item}</option>)}</AlphabeticalSelect></label>
+        <label>Tipo de sensor{required && ' *'}<AlphabeticalSelect aria-label={`Sensor de zona ${row.number}`} value={row.sensor} required={required} onChange={event => update(row.number, 'sensor', event.target.value)}><option value="">Seleccionar</option>{zones.SENSORS.map(item => <option key={item}>{item}</option>)}</AlphabeticalSelect></label>
       </div>
       {row.attribute && <small className="alarm-zone-help">{zones.HELP[row.attribute]}</small>}
       {row.sensor === 'Otro' && <label>Especificá el sensor{required && ' *'}<input aria-label={`Otro sensor de zona ${row.number}`} maxLength={120} value={row.sensorOther} required={required} onChange={event => update(row.number, 'sensorOther', event.target.value)} /></label>}

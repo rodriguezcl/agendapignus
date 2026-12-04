@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../presentation/components/forms/AlphabeticalSelect.jsx'
 import { useActionPermissions } from '../presentation/hooks/useActionPermissions.mjs'
 import React, { lazy, Suspense, useMemo, useState } from 'react'
 import ModuleIntroduction from './ModuleIntroduction.jsx'
@@ -36,10 +37,10 @@ export default function SubscriberMap({ customers, onOpenCustomer }) {
     </div>
     <div className="subscriber-map-filters">
       <label>Buscar abonado<input type="search" value={filters.search} onChange={event => update('search', event.target.value)} placeholder="Nombre, cuenta o dirección" /></label>
-      <label>Zona<select value={filters.zone} onChange={event => update('zone', event.target.value)}><option value="">Todas las zonas</option>{Object.entries(MAP_ZONES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <label>Localidad<select value={filters.city} onChange={event => update('city', event.target.value)}><option value="">Todas las localidades</option>{cities.map(city => <option key={city}>{city}</option>)}</select></label>
-      <label>Barrio<select value={filters.neighborhood} onChange={event => update('neighborhood', event.target.value)}><option value="">Todos los barrios</option>{neighborhoods.map(neighborhood => <option key={neighborhood}>{neighborhood}</option>)}</select></label>
-      <label>Ubicación<select value={filters.quality} onChange={event => update('quality', event.target.value)}><option value="">Todas las ubicaciones</option><option value="located">Ubicadas en el mapa</option>{Object.entries(MAP_QUALITY).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <label>Zona<AlphabeticalSelect value={filters.zone} onChange={event => update('zone', event.target.value)}><option value="">Todas las zonas</option>{Object.entries(MAP_ZONES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</AlphabeticalSelect></label>
+      <label>Localidad<AlphabeticalSelect value={filters.city} onChange={event => update('city', event.target.value)}><option value="">Todas las localidades</option>{cities.map(city => <option key={city}>{city}</option>)}</AlphabeticalSelect></label>
+      <label>Barrio<AlphabeticalSelect value={filters.neighborhood} onChange={event => update('neighborhood', event.target.value)}><option value="">Todos los barrios</option>{neighborhoods.map(neighborhood => <option key={neighborhood}>{neighborhood}</option>)}</AlphabeticalSelect></label>
+      <label>Ubicación<AlphabeticalSelect value={filters.quality} onChange={event => update('quality', event.target.value)}><option value="">Todas las ubicaciones</option><option value="located">Ubicadas en el mapa</option>{Object.entries(MAP_QUALITY).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</AlphabeticalSelect></label>
       <button title="Restablecé los filtros y mostrá todos los abonados." type="button" className="secondary" onClick={() => { setFilters(initialFilters); setSelectedKey(null); setPage(1); setFitRequest(value => value + 1) }}>Limpiar filtros</button>
     </div></>}
     <section className={`subscriber-map-workspace${zonesMode ? ' is-zones' : ''}`} aria-label="Explorador geográfico">

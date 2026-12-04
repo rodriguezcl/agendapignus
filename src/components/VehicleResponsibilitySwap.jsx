@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useState } from 'react'
 import { monthFridays, vehicleLabel } from '../vehicle-controls.mjs'
 import { controlFriday } from '../features/state/application/vehicle-responsibility-swap.mjs'
@@ -24,7 +25,7 @@ export default function VehicleResponsibilitySwap({ month, today, vehicles, hist
     {disabled && <p>Guardá los cambios mensuales antes de realizar un intercambio.</p>}
     <fieldset disabled={disabled || busy}>
       <label>Viernes del control<select value={friday} onChange={event => { setFriday(event.target.value); setError('') }}>{fridays.map(day => <option key={day} value={day}>{day.split('-').reverse().join('/')}</option>)}</select></label>
-      <div className="vehicle-swap-pair">{[[first, setFirst, 'Primer vehículo'], [second, setSecond, 'Segundo vehículo']].map(([value, setter, label]) => <label key={label}>{label}<select value={value} onChange={event => { setter(event.target.value); setError('') }}>{vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicleLabel(vehicle)}</option>)}</select></label>)}</div>
+      <div className="vehicle-swap-pair">{[[first, setFirst, 'Primer vehículo'], [second, setSecond, 'Segundo vehículo']].map(([value, setter, label]) => <label key={label}>{label}<AlphabeticalSelect value={value} onChange={event => { setter(event.target.value); setError('') }}>{vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicleLabel(vehicle)}</option>)}</AlphabeticalSelect></label>)}</div>
       {first !== second && records.every(Boolean) && <p className="vehicle-swap-preview">{records.map((record, index) => <span key={record.id}><b>{vehicleLabel(vehicles.find(vehicle => String(vehicle.id) === String(record.vehicleId)))}</b>: {record.technicians?.[0] || 'Sin responsable'} → <strong>{records[1 - index].technicians?.[0] || 'Sin responsable'}</strong></span>)}</p>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <button title="Confirmá el intercambio de responsables para el viernes seleccionado." type="button" className="primary" disabled={!friday || first === second} onClick={save}>{busy ? 'Guardando intercambio…' : 'Confirmar intercambio'}</button>

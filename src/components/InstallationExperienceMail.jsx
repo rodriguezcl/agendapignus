@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import { usePermissions } from '../presentation/contexts/permissions-context.jsx'
 import { requestJson } from '../infrastructure/http/json-request.mjs'
@@ -83,7 +84,7 @@ function ManualContactItem({item,onSaved,onBusyChange,canManage}) {
     <dl><div><dt>Teléfono</dt><dd>{item.phone||'Sin registrar: consultá la ficha del cliente.'}</dd></div><div><dt>Aviso generado</dt><dd>{date(item.createdAt)}</dd></div></dl>
     {item.status==='needs_action'&&<p>No hay un correo registrado. Contactá al cliente por teléfono o WhatsApp para ofrecerle coordinar una nueva fecha.</p>}
     {canManage&&item.status==='needs_action'&&<form onSubmit={submit}>
-      <label>Medio de contacto<select value={contactChannel} disabled={busy} onChange={event=>setContactChannel(event.target.value)}><option value="phone">Teléfono</option><option value="whatsapp">WhatsApp</option></select></label>
+      <label>Medio de contacto<AlphabeticalSelect value={contactChannel} disabled={busy} onChange={event=>setContactChannel(event.target.value)}><option value="phone">Teléfono</option><option value="whatsapp">WhatsApp</option></AlphabeticalSelect></label>
       <label className="experience-mail-verify"><input type="checkbox" checked={verified} disabled={busy} onChange={event=>setVerified(event.target.checked)}/>Contacté al cliente para ofrecerle coordinar una nueva fecha.</label>
       <button type="submit" className="primary" disabled={busy||!verified}>{busy?'Guardando…':'Marcar como gestionado'}</button>
     </form>}

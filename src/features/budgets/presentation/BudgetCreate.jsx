@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useMemo, useRef, useState } from 'react'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
@@ -71,10 +72,10 @@ export default function BudgetCreate({ customers, assignees, serviceTypes, api, 
       </div>
       <div className="budget-field">
         <label htmlFor="budget-service-type">Tipo de servicio</label>
-        <select id="budget-service-type" required value={serviceId} disabled={busy || !serviceTypes.length} onChange={event => setServiceId(event.target.value)}>
+        <AlphabeticalSelect id="budget-service-type" required value={serviceId} disabled={busy || !serviceTypes.length} onChange={event => setServiceId(event.target.value)}>
           <option value="">Seleccioná el tipo de servicio</option>
           {serviceTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
-        </select>
+        </AlphabeticalSelect>
         {!serviceTypes.length && <small>No hay tipos de servicio activos en el catálogo.</small>}
       </div>
       <label className="budget-field">Observaciones

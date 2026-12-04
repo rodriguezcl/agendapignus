@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import assignmentModel from '../../../../api/_lib/reschedule-assignment-model.cjs'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
@@ -67,12 +68,12 @@ export default function RescheduleAssignment({ record, assign, disabled, onBusyC
       </button>}
     </div> : <form onSubmit={save}>
       <label>Responsable de la reprogramación
-        <select value={selected} disabled={disabled || !options} onChange={event => { setSelected(event.target.value); setError('') }}>
+        <AlphabeticalSelect value={selected} disabled={disabled || !options} onChange={event => { setSelected(event.target.value); setError('') }}>
           <option value="">Sin asignar</option>
           {options?.assigneeId && !candidates.some(person => String(person.id) === options.assigneeId) &&
             <option value={options.assigneeId} disabled>{assignment?.name || 'Responsable actual'} (fuera de la lista)</option>}
           {candidates.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
-        </select>
+        </AlphabeticalSelect>
       </label>
       <small>{loading ? 'Cargando responsables…' : options && !candidates.length ? 'No hay responsables disponibles para este servicio.' :
         'Al asignar un responsable, solo esa persona verá el aviso en la campana.'}</small>

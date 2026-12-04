@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, {useEffect, useState} from 'react'
 import {requestJson} from '../../infrastructure/http/json-request.mjs'
 import {usePermissions} from '../../presentation/contexts/permissions-context.jsx'
@@ -15,7 +16,7 @@ export default function LegacyRegistration({item, onOpenService, onOpenTicket, o
     {item.email&&<p>Correo del formulario: <strong>{item.email}</strong></p>}
     {item.match==='email'&&<p role="status">Coincidencia única de correo y tipo de formulario. Verificá el servicio y confirmá la vinculación; todavía no se modificó el ticket.</p>}
     {item.status==='cancelled'?<p>La instalación está cancelada. El registro se conserva como historial.</p>:item.status==='reviewed'?<p>{item.serviceId?'El formulario está registrado y el servicio tiene una cuenta vinculada.':'El aviso de Google fue resuelto. Consultá su historial para revisar la gestión.'}</p>:<p>La gestión seguirá pendiente hasta vincular el formulario con el servicio y completar la vinculación del PIG.</p>}
-    {item.tickets?.length>1&&<label>Aviso de Google<select disabled={busy} value={ticketId} onChange={e=>setTicketId(e.target.value)}>{item.tickets.map(t=><option key={t.id} value={t.id}>Ticket#{t.number} · {t.status}</option>)}</select></label>}
+    {item.tickets?.length>1&&<label>Aviso de Google<AlphabeticalSelect disabled={busy} value={ticketId} onChange={e=>setTicketId(e.target.value)}>{item.tickets.map(t=><option key={t.id} value={t.id}>Ticket#{t.number} · {t.status}</option>)}</AlphabeticalSelect></label>}
     {error&&<p role="alert">{error} <button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Reintentar</button></p>}
     {ticketId&&!ticket&&!error&&<p role="status">Consultando aviso…</p>}
     {ticket&&item.status!=='cancelled'&&<RegistrationFormPanel key={ticket.id+':'+ticket.version} ticket={ticket} suggestedServiceId={item.serviceId} can={can} onBusyChange={value=>{setBusy(value);onBusyChange?.(value)}} onSaved={()=>{setRetry(n=>n+1);window.dispatchEvent(new Event('registration-changed'));onChanged?.()}} />}

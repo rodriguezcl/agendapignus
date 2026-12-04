@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useState } from 'react'
 import ModuleIntroduction from '../../../components/ModuleIntroduction.jsx'
 import Icon from '../../../components/ui/Icon.jsx'
@@ -60,9 +61,9 @@ export default function Budgets({ initialRequestId = '', sourceTicket, openReque
     <ModuleIntroduction><p>Solicitá presupuestos y consultá los documentos que cargaron los responsables.</p></ModuleIntroduction>
     <div className="budgets-toolbar">
       <label className="budget-field">Estado
-        <select aria-label="Estado de la solicitud" value={filter} onChange={event => setFilter(event.target.value)}>
+        <AlphabeticalSelect aria-label="Estado de la solicitud" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="">Todas las solicitudes</option><option value="pending">Pendientes</option><option value="processed">Procesadas</option>
-        </select>
+        </AlphabeticalSelect>
       </label>
       <div className="budget-actions">
         <button type="button" className="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}><Icon name="refresh" />Actualizar</button>

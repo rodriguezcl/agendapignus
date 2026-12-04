@@ -527,7 +527,7 @@ test('la evolución anual reserva espacio para valores y separa la leyenda', () 
 test('configura formulario, forma de pago y monto según el servicio', async () => {
   const source = frontendSource()
   const { PAYMENT_OPTIONS } = await import('../src/features/services/application/service-fields.mjs')
-  assert.deepEqual(PAYMENT_OPTIONS, ['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'ECHEQ', 'A confirmar', 'No aplica'])
+  assert.deepEqual(PAYMENT_OPTIONS, ['A confirmar', 'Crédito', 'Débito', 'ECHEQ', 'Efectivo', 'No aplica', 'Transferencia'])
   assert.match(source, /form: alarmInstallation \|\| ownershipChange/)
   assert.match(source, /!\['A confirmar', 'No aplica'\]\.includes\(paymentMethod\)/)
   assert.match(source, /task\.paymentMethod !== 'No aplica'/)

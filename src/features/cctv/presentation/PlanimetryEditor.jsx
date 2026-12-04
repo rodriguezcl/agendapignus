@@ -1,3 +1,4 @@
+import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import schema from '../../../../shared/cctv-schema.cjs'
 import { defaultDrawing, drawingLayers, drawingPoint, drawingSvg, isSegment, moveDrawingElement, removeDrawingElement, segmentBounds, segmentStyles, symbolPath } from '../domain/planimetry.mjs'
@@ -145,14 +146,14 @@ export function PlanimetryEditor({ value, equipment = [], onChange, readOnly = f
   }
   return <section className="cctv-plan-editor" aria-label="Editor de planimetría">
     {!readOnly && <label className="cctv-plan-inventory">Equipo de la ficha técnica
-      <select aria-label="Equipo de la ficha técnica" value={placementId} disabled={disabled || !equipment.length || drawing.elements.length >= schema.MAX_DRAWING_ELEMENTS}
+      <AlphabeticalSelect aria-label="Equipo de la ficha técnica" value={placementId} disabled={disabled || !equipment.length || drawing.elements.length >= schema.MAX_DRAWING_ELEMENTS}
         onChange={event => changeTool(event.target.value ? 'inventory' : 'select', event.target.value)}>
         <option value="">{equipment.length ? 'Elegí un equipo para ubicar en el plano' : 'Todavía no hay equipos guardados en esta cuenta'}</option>
         {equipment.map(item => {
           const available = availableUnits(item)
           return <option key={item.id} value={item.id} disabled={!available}>{inventoryLabel(item)} · {available} de {item.quantity ?? 1} por ubicar</option>
         })}
-      </select>
+      </AlphabeticalSelect>
     </label>}
     {!readOnly && error && <p role="status">No se pudo actualizar el catálogo de productos. Los equipos de la ficha técnica siguen disponibles.</p>}
     {!readOnly && equipment.length > 0 && <ProductPhotos catalog={catalog} selected={placementItem} choices={equipment}
