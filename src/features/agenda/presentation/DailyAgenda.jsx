@@ -47,7 +47,7 @@ import ServiceTypesField from "../../../components/ServiceTypesField.jsx";
 import ServiceMaterialsField from './ServiceMaterialsField.jsx'
 import { Preview } from "../../../presentation/components/AgendaPreview.jsx";
 
-export function Agenda({ navigationGuardRef, persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady, authUser }) {
+export function Agenda({ navigationGuardRef, persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady, authUser }) {
   const SERVICES = sortServicesAlphabetically(services.filter(service => service.status === 'Activo')).map(service => service.name)
   useEffect(() => {
     const tasks = teams.flatMap(team => team.tasks || [])
@@ -76,12 +76,12 @@ export function Agenda({ navigationGuardRef, persistWeeklyService, persistAgenda
   const chooseCustomer = (ti, i, value) => { const c = customers.find(x => x.account === value || x.name === value || `${x.name} · ${x.account}` === value); updateTask(ti, i, c ? { client: c.name, address: c.address, phone: c.phone } : { client: value }) }
   const toggleTech = (ti, name) => setTeams(prev => prev.map((t, i) => i !== ti ? t : { ...t, members: t.members.includes(name) ? t.members.filter(x => x !== name) : [...t.members, name] }))
   const addTask = ti => setTeams(prev => prev.map((t, i) => i === ti ? { ...t, tasks: [...t.tasks, blankTask()] } : t))
-  return <AgendaLayout navigationGuardRef={navigationGuardRef} {...{ persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }} />
+  return <AgendaLayout navigationGuardRef={navigationGuardRef} {...{ persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }} />
 
 }
 
-export function AgendaLayout({ navigationGuardRef, persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }) {
-  return <AgendaWorkspace navigationGuardRef={navigationGuardRef} {...{ persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }} />
+export function AgendaLayout({ navigationGuardRef, persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }) {
+  return <AgendaWorkspace navigationGuardRef={navigationGuardRef} {...{ persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }} />
 
 
 }
@@ -137,9 +137,9 @@ export function HistoricalServiceFields({ pastService }) {
     ].map(([title, fields]) => <section className="past-detail-section" key={title}><h3>{title}</h3><dl className="past-detail-fields">{fields.map(([label, value]) => <div key={label} className={['Detalle / observaciones', 'Informe técnico'].includes(label) ? 'past-field-wide' : ['Dirección', 'Técnicos asignados'].includes(label) ? 'past-field-double' : ''}><dt>{label}</dt><dd className={['Monto', 'Abono mensual'].includes(label) ? 'past-field-money' : ''}>{value === '' || value == null ? <span className="past-field-empty">Sin información</span> : String(value)}</dd></div>)}</dl></section>)}<ServiceMaterialsSummary materials={pastService.materials} orderReference={serviceOrderReference(pastService.id, pastService.sourceTaskId)}>{legacyDetails(pastService)}</ServiceMaterialsSummary><ServicePhoto record={pastService} className="history-service-photo" /></>
 }
 
-export function AgendaWorkspace({ navigationGuardRef, persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }) {
+export function AgendaWorkspace({ navigationGuardRef, persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }) {
   if (String(date || '') < currentLocalDate()) return <HistoricalDailyAgenda {...{ date, setDate, weekly, history }} />
-  return <AgendaWorkspaceForm navigationGuardRef={navigationGuardRef} {...{ persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }} />
+  return <AgendaWorkspaceForm navigationGuardRef={navigationGuardRef} {...{ persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }} />
 
 
 }
@@ -163,7 +163,7 @@ export function DailyCustomerField({ task, customers, teamIndex, taskIndex, onTe
   />
 }
 
-export function AgendaWorkspaceForm({ navigationGuardRef, persistWeeklyService, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }) {
+export function AgendaWorkspaceForm({ navigationGuardRef, persistWeeklyService, persistWeeklyConfiguration, persistAgendaRecords, date, setDate, teams, setTeams, activeTechs, customers, setCustomers, services, history, setHistory, updateTask, setNotice, weekly, setWeekly, databaseReady }) {
   const pausedControl = (task, day, records) => controlPause.hiddenAgendaControl(historyRecordForTask(task, day, records) || task, weekly)
   const taskForScheduleOccupancy = (task, day, records) => pausedControl(task, day, records) ? null : baseTaskForScheduleOccupancy(task, day, records)
 
@@ -988,7 +988,7 @@ export function AgendaWorkspaceForm({ navigationGuardRef, persistWeeklyService, 
   }
   if (holidayCalendarUnavailable || holidayBlocked) {
     const closedHoliday = holiday && holidayDecision?.status === 'closed'
-    return <><div className="module-intro"><ModuleIntroduction><p className="eyebrow">PLANIFICACIÓN DIARIA</p><h1>{closedHoliday ? 'Agenda del feriado bloqueada' : 'Organizá los trabajos del día'}</h1><p>{closedHoliday ? `${holiday.name} fue definido como día no operativo y no admite servicios.` : 'La disponibilidad se habilita después de verificar el calendario laboral.'}</p></ModuleIntroduction></div><div className="agenda-toolbar"><label><RequiredLabel>Fecha de trabajo</RequiredLabel><input required type="date" value={date} onChange={event => setDate(event.target.value)} /></label><span>{prettyDate(date)}</span></div>{holidayCalendar.loading ? <div className="holiday-calendar-state"><span className="loading-spinner" />Verificando feriados nacionales…</div> : holidayCalendar.error ? <div className="holiday-calendar-state error"><Icon name="alert" /><div><b>No se pudo verificar el calendario nacional</b><p>{holidayCalendar.error}</p></div><button title="Recargá la página para volver a intentar la conexión; los datos no guardados pueden perderse." className="secondary" onClick={() => window.location.reload()}>Reintentar</button></div> : <HolidayDecisionPanel holiday={holiday} decision={holidayDecision} canDecide={isGranular(authUser) ? can('weekly.holidays') : authUser?.roleCode === 'administrator'} onDecision={status => recordHolidayDecision(setWeekly, setNotice, date, holiday, status, { weekly, history, setHistory, holidays: holidayCalendar.records })} />}</>
+    return <><div className="module-intro"><ModuleIntroduction><p className="eyebrow">PLANIFICACIÓN DIARIA</p><h1>{closedHoliday ? 'Agenda del feriado bloqueada' : 'Organizá los trabajos del día'}</h1><p>{closedHoliday ? `${holiday.name} fue definido como día no operativo y no admite servicios.` : 'La disponibilidad se habilita después de verificar el calendario laboral.'}</p></ModuleIntroduction></div><div className="agenda-toolbar"><label><RequiredLabel>Fecha de trabajo</RequiredLabel><input required type="date" value={date} onChange={event => setDate(event.target.value)} /></label><span>{prettyDate(date)}</span></div>{holidayCalendar.loading ? <div className="holiday-calendar-state"><span className="loading-spinner" />Verificando feriados nacionales…</div> : holidayCalendar.error ? <div className="holiday-calendar-state error"><Icon name="alert" /><div><b>No se pudo verificar el calendario nacional</b><p>{holidayCalendar.error}</p></div><button title="Recargá la página para volver a intentar la conexión; los datos no guardados pueden perderse." className="secondary" onClick={() => window.location.reload()}>Reintentar</button></div> : <HolidayDecisionPanel holiday={holiday} decision={holidayDecision} canDecide={Boolean(persistWeeklyConfiguration) && can('weekly.holidays')} onDecision={status => recordHolidayDecision(persistWeeklyConfiguration, setNotice, date, holiday, status, { user: authUser })} />}</>
   }
   if (advancedGuard) {
     return <><div className="module-intro"><ModuleIntroduction><p className="eyebrow">PLANIFICACIÓN DIARIA</p><h1>Agenda del sábado bloqueada</h1><p>La guardia de fin de semana ya fue cubierta el viernes y no admite nuevos equipos, técnicos ni servicios.</p></ModuleIntroduction></div><div className="agenda-toolbar"><label><RequiredLabel>Fecha de trabajo</RequiredLabel><input required type="date" value={date} onChange={event => setDate(event.target.value)} /></label><span>{prettyDate(date)}</span></div><p className={`weekly-guard-advanced ${advancedGuard.hasSaturdayConflict ? 'has-conflict' : ''}`}><Icon name={advancedGuard.hasSaturdayConflict ? 'alert' : 'check'} size={16} /><span>{advancedSaturdayGuardMessage(advancedGuard)}</span></p></>

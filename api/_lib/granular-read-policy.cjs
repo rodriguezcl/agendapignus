@@ -156,8 +156,8 @@ function granularVisibleState(state, user) {
         ...(any(user, ['weekly.monthlyTeams.read', 'weekly.monthlyHours.read', 'weekly.monthlyVehicles.read']) ? { configurationHistory: config.configurationHistory } : {})
       }]))
     } else if (key === '_annualGuards') weekly[key] = can('weekly.guards.read') ? value : Object.fromEntries(Object.entries(value || {}).map(([year, config]) => [year, { startDate: config.startDate, rotation: config.rotation, effectiveFrom: config.effectiveFrom, previousRotations: config.previousRotations }]))
-    else if (key === '_holidayOverrides') weekly[key] = value
   }
+  if (any(user, ['weekly.view', 'agenda.view']) && state.agenda?.weekly?._holidayOverrides) weekly._holidayOverrides = state.agenda.weekly._holidayOverrides
   // Planning needs the applicable workday to validate a proposed appointment.
   if (any(user, ['weekly.view', 'agenda.view', 'settings.workday.read']) && state.agenda?.weekly?._workday) weekly._workday = state.agenda.weekly._workday
   if (any(user, ['planning.freeze', 'settings.frozenMonths']) && state.agenda?.weekly?._frozenMonthOptions) weekly._frozenMonthOptions = state.agenda.weekly._frozenMonthOptions

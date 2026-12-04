@@ -19,36 +19,38 @@ export const nextLiveScheduleMinute = (now = new Date()) => {
   return Math.ceil(elapsed / 15) * 15
 }
 
-export function recordHolidayDecision(setWeekly, setNotice, date, holiday, status, { weekly = {}, history = [], setHistory, holidays = [] } = {}) {
-  const user = globalThis.__pignusCurrentUser
-  if (user?.roleCode !== 'administrator') {
-    setNotice('Solamente un administrador puede definir la operación durante un feriado.')
-    return
-  }
-  let nextWeekly = {
-    ...weekly,
-    _holidayOverrides: {
-      ...(weekly?._holidayOverrides || {}),
-      [date]: {
-        ...(weekly?._holidayOverrides?.[date] || {}),
-        status,
-        holidayName: holiday?.name || 'Feriado nacional',
-        decidedAt: new Date().toISOString(),
-        decidedById: user.id,
-        decidedByName: user.name
-      }
-    }
-  }
-  const sourceHistory = history || globalThis.__pignusHistory || []
-  let rescheduledHistory
-  try { rescheduledHistory = rescheduleVehicleControlRecords(sourceHistory, { holidays, weekly: nextWeekly, holidayOverrides: nextWeekly._holidayOverrides, fromDate: currentLocalDate() }) }
-  catch (error) { setNotice(error.message); return }
-  const movedControls = sourceHistory.map((record, index) => ({ before: record, after: rescheduledHistory[index] })).filter(({ before, after }) => before?.vehicleControl && (before.date !== after.date || before.time !== after.time))
-  movedControls.forEach(({ before, after }) => { nextWeekly = moveRecordInWeeklyAgenda(nextWeekly, after, after.date, before.date) })
-  setWeekly(nextWeekly)
-  const replaceHistory = setHistory || globalThis.__pignusSetHistory
-  if (replaceHistory) replaceHistory(previous => rescheduleVehicleControlRecords(previous, { holidays, weekly: nextWeekly, holidayOverrides: nextWeekly._holidayOverrides, fromDate: currentLocalDate() }))
-  const controlNotice = movedControls.length ? ` Se reprogramaron ${movedControls.length} control(es) vehicular(es) pendiente(s) al último día operativo anterior.` : ''
+export function applyHolidayOverrides(snapshot, overrides, fromDate) {
+  let weekly = { ...snapshot.agenda?.weekly, _holidayOverrides: overrides }
+  const sourceHistory = snapshot.history || []
+  const history = rescheduleVehicleControlRecords(sourceHistory, { weekly, fromDate })
+  const changedDays = new Set()
+  let movedControls = 0
+  sourceHistory.forEach((before, index) => {
+    const after = history[index]
+    if (!before.vehicleControl || (before.date === after.date && before.time === after.time)) return
+    weekly = moveRecordInWeeklyAgenda(weekly, after, after.date, before.date)
+    changedDays.add(before.date)
+    changedDays.add(after.date)
+    movedControls += 1
+  })
+  const agenda = { ...snapshot.agenda, weekly }
+  if (changedDays.has(agenda.date) && weekly[agenda.date]) agenda.teams = weekly[agenda.date].teams
+  return { state: { ...snapshot, agenda, history }, movedControls }
+}
+
+export async function recordHolidayDecision(persist, setNotice, date, holiday, status, { user, today = currentLocalDate(), now = new Date().toISOString() }) {
+  if (!persist) throw new Error('Esperá a que termine de cargar la agenda.')
+  if (!['working', 'closed'].includes(status) || !holiday || holiday.date !== date || !user?.id) throw new Error('No se pudo identificar el feriado o la sesión.')
+  let movedControls = 0
+  await persist(snapshot => {
+    const overrides = snapshot.agenda?.weekly?._holidayOverrides || {}
+    const result = applyHolidayOverrides(snapshot, { ...overrides, [date]: {
+      ...overrides[date], status, holidayName: holiday.name || 'Feriado nacional', decidedAt: now, decidedById: user.id, decidedByName: user.name
+    } }, today)
+    movedControls = result.movedControls
+    return result.state
+  })
+  const controlNotice = movedControls ? ` Se reprogramaron ${movedControls} control(es) vehicular(es) pendiente(s) al último día operativo anterior.` : ''
   setNotice(`${status === 'working' ? `${prettyDate(date)} quedó habilitado como día laboral.` : `${prettyDate(date)} quedó definido como día no operativo.`}${controlNotice}`)
 }
 

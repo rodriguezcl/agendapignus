@@ -2,6 +2,44 @@ const { frontendSource } = require('./helpers/frontend-source.cjs')
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
+test('el día laboral se confirma después de guardar y conserva el martes y los servicios', async () => {
+  const { recordHolidayDecision } = await import('../src/features/agenda/application/agenda-model.mjs')
+  const { stateOperations } = await import('../src/features/state/application/state-operations.mjs')
+  const monday = '2026-12-07', tuesday = '2026-12-08'
+  const closed = { status: 'closed', decidedById: 'admin' }
+  const record = { id: 'work-1', date: monday, status: 'Pendiente' }
+  const state = { agenda: { date: monday, teams: [], weekly: { _holidayOverrides: { [tuesday]: closed }, [monday]: { teams: [] } } }, history: [record] }
+  const holiday = { date: monday, name: 'Puente turístico no laborable' }
+  const options = { user: { id: 'admin', name: 'Administración' }, today: '2026-12-04', now: '2026-12-04T13:00:00Z' }
+  const notices = []
+  let next, confirmWrite
+  const save = recordHolidayDecision(build => {
+    next = build(state)
+    return new Promise(resolve => { confirmWrite = resolve })
+  }, message => notices.push(message), monday, holiday, 'working', options)
+  assert.deepEqual(notices, [])
+  assert.equal(state.agenda.weekly._holidayOverrides[monday], undefined)
+  assert.equal(next.agenda.weekly._holidayOverrides[monday].status, 'working')
+  assert.strictEqual(next.agenda.weekly._holidayOverrides[tuesday], closed)
+  assert.strictEqual(next.history[0], record)
+  assert.deepEqual(stateOperations(state, next).map(operation => operation.path), [['agenda', 'weekly', '_holidayOverrides', monday]])
+  confirmWrite()
+  await save
+  assert.match(notices[0], /quedó habilitado como día laboral/)
+  await assert.rejects(recordHolidayDecision(async () => { throw new Error('Se perdió la conexión') }, message => notices.push(message), monday, holiday, 'working', options), /Se perdió la conexión/)
+  assert.equal(notices.length, 1)
+})
+
+test('el servidor comparte las mismas decisiones con Agenda semanal y con Agenda diaria', () => {
+  const { granularVisibleState } = require('../api/_lib/granular-read-policy.cjs')
+  const overrides = { '2026-12-07': { status: 'working' }, '2026-12-08': { status: 'closed' } }
+  const state = { agenda: { weekly: { _holidayOverrides: overrides } } }
+  for (const view of ['weekly.view', 'agenda.view']) {
+    const user = { id: 'reader', roleCode: 'operator', permissions: { __catalogV2: true, [view]: true } }
+    assert.deepEqual(granularVisibleState(state, user).agenda.weekly._holidayOverrides, overrides)
+  }
+})
+
 test('normaliza feriados argentinos conservando fecha, motivo y tipo', () => {
   const { normalizeArgentinaData } = require('../api/_lib/holidays.cjs')
   assert.deepEqual(normalizeArgentinaData([
