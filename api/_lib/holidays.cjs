@@ -156,8 +156,13 @@ async function fetchNationalHolidays(year, fetchImpl = globalThis.fetch) {
     signal => fetchJson(`https://api.argentinadatos.com/v1/feriados/${year}`, fetchImpl, PROVIDER_TIMEOUT_MS, signal).then(normalizeArgentinaData),
     signal => fetchJson(`https://nagerholidays.com/api/v4/Holidays/AR/${year}`, fetchImpl, PROVIDER_TIMEOUT_MS, signal).then(normalizeNagerData)
   ])
-  const availableRecords = records.length ? records : localHolidayFallback(year)
-  const unique = [...new Map(availableRecords.map(record => [record.date, record])).values()].sort((left, right) => left.date.localeCompare(right.date))
+  const local = localHolidayFallback(year)
+  const availableRecords = new Map((records.length ? records : local).map(record => [record.date, record]))
+  // Some providers omit the non-working days designated for tourism entirely.
+  for (const bridge of local.filter(record => record.type === 'puente')) {
+    availableRecords.set(bridge.date, bridge)
+  }
+  const unique = [...availableRecords.values()].sort((left, right) => left.date.localeCompare(right.date))
   holidayCache.set(year, { records: unique, expiresAt: Date.now() + CACHE_TTL_MS })
   return unique
 }

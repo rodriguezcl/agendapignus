@@ -74,6 +74,16 @@ test('descarta calendarios anteriores que pueden contener nombres en inglés', a
   assert.deepEqual(readNationalHolidayCache(['2026'], storage, 1000), { complete: false, records: [] })
 })
 
+test('descarta la caché anterior que podía omitir los días turísticos', async () => {
+  const { readNationalHolidayCache } = await import('../src/holidays.mjs')
+  const storage = {
+    getItem: key => key === 'pignus-national-holidays-v2-es:2026'
+      ? JSON.stringify({ expiresAt: 999999, records: [{ date: '2026-12-08', name: 'Inmaculada Concepción' }] })
+      : null
+  }
+  assert.deepEqual(readNationalHolidayCache(['2026'], storage, 1000), { complete: false, records: [] })
+})
+
 test('el respaldo local 2026 incluye feriados móviles y puentes oficiales', () => {
   const { localHolidayFallback } = require('../api/_lib/holidays.cjs')
   const holidays = localHolidayFallback(2026)
@@ -90,6 +100,17 @@ test('la agenda recibe el respaldo local cuando fallan todos los proveedores ext
   assert.ok(holidays.length >= 16)
   assert.ok(holidays.some(record => record.date === '2027-01-01'))
   assert.ok(holidays.some(record => record.name === 'Viernes Santo'))
+})
+
+test('la fuente de respaldo conserva los tres días turísticos de 2026 aunque no los incluya', async () => {
+  const { fetchNationalHolidays } = require('../api/_lib/holidays.cjs')
+  const fetchWithoutBridges = async url => {
+    if (url.includes('argentinadatos')) throw new Error('Proveedor no disponible')
+    return { ok: true, json: async () => [{ date: '2026-12-08', name: 'Immaculate Conception Day' }] }
+  }
+  const holidays = await fetchNationalHolidays(2026, fetchWithoutBridges)
+  assert.deepEqual(holidays.filter(item => item.type === 'puente').map(item => item.date), ['2026-03-23', '2026-07-10', '2026-12-07'])
+  assert.equal(holidays.find(item => item.date === '2026-12-08').name, 'Día de la Inmaculada Concepción de María')
 })
 
 test('la consulta usa la primera fuente de feriados disponible sin esperar a la más lenta', async () => {
@@ -126,6 +147,24 @@ test('un feriado queda bloqueado hasta la decisión administrativa', async () =>
   const decision = holidayDecisionForDate(weekly, '2026-12-08')
   assert.equal(holidayIsBlocked(holiday, decision), false)
   assert.equal(holidayDecisionLabel(decision), 'Día laboral habilitado')
+})
+
+test('la decisión y el nombre guardados se muestran aunque cada navegador tenga otro calendario', async () => {
+  const { holidayDecisionForDate, holidayForDate, holidayIsBlocked } = await import('../src/holidays.mjs')
+  const monday = '2026-12-07', tuesday = '2026-12-08'
+  const weekly = { _holidayOverrides: {
+    [monday]: { status: 'working', holidayName: 'Puente turístico no laborable' },
+    [tuesday]: { status: 'closed', holidayName: 'Inmaculada Concepción' }
+  } }
+  for (const records of [[], [{ date: monday, name: 'Otro nombre' }, { date: tuesday, name: 'Otro nombre' }]]) {
+    for (const [date, blocked] of [[monday, false], [tuesday, true]]) {
+      const decision = holidayDecisionForDate(weekly, date)
+      const holiday = holidayForDate(records, date, weekly)
+      assert.equal(holiday.name, decision.holidayName)
+      assert.equal(holidayIsBlocked(holiday, decision), blocked)
+    }
+  }
+  assert.equal(holidayForDate([], '2026-12-09', weekly), null)
 })
 
 test('Agenda del día no sincroniza ni guarda un feriado no operativo', () => {

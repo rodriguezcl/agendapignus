@@ -1,7 +1,12 @@
 import { applyHolidayOverrides } from '../../features/agenda/application/agenda-model.mjs'
-export const holidayForDate = (records, date, weekly = {}) => (records || []).find(record => record.date === date) || (weekly._holidayOverrides?.[date]?.transferredFrom ? { date, name: weekly._holidayOverrides[date].holidayName } : null)
-
 export const holidayDecisionForDate = (weekly, date) => weekly?._holidayOverrides?.[date] || null
+
+export function holidayForDate(records, date, weekly = {}) {
+  const record = (records || []).find(item => item.date === date) || null
+  const decision = holidayDecisionForDate(weekly, date)
+  if (decision?.status !== 'working' && decision?.status !== 'closed' && !decision?.transferredFrom) return record
+  return { ...record, date, name: decision.holidayName || record?.name || 'Feriado nacional' }
+}
 
 export const holidayIsBlocked = (holiday, decision) => decision?.status === 'closed' || Boolean(holiday) && decision?.status !== 'working'
 
