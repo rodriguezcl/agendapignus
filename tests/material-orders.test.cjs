@@ -26,10 +26,24 @@ for (const kind of ['db', 'sql']) {
       t.after(() => pg.close())
     }
     const state = fixture()
-    const request = (user = admin, input, service) => materialOrdersRequest({ connection, kind, user, method: input ? 'POST' : 'GET', input, service, readState: () => state })
+    const request = (user = admin, input, service, notice) => materialOrdersRequest({ connection, kind, user, method: input ? 'POST' : 'GET', input, service, notice, readState: () => state })
+    const notices = user => request(user, undefined, undefined, true)
     const initial = await request()
     assert.deepEqual(initial.pending.map(row => row.quantity), [2, 2])
     assert.ok(initial.pending.every(row => row.canOrder))
+    const [notice] = (await notices()).items
+    assert.equal(notice.title, 'Materiales pendientes de pedir')
+    assert.equal(notice.detail, 'Quedan 4 unidades por pedir al proveedor.')
+    assert.deepEqual(notice.target, { type: 'material-orders' })
+    assert.equal(notice.soundKeys.length, 2)
+    assert.ok(!JSON.stringify(notice).includes('Cliente'))
+    assert.deepEqual(await notices(reader), { items: [] })
+    const scoped = { ...reader, permissions: { ...reader.permissions, 'planning.edit': true, 'scope.services.write.assigned': true } }
+    const [scopedNotice] = (await notices(scoped)).items
+    assert.equal(scopedNotice.detail, 'Quedan 2 unidades por pedir al proveedor.')
+    assert.equal(scopedNotice.soundKeys.length, 1)
+    assert.ok(notice.soundKeys.includes(scopedNotice.soundKeys[0]))
+    assert.deepEqual(await notices({ ...scoped, permissions: { ...scoped.permissions, 'notifications.materialOrders': false } }), { items: [] })
     const input = { number: 'IR-751', items: postItems(initial.pending), commandId: 'original' }
     await assert.rejects(request(reader, input), error => error.statusCode === 403)
     await assert.rejects(request(admin, { ...input, items: [...input.items.slice(0, 1), { ...input.items[1], quantity: 1 }] }), conflict)
@@ -41,6 +55,7 @@ for (const kind of ['db', 'sql']) {
     assert.ok(conflict([left, right].find(result => result.status === 'rejected').reason))
     const registered = succeeded[0].value
     assert.deepEqual(registered.pending, [])
+    assert.deepEqual(await notices(), { items: [] })
     assert.equal(registered.orders[0].number, 'IR-751')
     assert.deepEqual(registered.orders[0].items.map(row => row.quantity), [2, 2])
     assert.deepEqual((await request(reader)).orders[0].items.map(item => item.client), ['Cliente a'])
@@ -60,9 +75,11 @@ for (const kind of ['db', 'sql']) {
     state.history[0].materials[0].stockQuantity = 3
     let updated = await request()
     assert.deepEqual(updated.pending.map(row => row.quantity), [1])
+    assert.equal((await notices()).items[0].detail, 'Queda 1 unidad por pedir al proveedor.')
     assert.equal(updated.orders[0].items[0].quantity, 2)
     updated = await request(admin, { number: 'IR-752', commandId: 'extra', items: postItems(updated.pending) })
     assert.deepEqual(updated.pending, [])
+    assert.deepEqual(await notices(), { items: [] })
     assert.deepEqual(updated.orders.map(order => order.number).sort(), ['IR-751', 'IR-752'])
     assert.deepEqual((await request(admin, undefined, 'history:a')).materials, [
       { productId: 'camera', quantity: 1, stock: 3, numbers: ['IR-751', 'IR-752'] }

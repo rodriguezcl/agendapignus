@@ -70,7 +70,10 @@ async function notificationsFor(sql, state, user, now = new Date()) {
   const registrations=await require('./native-registration.cjs').notices(sql,'sql',state,user)
   const agenda = canPerformTechnicalServices(user)
     ? (await require('./technician-agenda-notices.cjs').readAgendaNotices(sql, 'sql', user.id, now)).notifications : []
-  return [...(await import('../../shared/registration/notifications.mjs')).combineRegistrationNotifications(operational,tickets,registrations), ...agenda]
+  const materials = !technicalOnly && policy.can(user, 'notifications.materialOrders')
+    ? (await require('./material-orders.cjs').materialOrdersRequest({ connection: sql, kind: 'sql', method: 'GET', user, readState: () => state, notice: true }).catch(() => ({ items: [] }))).items
+    : []
+  return [...(await import('../../shared/registration/notifications.mjs')).combineRegistrationNotifications(operational,tickets,registrations), ...agenda, ...materials]
 }
 function currentUser(state, id) {
   const employee = state.employees?.find(item => String(item.id) === String(id) && item.status === 'Activo')

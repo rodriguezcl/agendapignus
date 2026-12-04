@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto')
 const permissions = require('./permission-catalog.cjs')
 const { serviceReadable, serviceWritable } = require('./granular-read-policy.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
@@ -45,7 +46,7 @@ function purchaseInput(input) {
   return { number, items, commandId: input.commandId }
 }
 
-function overview(rows, saved, administrator, focused) {
+function overview(rows, saved, administrator, focused, includeOrders = true) {
   const byKey = new Map(rows.map(row => [row.key, row]))
   for (const row of rows) for (const alias of row.aliases) if (!byKey.has(alias)) byKey.set(alias, row)
   const outstanding = new Map()
@@ -61,7 +62,7 @@ function overview(rows, saved, administrator, focused) {
         previous.numbers.add(order.number)
         outstanding.set(row.key, { quantity: Math.max(0, previous.quantity - received) + item.quantity, stock: item.stock, numbers: previous.numbers })
       }
-      if (focused) continue
+      if (focused || !includeOrders) continue
       const { stock, ...visible } = item
       items.push(visible)
     }
@@ -77,10 +78,26 @@ function overview(rows, saved, administrator, focused) {
   return { pending, orders: orders.reverse() }
 }
 
-async function materialOrdersRequest({ connection, kind, method, user, readState, input, service }) {
+function pendingNotices(rows) {
+  const actionable = rows.filter(row => row.canOrder)
+  if (!actionable.length) return []
+  const units = actionable.reduce((sum, row) => sum + row.quantity, 0)
+  const quantity = units.toLocaleString('es-AR')
+  return [{
+    id: 'material-orders:pending',
+    soundKeys: actionable.map(row => `material-orders:${createHash('sha256').update(row.key).digest('hex')}`),
+    title: 'Materiales pendientes de pedir',
+    detail: units === 1 ? 'Queda 1 unidad por pedir al proveedor.' : `Quedan ${quantity} unidades por pedir al proveedor.`,
+    tone: 'warning', target: { type: 'material-orders' }
+  }]
+}
+
+async function materialOrdersRequest({ connection, kind, method, user, readState, input, service, notice = false }) {
   if (!user?.id) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   user = permissions.permissionSnapshot(user)
   if (!['GET', 'POST'].includes(method)) fail('Acción de materiales no disponible.', 405)
+  const noticeOnly = method === 'GET' && notice && service == null
+  if (noticeOnly && !permissions.can(user, 'notifications.materialOrders')) return { items: [] }
   const focused = method === 'GET' && service != null
   if (!permissions.can(user, 'records.read') || (!focused && !permissions.can(user, 'weekly.view'))) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   if (focused && (typeof service !== 'string' || service.length > 500 || !/^(history|task):.+$/.test(service))) fail('El servicio no es válido.', 400)
@@ -98,12 +115,14 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
     record => serviceReadable(record, user, state),
     { includeSettled: true, service: focused ? service : undefined, canWrite: record => canManage && serviceWritable(record, user, state) })
   if (focused && !rows.length) return { materials: [] }
+  if (noticeOnly && !rows.some(row => row.canOrder && row.quantity > 0)) return { items: [] }
   const admin = permissions.roleCode(user) === 'administrator' && permissions.readScope(user, 'services') === 'all'
   await ensure(connection, pg)
 
   function apply(records) {
     const saved = records.map(record => JSON.parse(record.data))
-    const response = overview(rows, saved, admin && !focused, focused)
+    const response = overview(rows, saved, admin && !focused, focused, !noticeOnly)
+    if (noticeOnly) return { body: { items: pendingNotices(response.pending) } }
     if (focused) return { body: response }
     if (!command) return { body: { ...response, canManage } }
     const existing = records.findIndex(record => record.actor_id === String(user.id) && record.command_id === command.commandId)

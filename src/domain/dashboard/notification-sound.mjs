@@ -1,5 +1,6 @@
 const targetSources = {
   'technician-agenda': 'technicianAgenda',
+  'material-orders': 'materialOrders',
   registration: 'registration',
   'experience-mail': 'experience',
   ticket: 'tickets',
@@ -7,7 +8,7 @@ const targetSources = {
   'alarm-zones-change': 'accountZones',
   'password-reset': 'password'
 }
-const readyByDefault = { operational: true, tickets: true, budgets: true, accountZones: true, password: true, experience: true, registration: true, technicianAgenda: true }
+const readyByDefault = { operational: true, tickets: true, budgets: true, accountZones: true, password: true, experience: true, registration: true, technicianAgenda: true, materialOrders: true }
 export const notificationSource = notice => targetSources[notice.target?.type] || 'operational'
 
 // Track identities, not text or counts: resolving a notice is not a new event.

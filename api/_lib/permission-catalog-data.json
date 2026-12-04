@@ -1901,6 +1901,22 @@
       "sensitive": false
     },
     {
+      "id": "notifications.materialOrders",
+      "label": "Recibir avisos de materiales por pedir",
+      "groups": [
+        "notifications",
+        "weekly"
+      ],
+      "all": [
+        "weekly.view",
+        "records.read",
+        "planning.edit"
+      ],
+      "any": [],
+      "note": "Avisa por los materiales pendientes de los servicios donde el rol puede registrar pedidos.",
+      "sensitive": false
+    },
+    {
       "id": "notifications.reservations",
       "label": "Recibir avisos de reservas pendientes de vincular",
       "groups": [

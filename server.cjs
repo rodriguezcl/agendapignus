@@ -2251,7 +2251,7 @@ const server = http.createServer((req, res) => {
       throw error
     }) : Promise.resolve()
     return input.then(body => materialOrdersRequest({ connection: db, kind: 'db', method: req.method, user, readState, input: body,
-      service: url.searchParams.get('service') })).then(result => send(res, 200, result))
+      service: url.searchParams.get('service'), notice: url.searchParams.get('notice') === '1' })).then(result => send(res, 200, result))
       .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }))
   }
   if (url.pathname === '/api/budgets' || url.pathname.startsWith('/api/budgets/')) {

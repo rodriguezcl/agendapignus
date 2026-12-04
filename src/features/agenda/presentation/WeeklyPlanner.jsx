@@ -283,6 +283,11 @@ export function WeeklyPlanner({ onOpenPlanning, initialAnchor, onAnchorChange, o
   }
   useEffect(() => {
     if (!openRequest) return
+    if (openRequest.materialOrders) {
+      onOpenRequestHandled()
+      if (can('records.read') && can('weekly.view')) setPendingMaterialsOpen(true)
+      return
+    }
     if (openRequest.ticket) {
       onOpenRequestHandled()
       if (!requirePermission('planning.create') || !requirePermission('tickets.linkService')) return
