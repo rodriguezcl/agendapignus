@@ -1,6 +1,7 @@
 import { normalizeServiceName } from "../../../domain/shared/normalization.mjs";
 import { serviceCode, isTrainingService } from "../../../domain/services/service.mjs";
 import { serviceTypesFor, serviceChargesComplete } from "../../../domain/services/multi-service.mjs";
+import { COLLECTION_PAYMENT_METHODS } from "../../../domain/services/payment-methods.mjs";
 import { isEquipmentRetirementName } from "../../../domain/services/equipment-retirement.mjs";
 import { normalizeServiceEstimatedMinutes } from "../../../domain/agenda/service-scheduling.mjs";
 import addressChange from '../../../../api/_lib/address-change.cjs'
@@ -49,7 +50,7 @@ export const PAYMENT_SERVICE_NAMES = new Set([
 
 export const FORM_OPTIONS = ['Completo', 'Incompleto (Abonado completa a mano)']
 
-export const PAYMENT_OPTIONS = ['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'A confirmar', 'No aplica']
+export const PAYMENT_OPTIONS = [...COLLECTION_PAYMENT_METHODS, 'A confirmar', 'No aplica']
 
 export const technicianVisibleServiceExtras = task => {
   const paymentMethod = String(task?.paymentMethod || '').trim()

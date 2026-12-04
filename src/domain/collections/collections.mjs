@@ -1,11 +1,13 @@
 import { serviceRecordFingerprint } from '../history/service-concurrency.mjs'
 import { serviceChargesMatchAmount } from '../services/multi-service.mjs'
+import { COLLECTION_PAYMENT_METHODS, paymentRequiresReceipt } from '../services/payment-methods.mjs'
+
+export { COLLECTION_PAYMENT_METHODS } from '../services/payment-methods.mjs'
 
 // Fixed rollout date agreed with administration. Never use a moving "today"
 // cutoff: an unpaid service must remain visible on subsequent days.
 export const COLLECTIONS_START_DATE = '2026-10-14'
 export const cashRecipients = employees => [...new Set((employees || []).filter(employee => employee.canReceiveCash === true && employee.status === 'Activo').map(employee => employee.name || `${employee.firstName || ''} ${employee.lastName || ''}`.trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'es'))
-export const COLLECTION_PAYMENT_METHODS = ['Efectivo', 'Transferencia', 'Débito', 'Crédito']
 export const collectionMoney = value => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(value) || 0)
 export const collectionConfirmed = record => record?.collection?.status === 'confirmed'
 export const collectionVoided = record => Boolean(record?.collectionCancellation)
@@ -121,8 +123,8 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
   const amount = String(Number(raw))
   const previous = { ...(before.collection?.cashRecipient ? { cashRecipient: before.collection.cashRecipient } : {}), amount: String(before.amount), paymentMethod: before.paymentMethod, status: collectionConfirmed(before) ? 'confirmed' : 'pending' }
   const next = { ...(cashRecipient ? { cashRecipient } : {}), amount, paymentMethod: input.paymentMethod, status: input.action === 'confirm' ? 'confirmed' : previous.status }
-  if (input.action === 'confirm' && next.paymentMethod !== 'Efectivo' && !receipt) fail('Adjuntá el comprobante del pago para confirmar esta cobranza.')
-  if (input.action === 'correct' && collectionConfirmed(before) && next.paymentMethod !== previous.paymentMethod && next.paymentMethod !== 'Efectivo' && !receiptUploaded) fail('Adjuntá un nuevo comprobante que respalde el cambio de medio de pago.')
+  if (input.action === 'confirm' && paymentRequiresReceipt(next.paymentMethod) && !receipt) fail('Adjuntá el comprobante del pago para confirmar esta cobranza.')
+  if (input.action === 'correct' && collectionConfirmed(before) && next.paymentMethod !== previous.paymentMethod && paymentRequiresReceipt(next.paymentMethod) && !receiptUploaded) fail('Adjuntá un nuevo comprobante que respalde el cambio de medio de pago.')
   if (input.action === 'receipt') {
     if (!receiptUploaded || !receipt) fail('Seleccioná el comprobante que querés adjuntar.')
     if (Number(previous.amount) !== Number(amount) || previous.paymentMethod !== next.paymentMethod || (previous.cashRecipient || '') !== cashRecipient) fail('Para cambiar el importe o el medio de pago, usá la rectificación de cobranza.')

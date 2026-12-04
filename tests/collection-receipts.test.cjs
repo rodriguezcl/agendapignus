@@ -51,7 +51,7 @@ async function save(db, store, state, input, user = admin, failAfterFile = false
 test('non-cash confirmation requires server evidence, while cash stays optional and client flags cannot bypass it', async () => {
   const { manageCollection } = await domain
   const state = fixture()
-  for (const paymentMethod of ['Transferencia', 'Débito', 'Crédito']) {
+  for (const paymentMethod of ['Transferencia', 'Débito', 'Crédito', 'ECHEQ']) {
     const input = await command(state, { paymentMethod })
     assert.throws(() => manageCollection(state, input, admin), /Adjuntá el comprobante/)
     assert.throws(() => manageCollection(state, { ...input, receipt: { id: 'fake', exists: true }, receiptUploaded: true, hasReceipt: true }, admin), /Adjuntá el comprobante/)
@@ -64,10 +64,11 @@ test('non-cash confirmation requires server evidence, while cash stays optional 
 test('validated upload commits bytes, receipt metadata and confirmation without binary data in state or audit', async () => {
   const { db, store } = await database()
   try {
-    const state = fixture(), input = await command(state, { receipt: upload() })
+    const state = fixture(), input = await command(state, { paymentMethod: 'ECHEQ', receipt: upload() })
     const original = structuredClone(state)
     const result = await save(db, store, state, input)
     assert.deepEqual(state, original)
+    assert.equal(result.after.paymentMethod, 'ECHEQ')
     const receipt = result.after.collection.receipt
     assert.equal(receipt.name, '.._Comprobante.pdf')
     assert.equal(receipt.uploadedBy, admin.id)

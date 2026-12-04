@@ -7,6 +7,7 @@ import EditorModal from './ui/EditorModal.jsx'
 import Icon from './ui/Icon.jsx'
 import { cashRecipients, COLLECTION_PAYMENT_METHODS, collectionAssignable, collectionBase, collectionConfirmed, collectionVoided, collectionNeedsReview, collectionPending, collectionMoney, collectionRecords, collectionResponsible, collectionServiceResolver } from '../domain/collections/collections.mjs'
 import './collections.css'
+import { paymentRequiresReceipt } from '../domain/services/payment-methods.mjs'
 import { parseCollectionAmount, displayCollectionAmount } from '../domain/collections/collection-amount.mjs'
 import CollectionReceiptField from './CollectionReceiptField.jsx'
 import { collectionSegments } from '../domain/collections/collection-segments.mjs'
@@ -157,7 +158,7 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
   const collectionEvents = [...(record.collectionAssignment?.events || []), ...(record.collection?.events || [])].reverse().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
   const confirmed = collectionConfirmed(record)
   const currentReceipt = record.collection?.receipt
-  const receiptRequired = ['Transferencia', 'Débito', 'Crédito'].includes(method)
+  const receiptRequired = paymentRequiresReceipt(method)
   const needsNewReceipt = confirmed && method !== record.paymentMethod && receiptRequired
   const missingConfirmationReceipt = receiptRequired && !receipt && !currentReceipt
   const missingCorrectionReceipt = needsNewReceipt && !receipt

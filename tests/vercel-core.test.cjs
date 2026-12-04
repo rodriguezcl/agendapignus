@@ -524,13 +524,14 @@ test('la evolución anual reserva espacio para valores y separa la leyenda', () 
   assert.match(styles, /:is\(\.sr-only, \.annual-evolution-data\)\s*\{[\s\S]*?max-width: 1px;/)
 })
 
-test('configura formulario, forma de pago y monto según el servicio', () => {
+test('configura formulario, forma de pago y monto según el servicio', async () => {
   const source = frontendSource()
-  assert.match(source, /PAYMENT_OPTIONS = \['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'A confirmar', 'No aplica'\]/)
+  const { PAYMENT_OPTIONS } = await import('../src/features/services/application/service-fields.mjs')
+  assert.deepEqual(PAYMENT_OPTIONS, ['Efectivo', 'Transferencia', 'Débito', 'Crédito', 'ECHEQ', 'A confirmar', 'No aplica'])
   assert.match(source, /form: alarmInstallation \|\| ownershipChange/)
   assert.match(source, /!\['A confirmar', 'No aplica'\]\.includes\(paymentMethod\)/)
   assert.match(source, /task\.paymentMethod !== 'No aplica'/)
-  assert.match(source, /event\.target\.value === 'No aplica' \? \{ amount: '' \}/)
+  assert.match(source, /event\.target\.value === 'No aplica' \? \{ amount: '', serviceCharges: undefined \}/)
   assert.match(source, /if \(\(key === 'amount' \|\| key === 'monthlyFee'\) && !enabled\) return null/)
   assert.match(source, /amount: paymentMethod && paymentMethod !== 'No aplica' \? task\?\.amount \|\| '' : ''/)
   assert.match(source, /const formatCurrencyAmount = value =>/)
