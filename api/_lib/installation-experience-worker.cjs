@@ -2,7 +2,7 @@ const { emailAddress, classifyDeliveryError, safeMailError } = require('./ticket
 const { message } = require('./installation-experience.cjs')
 const { installationType } = require('./installation-communications.cjs')
 const { ready: experienceReady } = require('./experience-whatsapp.cjs')
-async function processExperienceMail({store,config,readState,smtpFactory=require('./ticket-mail-worker.cjs').createSmtpAdapter,now=Date.now,maxRunMs=10000}) {
+async function processExperienceMail({store,config,readState,smtpFactory=require('./ticket-mail-worker.cjs').createSmtpAdapter,now=Date.now,maxRunMs=10000,reviewAlreadyContacted=async()=>false}) {
   await store.ensure()
   await store.recover(new Date(now()).toISOString())
   await store.reconcile(await readState(),new Date(now()).toISOString())
@@ -18,7 +18,7 @@ async function processExperienceMail({store,config,readState,smtpFactory=require
         const state=await readState()
         const record=state.history.find(item=>String(item.id)===row.service_id)
         const registration=row.payload.kind==='registration',appointment=row.payload.kind==='appointment'
-        if(appointment ? !require('./appointment-confirmation.cjs').eligible(record,row.payload,state,now()) : registration ? !require('./registration-confirmation.cjs').eligible(record,row.payload,state) : !experienceReady(record,state)) {
+        if(appointment ? !require('./appointment-confirmation.cjs').eligible(record,row.payload,state,now()) : registration ? !require('./registration-confirmation.cjs').eligible(record,row.payload,state) : !experienceReady(record,state) || await reviewAlreadyContacted(row,record,state)) {
           await store.finish(row,'cancelled',null,new Date(now()).toISOString());counts.cancelled++;continue
         }
         if(!emailAddress(row.payload.recipient) || emailAddress(row.payload.recipient)===emailAddress(config.address)) throw Object.assign(new Error('Destinatario inválido.'),{code:'EENVELOPE'})

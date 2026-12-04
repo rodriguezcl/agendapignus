@@ -2,7 +2,7 @@
 
 Al pasar una instalación de alarma a Completado se programa una invitación a contar la experiencia y dejar una reseña. Se usa el mismo criterio que el correo de postventa, con los técnicos participantes. En varias jornadas se genera una sola invitación al cierre final vigente. No se envían mensajes retroactivos al activar el canal ni por ediciones de un servicio ya completado.
 
-El evento se guarda en la misma transacción del servicio, en la cola de WhatsApp existente. El correo mantiene su funcionamiento independiente. Antes del envío se verifica que la instalación continúe completada; una cancelación, reapertura, cambio de cuenta o reclasificación descarta el aviso pendiente. Los mensajes ya aceptados por GoHighLevel no se pueden retirar desde Agenda.
+El evento se guarda en la misma transacción del servicio. En trabajos de varias jornadas, la invitación usa un solo canal. Se prioriza WhatsApp si está habilitado y hay un teléfono válido, con el correo como alternativa si está disponible. Antes del envío se verifica que la instalación continúe completada y que las jornadas vigentes estén informadas. Una cancelación, reapertura, cambio de cuenta o reclasificación descarta el aviso pendiente. Los mensajes ya aceptados por GoHighLevel no se pueden retirar desde Agenda.
 
 Los avisos y errores aparecen en la ficha del cliente, en **Avisos de instalación → WhatsApp · Experiencia y reseña de la instalación**, con los permisos existentes. Un teléfono ausente o inválido genera un aviso para Administración. Al corregir el contacto, el proceso periódico recupera ese aviso existente; no recorre instalaciones antiguas para generar nuevos avisos.
 

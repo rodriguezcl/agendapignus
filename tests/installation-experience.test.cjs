@@ -28,6 +28,52 @@ test('varias jornadas: una invitación al cierre final con técnicos participant
   assert.deepEqual(item.technicians,['Pascual Gonzalez','Leonardo Rivero'])
   assert.equal(item.id,domain.envelope({...next.history[1],id:'another'},next).id)
   assert.equal(domain.completionInvitations(previous,{...next,history:next.history.map(r=>r.id==='j3'?{...r,status:'Pendiente'}:r)}).length,0)
+  const pendingEarlier={...next,history:next.history.map(r=>r.id==='root'?{...r,status:'Pendiente'}:r)}
+  assert.equal(domain.completionInvitations(previous,pendingEarlier).length,0)
+  assert.equal(domain.ready(pendingEarlier.history[1],pendingEarlier),false)
+})
+
+test('una instalación de varias jornadas reserva un solo canal de reseña y conserva la elección en reintentos', async () => {
+  const whatsapp=require('../api/_lib/appointment-whatsapp.cjs')
+  const env={ PIGNUS_SESSION_SECRET:'x'.repeat(48),PIGNUS_GHL_EXPERIENCE_ENABLED:'true',
+    PIGNUS_GHL_EXPERIENCE_WEBHOOK_URL:'https://services.leadconnectorhq.com/hooks/Test/webhook-trigger/review' }
+  const first={...before.history[0],serviceJourney:{id:'s',index:1,total:2}}
+  const second={...first,id:'second',date:'2026-10-27',serviceJourney:{id:'s',index:2,total:2}}
+  const at=new Date(instant).toISOString()
+  for(const phone of ['+5493515555555','']) {
+    const db=new DatabaseSync(':memory:')
+    try {
+      const state={...before,customers:[{...before.customers[0],phone}],history:[first,second]}
+      const progress={...state,history:[{...first,status:'Avance registrado'},second]}
+      const done={...progress,history:[progress.history[0],{...second,status:'Completado'}]}
+      const mail=createExperienceStore({db,env}), wa=whatsapp.createStore({db,env})
+      await mail.enqueue(state,progress,at)
+      assert.equal((await mail.list()).length+(await wa.list()).length,0)
+      await mail.enqueue(progress,done,at)
+      await mail.enqueue(progress,done,at)
+      assert.equal((await wa.list()).filter(row=>row.payload.kind==='experience').length,phone?1:0)
+      assert.equal((await mail.list()).filter(row=>row.payload.journeyId==='s').length,phone?0:1)
+      const updatedContact={...done,customers:[{...done.customers[0],phone:'+5493515555555'}]}
+      await mail.enqueue(progress,updatedContact,at)
+      const rows=[...(await mail.list()),...(await wa.list())]
+      assert.equal(rows.filter(row=>row.payload.journeyId==='s').length,1)
+      assert.equal(rows.find(row=>row.payload.journeyId==='s').service_id,'second')
+    } finally {db.close()}
+  }
+})
+
+test('un aviso previo de cualquier jornada impide volver a solicitar una reseña del mismo trabajo', () => {
+  const old={...after.history[0],id:'first',serviceJourney:{id:'first',index:1,total:2}}
+  const current={...old,id:'second',serviceJourney:{id:'first',index:2,total:2}}
+  const state={...after,history:[old,current]}
+  const payload=domain.envelope(current,state)
+  const row={id:'legacy',service_id:'first',status:'sent',payload:{}}
+  assert.equal(domain.alreadyContacted([row],payload,current,state,'email'),true)
+  assert.equal(domain.alreadyContacted([{...row,id:payload.id,service_id:'removed'}],payload,current,state,'email'),true)
+  assert.equal(domain.alreadyContacted([{...row,status:'accepted',payload:{kind:'experience'}}],payload,current,state,'whatsapp'),true)
+  assert.equal(domain.alreadyContacted([{...row,status:'queued'}],payload,current,state,'email'),false)
+  assert.equal(domain.alreadyContacted([{...row,status:'sent',payload:{kind:'appointment'}}],payload,current,state,'email'),false)
+  assert.equal(domain.alreadyContacted([row],payload,current,state,'email','legacy'),false)
 })
 test('plantilla: nombre, técnicos, enlace exacto y contenido HTML escapado, sin datos técnicos internos',()=>{
   const item=domain.completionInvitations(before,after)[0],mail=domain.message(item)

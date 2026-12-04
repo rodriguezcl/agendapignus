@@ -1,11 +1,6 @@
 const experience = require('./installation-experience.cjs')
 const notice = require('./appointment-notice.cjs')
-const { installation, describe } = require('./installation-communications.cjs')
-const { isIntermediate } = require('./service-journeys.cjs')
-
-function ready(record, state) {
-  return experience.completed(record) && installation(record) && !isIntermediate(record, state.history)
-}
+const { describe } = require('./installation-communications.cjs')
 
 function envelope(record, state) {
   const item = experience.envelope(record, state)
@@ -25,4 +20,4 @@ function webhookPayload(item, isTest = false) {
     installationDescription: describe(item.installationType).installationDescription }
 }
 
-module.exports = { ready, envelope, changes, webhookPayload }
+module.exports = { ready: experience.ready, envelope, changes, webhookPayload }

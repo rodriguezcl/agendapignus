@@ -58,10 +58,10 @@ function createStore({ sql, db, env = process.env }) {
     }
   }
   return { ensure, query,
-    async enqueue(previous, next, at = new Date().toISOString()) {
+    async enqueue(previous, next, at = new Date().toISOString(), { allowExperience = () => true } = {}) {
       const items = [
         ...notice.changes(previous, next, 'whatsapp').filter(item => item.date >= notice.today(at)),
-        ...experience.changes(previous, next)
+        ...experience.changes(previous, next).filter(allowExperience)
       ].filter(item => configuration(env, item.kind, item.installationType).enabled)
       await ensure()
       const existing = await this.list()
@@ -170,7 +170,7 @@ async function deliver(payload, config, { fetchImpl = fetch, timeoutMs = 5000 } 
   }
 }
 
-async function processWhatsApp({ store, readState, env = process.env, now = Date.now, fetchImpl = fetch, maxRunMs = 7000 }) {
+async function processWhatsApp({ store, readState, env = process.env, now = Date.now, fetchImpl = fetch, maxRunMs = 7000, reviewAlreadyContacted = async () => false }) {
   const routes = enabledRoutes(env), kinds = [...new Set(routes.map(route => route.kind))], counts = { accepted: 0, failed: 0, uncertain: 0, retry: 0, cancelled: 0, draft: 0 }
   if (!kinds.length) return { ...counts, paused: true }
   await store.ensure()
@@ -185,7 +185,8 @@ async function processWhatsApp({ store, readState, env = process.env, now = Date
     // If a read fails, the row remains sending and is recovered as uncertain.
     const state = await readState(), record = state.history.find(item => String(item.id) === row.service_id)
     let result
-    if (!eligible(record, row.payload, state, now())) result = { status: 'cancelled', error: null }
+    if (!eligible(record, row.payload, state, now()) ||
+      row.payload.kind === 'experience' && await reviewAlreadyContacted(row, record, state)) result = { status: 'cancelled', error: null }
     else {
       const current = envelopeFor(record, state, row.payload)
       const config = configuration(env, current.kind, current.installationType)

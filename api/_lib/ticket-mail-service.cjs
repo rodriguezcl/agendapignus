@@ -62,16 +62,29 @@ function createMailService({ sql, db, ticketStore, env = process.env, runMail, t
         history: db.prepare('SELECT data FROM work_history').all().map(row => JSON.parse(row.data)),
         customers: db.prepare('SELECT data FROM customers').all().map(row => JSON.parse(row.data))
       }
-      const whatsapp = await require('./appointment-whatsapp.cjs').processWhatsApp({
-        store: require('./appointment-whatsapp.cjs').createStore({sql,db,env}), readState, env,
+      const whatsappModule = require('./appointment-whatsapp.cjs')
+      const whatsappStore = whatsappModule.createStore({sql,db,env})
+      const experienceStore = require('./installation-experience-store.cjs').createExperienceStore({sql,db,env})
+      const review = require('./installation-experience.cjs')
+      const reviewAlreadyContacted = channel => async (row, record, state) => {
+        if (!row.payload.journeyId && !review.journeyId(record)) return false
+        const isWhatsApp = channel === 'whatsapp'
+        const own = isWhatsApp ? whatsappStore : experienceStore
+        const other = isWhatsApp ? experienceStore : whatsappStore
+        if (review.alreadyContacted(await own.list(), row.payload, record, state, channel, row.id)) return true
+        await other.ensure()
+        return review.alreadyContacted(await other.list(), row.payload, record, state, isWhatsApp ? 'email' : 'whatsapp')
+      }
+      const whatsapp = await whatsappModule.processWhatsApp({
+        store: whatsappStore, readState, env, reviewAlreadyContacted: reviewAlreadyContacted('whatsapp'),
         maxRunMs: Math.min(7000, maxRunMs / 3)
       }).catch(() => ({ error: 'No se pudo procesar WhatsApp. Revisá el canal; el correo continúa por separado.' }))
       const config = await channel.runtime()
       if (manual && config.enabled && config.mode === 'live' && !confirmSend) fail('Confirmá la recepción y el envío de las respuestas pendientes antes de sincronizar.', 409)
       try {
         const experience=await require('./installation-experience-worker.cjs').processExperienceMail({
-          store:require('./installation-experience-store.cjs').createExperienceStore({sql,db}),config,maxRunMs:Math.min(10000,maxRunMs/2),
-          readState
+          store:experienceStore,config,maxRunMs:Math.min(10000,maxRunMs/2),
+          readState,reviewAlreadyContacted:reviewAlreadyContacted('email')
         })
         const result = await worker({ config: { ...config, maxRunMs: Math.max(1000,Math.min(config.maxRunMs, maxRunMs)-(Date.now()-started)) }, mailStore, ticketStore })
         return { ...result, experience, whatsapp, ...(sla === undefined ? {} : { sla }) }
