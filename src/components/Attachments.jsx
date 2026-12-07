@@ -62,7 +62,7 @@ export function AttachmentDraftField({ files = [], onChange, disabled = false, c
   </section>
 }
 
-export default function Attachments({ scope = 'service', entityId, expanded = false, readOnly = false, pendingFiles, onPendingFilesChange, onPreparingChange, disabled = false }) {
+export default function Attachments({ scope = 'service', entityId, expanded = false, openWhenFiles = false, readOnly = false, pendingFiles, onPendingFilesChange, onPreparingChange, disabled = false }) {
   const { can, user } = useActionPermissions()
   const mayRead = can(`${scope === 'vehicle' ? 'vehicle' : 'service'}.documents.read`)
   const mayUpload = can(`${scope === 'vehicle' ? 'vehicle' : 'service'}.documents.upload`)
@@ -83,6 +83,8 @@ export default function Attachments({ scope = 'service', entityId, expanded = fa
   const [cameraOnly, setCameraOnly] = useState(false)
   const [removing, setRemoving] = useState(null)
   const [photoId, setPhotoId] = useState(null)
+  const detailsRef = useRef(null)
+  const hasFiles = files.length > 0
   const guard = useRef(false)
   const load = useCallback(async () => {
     const result = await requestJson(endpoint(scope, entityId))
@@ -94,19 +96,22 @@ export default function Attachments({ scope = 'service', entityId, expanded = fa
     try { await action() } catch (e) { setError(e.message) } finally { guard.current = false; setBusy(false); onPreparingChange?.(false) }
   }, [onPreparingChange])
   useEffect(() => {
-    if (expanded && mayRead && entityId) void perform(load)
-  }, [expanded, mayRead, entityId, load, perform])
+    if ((expanded || openWhenFiles) && mayRead && entityId) void perform(load)
+  }, [expanded, openWhenFiles, mayRead, entityId, load, perform])
+  useEffect(() => {
+    if (openWhenFiles && hasFiles && detailsRef.current) detailsRef.current.open = true
+  }, [openWhenFiles, hasFiles, mayRead, entityId])
   if (!mayRead) return null
   if (!entityId) return <p>Guardá el registro para agregar adjuntos.</p>
   const Container = expanded ? 'section' : 'details'
   const Heading = expanded ? 'h3' : 'summary'
   const fileUrl = file => `${endpoint(scope, entityId)}/${encodeURIComponent(file.id)}`
   const photos = photoId ? files.filter(file => file.mime.startsWith('image/')) : []
-  return <Container className="attachments" onToggle={expanded ? undefined : e => { if (e.currentTarget.open && !loaded) void perform(load) }} onClick={e => e.stopPropagation()} onKeyDown={e => {
+  return <Container ref={expanded ? undefined : detailsRef} className="attachments" onToggle={expanded ? undefined : e => { if (e.currentTarget.open && !loaded) void perform(load) }} onClick={e => e.stopPropagation()} onKeyDown={e => {
     if (e.key === 'Escape' && removing && !photoId) { e.preventDefault(); e.stopPropagation(); setRemoving(null) }
     else if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
   }}>
-    <Heading>Fotos y archivos adjuntos{loaded ? ` (${files.length})` : ''}</Heading>
+    <Heading>Fotos y archivos adjuntos{loaded ? ` (${files.length})` : error ? ' · No se pudieron consultar' : ''}</Heading>
     {loaded && <>
       <button title="Consultá nuevamente los adjuntos de este registro." type="button" className="secondary small" disabled={busy || disabled} onClick={() => perform(load)}>Actualizar adjuntos</button>
       {files.length > 0 ? <ul className="attachment-list">{files.map(file => <li key={file.id}>

@@ -10,7 +10,7 @@ export function ServicePhoto({ record, className = '', showAttachments = true })
   const url = can('service.documents.read') ? servicePhotoUrl(record) : ''
   const [visible, setVisible] = useState(Boolean(url))
   useEffect(() => setVisible(Boolean(url)), [url])
-  return <>{url && visible && <a className={`service-photo ${className}`.trim()} href={url} target="_blank" rel="noreferrer" title="Abrir foto del servicio"><img src={url} alt={`Foto de referencia de ${record.client || record.service || 'servicio'}`} onError={() => setVisible(false)} /></a>}{showAttachments && <Attachments key={record?.id || record?.historyId} entityId={record?.id || record?.historyId} />}</>
+  return <>{url && visible && <a className={`service-photo ${className}`.trim()} href={url} target="_blank" rel="noreferrer" title="Abrir foto del servicio"><img src={url} alt={`Foto de referencia de ${record.client || record.service || 'servicio'}`} onError={() => setVisible(false)} /></a>}{showAttachments && <Attachments key={record?.id || record?.historyId} entityId={record?.id || record?.historyId} openWhenFiles />}</>
 }
 
 export function ServicePhotoField({ record, photoData = '', removed = false, onChange, disabled = false, onPreparing }) {
@@ -32,7 +32,7 @@ export function ServicePhotoField({ record, photoData = '', removed = false, onC
     return () => { active = false }
   }, [granular, mayRead, mayDeleteOwn, mayDeleteAny, recordId, photoUrl, user?.id])
   if (!can('service.documents.read')) return null
-  if (recordId) return <section className="service-photo-field"><Attachments key={recordId} entityId={recordId} readOnly={disabled} />{servicePhotoUrl(record) && !removed && <><a href={servicePhotoUrl(record)} target="_blank" rel="noreferrer">Ver foto anterior</a>{mayDelete && <button type="button" className="secondary small" title="Quitá la foto anterior al guardar el formulario." disabled={disabled} onClick={() => onChange({ photoData: '', removed: true })}>Quitar foto anterior</button>}</>}</section>
+  if (recordId) return <section className="service-photo-field"><Attachments key={recordId} entityId={recordId} openWhenFiles readOnly={disabled} />{servicePhotoUrl(record) && !removed && <><a href={servicePhotoUrl(record)} target="_blank" rel="noreferrer">Ver foto anterior</a>{mayDelete && <button type="button" className="secondary small" title="Quitá la foto anterior al guardar el formulario." disabled={disabled} onClick={() => onChange({ photoData: '', removed: true })}>Quitar foto anterior</button>}</>}</section>
   return <section className="service-photo-field"><b>Fotos y archivos del servicio</b><AttachmentDraftField files={Array.isArray(photoData) ? photoData : []} disabled={disabled} onPreparing={onPreparing} onChange={files => onChange({ photoData: files.length ? files : '', removed: false })} /><small>Los adjuntos se cargarán al guardar el servicio.</small></section>
 }
 
