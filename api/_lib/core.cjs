@@ -163,10 +163,19 @@ function visibleTechnicianStateForUser(state, user) {
   const projectionUser = require('./permission-catalog.cjs').isGranular(sessionUser) ? sessionUser : { ...sessionUser, roleCode: 'technician' }
   const visible = projectStateForUser(state, projectionUser, sessionUser)
   const { customerForRecord } = require('./granular-read-policy.cjs')
+  const { installation } = require('./alarm-zones.cjs')
+  const sourceRecords = new Map((state.history || []).map(record => [String(record.id), record]))
+  const alarmTypeIds = new Set((state.services || []).filter(service => service.code === 'alarm-installation').map(service => String(service.id)))
   return { ...visible, history: visible.history.map(record => {
     const customer = customerForRecord(record, state)
     const customerCctvRequirement = customer?.cctvService === true ? (customer.cctvRequirement || '') : ''
     const service = { ...record, customerCctvRequirement }
+    delete service.bringSubscriberForm
+    const source = sourceRecords.get(String(record.id))
+    if (source?.technicianIds?.some(id => String(id) === String(sessionUser.id)) && normalizedServiceName(source.form).startsWith('incompleto') &&
+        (installation(source) || [source.serviceId, ...(source.serviceTypes || []).map(type => type.id)].some(id => alarmTypeIds.has(String(id))))) {
+      service.bringSubscriberForm = true
+    }
     delete service.customerCctvRequirementDetail
     if (customerCctvRequirement === 'Otro' && customer.cctvRequirementDetail) service.customerCctvRequirementDetail = customer.cctvRequirementDetail
     return service

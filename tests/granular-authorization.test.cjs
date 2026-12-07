@@ -261,6 +261,29 @@ test('legacy technical endpoint projection remains technical after refreshing th
   assert.equal(visible.agenda, null)
 })
 
+test('Mis servicios indica qué formulario llevar sin permisos financieros y sólo para el técnico asignado', () => {
+  const { visibleTechnicianStateForUser } = require('../api/_lib/core.cjs')
+  const { recordBaseMatches } = require('../api/_lib/endpoint-policy.cjs')
+  const { restoreHidden } = require('../api/_lib/granular-write-policy.cjs')
+  const actor = user(['technical.view', 'weekly.view', 'records.read', 'scope.services.read.all'])
+  const state = fixture()
+  const base = { service: 'Instalación de alarma', form: 'Incompleto (Abonado completa a mano)', formEmail: 'privado@example.test', amount: '100', status: 'Pendiente', technicianIds: [actor.id] }
+  state.history = [
+    { ...base, id: 'own' },
+    { ...base, id: 'other', technicianIds: ['otro'] },
+    { ...base, id: 'complete', form: 'Completo' },
+    { ...base, id: 'cameras', service: 'Instalación de cámaras' },
+    { ...base, id: 'combined', service: 'Instalación de cámaras', serviceTypes: [{ name: 'Instalación de cámaras' }, { name: 'Instalación de alarma' }] }
+  ]
+  const visible = visibleTechnicianStateForUser(state, actor).history
+  assert.deepEqual(visible.filter(record => record.bringSubscriberForm).map(record => record.id), ['own', 'combined'])
+  assert.ok(visible.every(record => !('form' in record) && !('formEmail' in record) && !('amount' in record)))
+  assert.equal(recordBaseMatches(state.history[0], visible[0], actor), true)
+  assert.equal(restoreHidden(visible[0], state.history[0], visible[0]).bringSubscriberForm, undefined)
+  const refreshed = { ...state, history: state.history.map(record => ({ ...record, form: 'Completo' })) }
+  assert.ok(visibleTechnicianStateForUser(refreshed, actor).history.every(record => !record.bringSubscriberForm))
+})
+
 test('subscription correction validates visible CAS before restoring hidden contact fields', async () => {
   const { subscriptionCorrectionBase, correctSubscription } = await import('../src/domain/customers/subscription-correction.mjs')
   const state = fixture(), actor = user(['accounts.view', 'records.financial', 'subscriptions.read', 'subscriptions.correct'])

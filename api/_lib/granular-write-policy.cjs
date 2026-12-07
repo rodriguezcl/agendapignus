@@ -37,6 +37,7 @@ function restoreHidden(proposed, current, visible) {
   if (Object.hasOwn(result, 'supervisorVisible') && !Object.hasOwn(current, 'supervisorVisible')) delete result.supervisorVisible
   if (Object.hasOwn(result, 'hasFollowup') && !Object.hasOwn(current, 'hasFollowup')) delete result.hasFollowup
   if (Object.hasOwn(result, 'assignable') && !Object.hasOwn(current, 'assignable')) delete result.assignable
+  delete result.bringSubscriberForm
   for (const key of Object.keys(current)) {
     if (!Object.hasOwn(visible || {}, key)) result[key] = current[key]
     else if (Object.hasOwn(proposed, key)) result[key] = restoreHidden(proposed[key], current[key], visible?.[key])
