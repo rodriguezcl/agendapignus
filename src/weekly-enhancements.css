@@ -759,6 +759,14 @@ body.dark .weekly-task-move {
   white-space: nowrap;
 }
 
+.week-task-client.week-task-client-with-reminder {
+  white-space: normal;
+}
+
+.week-task-client-with-reminder > span {
+  white-space: nowrap;
+}
+
 .weekly-task-modal {
   width: min(660px, calc(100vw - 32px));
   max-height: min(84vh, 760px);

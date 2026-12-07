@@ -91,6 +91,17 @@ export const normalizeFormValue = value => {
   return ''
 }
 
+export function serviceTitleFormStatus(task, service, form = task?.form) {
+  const name = task?.client || ''
+  const alarmInstallation = serviceCode(service) === 'alarm-installation' ||
+    serviceTypesFor(task).some(type => serviceCode(type) === 'alarm-installation')
+  if (!name || !alarmInstallation) return { name, formMissing: false }
+  return {
+    name: name.replace(/(?:\s*\(FALTA FORMULARIO\))+\s*$/i, ''),
+    formMissing: normalizeFormValue(form) === FORM_OPTIONS[1]
+  }
+}
+
 export const serviceExtraAvailability = (service, installationZone = '') => {
   const alarmInstallation = serviceCode(service) === 'alarm-installation'
   const residentialAlarm = alarmInstallation && installationZone === 'residencial'
