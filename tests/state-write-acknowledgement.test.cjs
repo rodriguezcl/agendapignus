@@ -120,3 +120,22 @@ test('al perderse la conexión HTTP después de recibir el alta, el servidor rec
   assert.deepEqual(result, saved)
   assert.deepEqual(received, [newService.body, newService.body])
 })
+test('una respuesta perdida se recupera con la confirmación del estado antes de repetir el guardado', async () => {
+  const { writeState } = await import('../src/infrastructure/repositories/state-repository.mjs')
+  const { stateOperationsConfirmed } = await import('../src/features/state/application/state-operations.mjs')
+  const after = { id: 'job', form: 'Completo', detail: 'Original' }
+  const before = { ...after, form: 'Incompleto' }
+  const operations = [{ path: ['history', { key: 'id', id: 'job' }], before, after, exists: true, existed: true }]
+  const state = { revision: 6, history: [{ ...after, detail: 'Editado más tarde' }] }
+  assert.equal(stateOperationsConfirmed({ history: [before] }, operations), false)
+  assert.equal(stateOperationsConfirmed({ history: [] }, operations), false)
+  assert.equal(stateOperationsConfirmed(state, operations), true)
+  let requests = 0
+  const result = await writeState({ method: 'PATCH' }, 'No se pudo guardar.', {
+    requestTimeout: 10, retryDelay: 0,
+    fetcher: () => { requests += 1; return new Promise(() => {}) },
+    recoverConfirmation: async () => ({ ok: true, revision: state.revision, state })
+  })
+  assert.equal(requests, 1)
+  assert.equal(result.state.history[0].form, 'Completo')
+})

@@ -793,7 +793,7 @@ export default function App() {
   const refreshRemoteState = async () => {
     applyRemoteState(await stateRepository.load())
   }
-  const persistStateCommand = async (buildOperations, { combinePendingState = false, rebaseOnRecordConflict = false, isolatedMove = false, alignDisplayBaselines = false, independentService = false, quickAction = false, creationAttempt = null } = {}) => {
+  const persistStateCommand = async (buildOperations, { combinePendingState = false, rebaseOnRecordConflict = false, isolatedMove = false, alignDisplayBaselines = false, independentService = false, quickAction = false, creationAttempt = null, recoverSlowEdit = false } = {}) => {
     const saveEpoch = saveSessionEpochRef.current
     let release = !combinePendingState || isolatedMove ? saveActivityRef.current.acquire() : null
     if (!pendingConfirmedSavesRef.current) saveBatchRef.current = { baseline: quickAction ? currentDisplaySnapshotRef.current : JSON.parse(currentSnapshotRef.current), baselineSerialized: currentSnapshotRef.current, latest: null }
@@ -858,7 +858,7 @@ export default function App() {
         release = saveActivityRef.current.acquire(operationScopes(operations))
         let payload
         try {
-          payload = await stateRepository.commit(operations, batch.revision)
+          payload = await stateRepository.commit(operations, batch.revision, { recoverSlowEdit })
         } catch (error) {
           const recordConflict = error?.status === 409 && error?.payload?.code === 'RECORD_WRITE_CONFLICT'
           if (!rebaseOnRecordConflict || !recordConflict || pendingOperations.length) throw error
@@ -920,7 +920,7 @@ export default function App() {
         : !command.baseRecord && !command.sourceDay
           ? weeklyServiceCreationOperations(lastServerSnapshotRef.current, stateRevisionRef.current, command)
           : weeklyServiceOperations(snapshot, command)
-  ), { combinePendingState: true, alignDisplayBaselines: true, independentService: !command.sourceDay && (!command.operation || ['service-preparation', 'team-members'].includes(command.operation)), quickAction: true, creationAttempt: command.creationAttempt, isolatedMove: Boolean(command.sourceDay && (command.task?.vehicleControl || command.advanceToFriday)) })
+  ), { combinePendingState: true, alignDisplayBaselines: true, independentService: !command.sourceDay && (!command.operation || ['service-preparation', 'team-members'].includes(command.operation)), quickAction: true, creationAttempt: command.creationAttempt, recoverSlowEdit: Boolean(command.baseRecord && !command.operation && !command.sourceDay && !command.dailyDraft), isolatedMove: Boolean(command.sourceDay && (command.task?.vehicleControl || command.advanceToFriday)) })
   const persistWeeklyConfiguration = buildNext => persistStateCommand(snapshot => stateOperations(snapshot, buildNext(snapshot)), { combinePendingState: true, rebaseOnRecordConflict: true })
   const roleBaseline = id => structuredClone(lastServerSnapshotRef.current?.roles?.find(role => String(role.id) === String(id)))
   const persistRole = (before, after) => persistStateCommand(() => [{ path: ['roles', { key: 'id', id: String(after.id) }], before: before || null, after, existed: Boolean(before), exists: true }], { combinePendingState: true, independentService: true })

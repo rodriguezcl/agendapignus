@@ -5,6 +5,26 @@ const equal = (a, b) => a === b || JSON.stringify(canonical(a)) === JSON.stringi
 const identityKey = path => path.at(-1) === 'customers' ? 'customerId'
   : path.at(-1) === 'tasks' ? 'taskId' : path.at(-1) === 'teams' ? 'teamId' : 'id'
 
+const isObject = value => value && typeof value === 'object' && !Array.isArray(value)
+
+// A subsequent edit can change other fields without undoing this command.
+function changesArePresent(before, after, actual) {
+  if (equal(before, after) || equal(after, actual)) return true
+  if (!isObject(before) || !isObject(after) || !isObject(actual)) return false
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].every(key =>
+    changesArePresent(before[key], after[key], actual[key]))
+}
+
+export function stateOperationsConfirmed(state, operations) {
+  return operations.length > 0 && operations.every(({ path, before, after, existed, exists }) => {
+    const actual = path.reduce((value, segment) => typeof segment === 'string' ? value?.[segment]
+      : Array.isArray(value) ? value.find(item => String(item?.[segment.key]) === segment.id) : undefined, state)
+    if (!exists) return actual === undefined
+    if (actual === undefined) return false
+    return existed ? changesArePresent(before, after, actual) : equal(after, actual)
+  })
+}
+
 export function stateOperations(base, next) {
   if (!base) throw new Error('Falta la versión de origen. Recargá antes de guardar.')
   const operations = []
