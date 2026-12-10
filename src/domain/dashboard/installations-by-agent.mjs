@@ -58,8 +58,8 @@ function installationBilling(owner, serviceTypes, installationTypes) {
 
 export function installationsByAgent(history, services, month, today, { includeBilling = false } = {}) {
   const catalog = new Map(services.map(type => [String(type.id), type.name]))
-  const journeyOwners = includeBilling ? new Map(history.filter(record => record.serviceJourney?.id != null &&
-    String(record.id) === String(record.serviceJourney.id)).map(record => [String(record.id), record])) : null
+  const journeyOwners = new Map(history.filter(record => record.serviceJourney?.id != null &&
+    String(record.id) === String(record.serviceJourney.id)).map(record => [String(record.id), record]))
   const rows = []
   for (const record of finalVisits(history)) {
     if (record.subscriberReservation || !sale.isInstallationSale(record, services)) continue
@@ -68,15 +68,16 @@ export function installationsByAgent(history, services, month, today, { includeB
     const serviceTypes = serviceTypesFor(record)
     const installationTypes = serviceTypes.filter(type => sale.isInstallationSale({ serviceTypes: [type] }, services))
     const types = [...new Set(installationTypes.map(type => catalog.get(String(type.id)) || type.name))].sort(compareNames)
-    const agentId = String(record.saleAgentId ?? '').trim()
-    const agentName = String(record.saleAgentName || '').trim()
-    const [, resource] = sale.saleReportColumns(record)
+    const owner = record.serviceJourney?.id ? journeyOwners.get(String(record.serviceJourney.id)) : record
+    const attribution = owner?.saleAgentId || owner?.saleAgentName ? owner : record
+    const agentId = String(attribution.saleAgentId ?? '').trim()
+    const agentName = String(attribution.saleAgentName || '').trim()
+    const [, resource] = sale.saleReportColumns(owner?.saleResource ? owner : record)
     rows.push({
       id: record.id, date, types, resource, client: record.client || 'Sin cliente',
       agentKey: agentId ? 'id:' + agentId : agentName ? 'name:' + agentName.toLocaleLowerCase('es-AR') : '',
       agentName,
-      ...(includeBilling && { billedCents: installationBilling(record.serviceJourney?.id
-        ? journeyOwners.get(String(record.serviceJourney.id)) : record, serviceTypes, installationTypes) })
+      ...(includeBilling && { billedCents: installationBilling(owner, serviceTypes, installationTypes) })
     })
   }
   rows.sort((a, b) => b.date.localeCompare(a.date) || compareNames(a.client, b.client))

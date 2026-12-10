@@ -345,6 +345,37 @@ function upsertJson(db, table, key, record) {
   db.prepare(`INSERT OR REPLACE INTO ${table} (${key}, data) VALUES (?, ?)`).run(String(record[key]), JSON.stringify(record))
 }
 
+test('Historial HTTP vincula visitas existentes y conserva sus informes tras volver a cargar', async () => {
+  const { selection, workGroups } = require('../shared/work-continuation.cjs')
+  const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
+  const rows = ['01', '03'].map(day => ({ id: 'qa-link-' + day, customerId: 'qa-customer-a',
+    client: 'Instalación de prueba', serviceId: 'cam', service: 'Instalación de cámaras',
+    date: '2025-12-' + day, status: 'Completado', technicalObservation: 'Informe del ' + day }))
+  try {
+    rows.forEach(row => upsertJson(db, 'work_history', 'id', row))
+    const [later, earlier] = workGroups(rows)
+    const options = { method: 'POST', body: JSON.stringify({ action: 'link', original: selection(earlier), additions: [selection(later)] }) }
+    const route = '/api/history/work-continuation'
+    assert.equal((await api(route, await login('qa-tech@pignus.test'), options)).status, 403)
+    const cookie = await login('qa-admin@pignus.test')
+    const response = await api(route, cookie, options)
+    assert.equal(response.status, 200, await response.clone().text())
+    const saved = await response.json()
+    const retry = await api(route, cookie, options)
+    assert.equal((await retry.json()).revision, saved.revision)
+    const fresh = await (await api('/api/state', cookie)).json()
+    for (const [i, row] of rows.entries()) {
+      const item = fresh.history.find(record => record.id === row.id)
+      assert.equal(item.technicalObservation, row.technicalObservation)
+      assert.equal(item.serviceJourney.id, rows[0].id)
+      assert.equal(item.status, i ? 'Completado' : 'Avance registrado')
+    }
+  } finally {
+    rows.forEach(row => db.prepare('DELETE FROM work_history WHERE id=?').run(row.id))
+    db.close()
+  }
+})
+
 function seedGranularUser(db, id, keys, extraPermissions = {}) {
   const roleId = `${id}-role`
   upsertJson(db, 'roles', 'id', {

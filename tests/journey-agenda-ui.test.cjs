@@ -1,5 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const path = require('node:path'), Module = require('node:module')
 const React = require('react'), { renderToStaticMarkup } = require('react-dom/server')
 const { parseDocument } = require('htmlparser2')
@@ -33,21 +34,36 @@ function render(name, reported, linked = true) {
   assert.ok(row)
   return { html, row }
 }
-for (const name of ['WeeklyPlanner', 'AgendaWorkspaceForm']) {
-  test(name + ' protects customer and service when an earlier journey has a report', () => {
-    const { html, row } = render(name, true)
-    for (const value of ['Lucas Flores', 'Instalación de cámaras']) assert.ok(nodes(row, node => node.name === 'input' && node.attribs?.value === value && Object.hasOwn(node.attribs, 'readonly')).length)
-    assert.equal(nodes(row, node => node.attribs?.class?.includes('customer-autocomplete')).length, 0)
-    assert.equal(nodes(row, node => node.attribs?.class === 'service-types-trigger').length, 0)
-    assert.match(html, /Protegido: una jornada ya tiene trabajo registrado/)
-  })
-  test(name + ' warns that a customer change covers every unstarted journey', () => {
-    const { html, row } = render(name, false)
-    assert.ok(nodes(row, node => node.attribs?.class?.includes('customer-autocomplete')).length)
-    assert.match(html, /El cambio se aplica a todas las jornadas del servicio/)
-    assert.match(html, /quitá esta jornada y agregá un servicio nuevo/)
-  })
-}
+test('the weekly card shows the journey summary and opens the editor separately', () => {
+  const { row } = render('WeeklyPlanner', true)
+  assert.equal(row.attribs.role, 'button')
+  assert.equal(nodes(row, node => node.name === 'input').length, 0)
+  assert.ok(nodes(row, node => node.type === 'text' && /Jornada 3 de 4/.test(node.data)).length)
+})
+
+test('the weekly editor applies the shared journey protection to the customer and service', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/features/agenda/presentation/WeeklyPlanner.jsx'), 'utf8')
+  const modalStart = source.indexOf('className="modal weekly-task-modal"')
+  assert.ok(modalStart > 0)
+  const modal = source.slice(modalStart)
+  assert.match(source, /const journeyIdentity = \(task, day, customer, field\) => <JourneyIdentityField[^\n]*history=\{historyRecords\}/)
+  assert.match(modal, /journeyIdentity\(task, day, false, <ServiceTypesField/)
+  assert.match(modal, /journeyIdentity\(task, day, true, <CustomerAutocomplete/)
+})
+
+test('daily agenda protects customer and service when an earlier journey has a report', () => {
+  const { html, row } = render('AgendaWorkspaceForm', true)
+  for (const value of ['Lucas Flores', 'Instalación de cámaras']) assert.ok(nodes(row, node => node.name === 'input' && node.attribs?.value === value && Object.hasOwn(node.attribs, 'readonly')).length)
+  assert.equal(nodes(row, node => node.attribs?.class?.includes('customer-autocomplete')).length, 0)
+  assert.equal(nodes(row, node => node.attribs?.class === 'service-types-trigger').length, 0)
+  assert.match(html, /Protegido: una jornada ya tiene trabajo registrado/)
+})
+test('daily agenda warns that a customer change covers every unstarted journey', () => {
+  const { html, row } = render('AgendaWorkspaceForm', false)
+  assert.ok(nodes(row, node => node.attribs?.class?.includes('customer-autocomplete')).length)
+  assert.match(html, /El cambio se aplica a todas las jornadas del servicio/)
+  assert.match(html, /quitá esta jornada y agregá un servicio nuevo/)
+})
 test('daily agenda offers Quitar jornada while a normal service still offers Eliminar', () => {
   assert.match(render('AgendaWorkspaceForm', true).html, /aria-label="Quitar jornada 1 del Equipo 1"/)
   const ordinary = render('AgendaWorkspaceForm', false, false)

@@ -15,6 +15,12 @@
 .journey-history article{border-left:3px solid #9bbce5;padding:8px 12px;margin:10px 0}
 .journey-history p{margin:6px 0}
 .journey-report{white-space:pre-wrap}
+.continuation-mode,.continuation-fields{grid-column:1/-1}
+.continuation-fields{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.continuation-fields>label:nth-child(-n+2),.continuation-fields>label:last-child,.continuation-fields>p{grid-column:1/-1}
+.continuation-choice{display:flex;align-items:flex-start;gap:10px;padding:8px 0}
+.continuation-choice input[type=checkbox]{width:auto;min-height:0}
+@media(max-width:640px){.continuation-fields{grid-template-columns:minmax(0,1fr)}}
 .work-status.avance-registrado{background:#eaf3ff;color:#1d4e89}
 [data-theme="dark"] .journey-label{color:#a7d1ff}
 [data-theme="dark"] .work-status.avance-registrado{background:#193751;color:#c4e0ff}

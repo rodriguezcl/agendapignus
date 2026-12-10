@@ -8,6 +8,8 @@ function assertCollectionChange(before, after, authorized = false) {
   if (changedTrace || changedTerms) throw Object.assign(new Error('Esta cobranza debe gestionarse desde Cobranzas para conservar su historial. No se guardaron los cambios.'), { statusCode: 409, code: 'COLLECTION_PROTECTED' })
 }
 function assertSharedCollection(root, record) {
+  // An independently recorded, unbilled visit keeps its original terms after linking.
+  if (record.serviceJourney?.historicalTerms && !record.collection && Number(record.amount || 0) === 0) return
   if (root?.collection && (Number(root.amount) !== Number(record.amount) || root.paymentMethod !== record.paymentMethod)) throw Object.assign(new Error('Las jornadas comparten una cobranza. Rectificá el monto o la forma de pago desde Cobranzas.'), { statusCode: 409, code: 'COLLECTION_PROTECTED' })
 }
 module.exports = { assertCollectionChange, assertSharedCollection }

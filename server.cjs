@@ -2077,6 +2077,34 @@ const server = http.createServer((req, res) => {
       }
     }).catch(error => send(res, error.statusCode || 400, { code: error.code, error: error.message || 'No se pudo actualizar el servicio.' }))
   }
+  if (req.method === 'POST' && url.pathname === '/api/history/work-continuation') {
+    const actor = requireSession(req, res)
+    if (!actor) return
+    return readJson(req).then(async input => {
+      const { continuationCalendar, continueWork } = require('./api/_lib/work-continuation.cjs')
+      const holidays = await continuationCalendar(input, actor)
+      const current = readState()
+      const { state, changed } = await continueWork(current, input, actor, holidays)
+      const ticketStore = require('./api/_lib/tickets-http.cjs').storeFor(db, 'db')
+      await ticketStore.ensure()
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if (Number(current.revision) !== currentStateRevision()) throw new Error('La agenda cambió. Volvé a consultar el trabajo.')
+        const revision = Number(current.revision) + Number(changed.length > 0)
+        if (changed.length) {
+          await require('./api/_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, state, { connection: db, user: actor }, 'db')
+          for (const row of changed) {
+            db.prepare('INSERT INTO work_history (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(String(row.id), JSON.stringify(row))
+            writeAudit(actor, 'Vinculó jornada al trabajo original', 'Servicio / historial', String(row.id), current.history.find(old => old.id === row.id)?.serviceJourney || null, row.serviceJourney)
+          }
+          db.prepare('INSERT OR REPLACE INTO agendas (id, data) VALUES (?, ?)').run('current', JSON.stringify(state.agenda))
+          db.prepare('INSERT OR REPLACE INTO preferences(key, value) VALUES (?, ?)').run('state_revision', String(revision))
+        }
+        db.exec('COMMIT')
+        return send(res, 200, { ok: true, revision, state: readStateForUser(actor) })
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    }).catch(error => send(res, error.statusCode || 400, { error: error.message }))
+  }
   if (['GET', 'POST'].includes(req.method) && url.pathname === '/api/history/reschedule-assignment') {
     const user = requireSession(req, res)
     if (!user) return

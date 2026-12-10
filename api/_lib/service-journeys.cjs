@@ -17,12 +17,14 @@ function assertJourneyReport(record, type, history = []) {
   }
 }
 
-function validateServiceJourneys(state, previous = null) {
+function validateServiceJourneys(state, previous = null, regroupedIds = new Set()) {
   const history = state?.history || [], old = new Map((previous?.history || []).map(record => [String(record.id), record]))
   const groups = new Map()
   for (const record of history) {
     const journey = record.serviceJourney, prior = old.get(String(record.id))
-    if (prior?.serviceJourney && ['id', 'index', 'total'].some(key => prior.serviceJourney[key] !== journey?.[key])) throw new Error('La identidad de las jornadas no puede modificarse desde una edición individual.')
+    const regrouped = prior && regroupedIds.has(String(record.id))
+    if (!regrouped && previous && journey?.historicalTerms !== prior?.serviceJourney?.historicalTerms) throw new Error('La vinculación histórica se gestiona desde Historial.')
+    if (!regrouped && prior?.serviceJourney && ['id', 'index', 'total'].some(key => prior.serviceJourney[key] !== journey?.[key])) throw new Error('La identidad de las jornadas no puede modificarse desde una edición individual.')
     if (!journey) {
       if (record.status === ADVANCE) throw new Error('Un servicio de una jornada no admite registrar avance.')
       continue
@@ -31,8 +33,8 @@ function validateServiceJourneys(state, previous = null) {
     if (record.vehicleControl || String(record.service || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() === 'reunion mensual') throw new Error('Este tipo de servicio no admite varias jornadas.')
     const group = groups.get(journey.id) || []
     group.push(record); groups.set(journey.id, group)
-    if (!prior?.serviceJourney && prior && (prior.startedAt || prior.technicalStatus || prior.status !== 'Pendiente')) throw new Error('No se puede convertir un servicio que ya tiene gestión en varias jornadas.')
-    if (!prior?.serviceJourney || record.date !== prior.date || record.time !== prior.time || record.estimatedMinutes !== prior.estimatedMinutes) {
+    if (!regrouped && !prior?.serviceJourney && prior && (prior.startedAt || prior.technicalStatus || prior.status !== 'Pendiente')) throw new Error('No se puede convertir un servicio que ya tiene gestión en varias jornadas.')
+    if ((!regrouped && !prior?.serviceJourney) || record.date !== prior?.date || record.time !== prior?.time || record.estimatedMinutes !== prior?.estimatedMinutes) {
       const date = new Date(`${record.date}T12:00:00Z`)
       const time = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(record.time || '')
       const weekday = date.getUTCDay()

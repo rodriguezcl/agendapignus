@@ -22,7 +22,7 @@ function ready(record, state) {
 function sameJourneyReview(row, id, history = [], channel) {
   if (!id || (channel === 'whatsapp' ? row.payload.kind !== 'experience'
     : row.payload.kind && row.payload.kind !== 'experience')) return false
-  if (row.payload.journeyId) return row.payload.journeyId === id
+  if (row.payload.journeyId === id) return true
   if (row.id === invitationId(id)) return true
   const record = history.find(visit => String(visit.id) === row.service_id)
   return journeyId(record) === id

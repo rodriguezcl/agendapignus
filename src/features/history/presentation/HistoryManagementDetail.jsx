@@ -1,3 +1,4 @@
+import { LinkHistoryVisits } from '../../../components/WorkContinuation.jsx'
 import sale from '../../../../shared/installation-sale.cjs'
 import InstallationSaleFields, { InstallationSaleSummary } from '../../services/presentation/InstallationSaleFields.jsx'
 import InstalledMaterials from '../../inventory/presentation/InstalledMaterials.jsx'
@@ -53,6 +54,9 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
   const [correctingCategory, setCorrectingCategory] = useState(false)
   const completedRecord = record.status === 'Completado' || record.technicalStatus === 'Completado'
   const canCorrectCategory = completedRecord && can('history.category', authUser?.roleCode === 'administrator') && !record.subscriberReservation && !record.vehicleControl && !record.serviceJourney && Boolean(persistHistoryRecord)
+  const [linkingVisits, setLinkingVisits] = useState(false)
+  const canLinkVisits = authUser?.roleCode === 'administrator' && can('history.edit') && can('planning.journeys') &&
+    historyScheduling?.continueWork && sale.isInstallationSale(record, services) && !record.subscriberReservation && record.status !== 'Cancelado'
   const journeyHistory = React.useContext(ServiceJourneysContext)?.history || [record]
   const [rescheduleDate, setRescheduleDate] = useState('')
   const [rescheduling, setRescheduling] = useState(false)
@@ -261,6 +265,8 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
     actions.addEventListener('click', intercept, true)
     return () => actions.removeEventListener('click', intercept, true)
   }, [editing, rescheduling, rescheduleDate, minimumRescheduleDate])
+  if (linkingVisits && canLinkVisits) return <LinkHistoryVisits record={record} history={journeyHistory} services={services}
+    onSave={historyScheduling.continueWork} close={() => setLinkingVisits(false)} onSaved={close} />
   if (correctingCompletion && canCorrectCompletion) return <ServiceCompletionCorrection record={record} close={() => setCorrectingCompletion(false)} onSave={(correction, base) => persistHistoryRecord(base, null, correction)} onSaved={close} />
   if (correctingCategory && canCorrectCategory) return <ServiceCategoryCorrection record={record} services={services} close={close} onSave={correction => persistHistoryRecord(record, null, correction)} />
   if (rescheduling && can('planning.reschedule')) return <HistoryRescheduleModal record={record} estimatedMinutes={serviceEstimateForTask(record, resolveServiceForTask(record, services))} scheduling={historyScheduling} minimumDate={minimumRescheduleDate} blocked={remotelyUpdated} onSaved={close} onCancel={() => setRescheduling(false)} />
@@ -273,6 +279,7 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
       {canFinishVisit && can('history.complete') && !canCorrectCompletion && <button title="Registrá el avance de la jornada o la finalización del servicio, según corresponda." className="primary" disabled={interactionBlocked || !canComplete || Boolean(record.vehicleControl)} onClick={() => update({ status: journeyReportType(record, journeyHistory), scheduledDate: '', ...(journeyReportType(record, journeyHistory) === 'Completado' ? { completedAt: new Date().toISOString() } : {}) })}>
         <Icon name="check" />{journeyReportType(record, journeyHistory) === 'Avance registrado' ? 'Registrar avance' : 'Marcar completado'}</button>}
       {!prioritizeReschedule && rescheduleButton}
+      {canLinkVisits && <button type="button" className="secondary" disabled={interactionBlocked} onClick={() => setLinkingVisits(true)} title="Agrupá las visitas ya cargadas de esta instalación."><Icon name="calendar" />Vincular jornadas</button>}
       {canCorrectCategory ? <button type="button" className="secondary detail-edit" title="Corregí la categoría de este servicio sin modificar los demás datos." disabled={interactionBlocked} onClick={() => setCorrectingCategory(true)}>
         <Icon name="edit" size={15} />Corregir categoría</button> : canEdit && (!completedRecord || record.subscriberReservation) && <button title='Habilitá la edición de los datos de este servicio.' className="secondary detail-edit" disabled={interactionBlocked} onClick={() => setEditing(true)}>
         <Icon name="edit" size={15} />Editar datos</button>}

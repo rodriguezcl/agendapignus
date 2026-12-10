@@ -1633,6 +1633,27 @@ module.exports = async function handler(req, res) {
       if (!isGranular(session.user) && (session.user.roleCode === 'supervisor' || (session.user.roleCode !== 'technician' && !userCan(session.user, 'history')))) return send(res, 403, { error: 'No tenés permiso para exportar el historial.' })
       return await handleExport(req, res, sql, session.user)
     }
+    if (req.method === 'POST' && route === '/history/work-continuation') {
+      const { continuationCalendar, continueWork } = require('./_lib/work-continuation.cjs')
+      const input = requestBody(req), actor = session.user
+      const holidays = await continuationCalendar(input, actor)
+      const result = await sql.begin(async tx => {
+        await tx`set local lock_timeout = '5s'`
+        await tx`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
+        await tx`select value from pignus_preferences where key='state_revision' for update`
+        const current = await readState(tx)
+        const { state, changed } = await continueWork(current, input, actor, holidays)
+        const revision = Number(current.revision) + Number(changed.length > 0)
+        if (changed.length) {
+          // The dedicated operation already validated the whole regrouped journey.
+          await persistStateCollections(tx, current, state, revision, undefined, { unchangedJourneys: true })
+          await appendAudit(tx, changed.map(row => auditEntry(actor, 'Vinculó jornada al trabajo original', 'Servicio / historial',
+            String(row.id), current.history.find(old => old.id === row.id)?.serviceJourney || null, row.serviceJourney)))
+        }
+        return { ok: true, revision, state: visibleStateForUser({ ...state, revision }, actor) }
+      })
+      return send(res, 200, result)
+    }
     if (['GET', 'POST'].includes(req.method) && route === '/history/reschedule-assignment') {
       const { assignmentDetails, setRescheduleAssignment } = require('./_lib/reschedule-assignment.cjs')
       if (req.method === 'GET') return send(res, 200, assignmentDetails(await readState(sql), req.query.recordId, session.user))
