@@ -39,6 +39,7 @@
     "@zxing/library": "0.23.0",
     "card-validator": "^10.0.4",
     "dompurify": "3.4.17",
+    "fflate": "0.8.3",
     "html-to-text": "10.0.1",
     "imapflow": "2.9.0",
     "jspdf": "^4.2.1",

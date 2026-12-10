@@ -86,7 +86,7 @@ export default function DashboardStatusView({ history = [], services = [], custo
       {agentInstallations && <InstallationsByAgent key={month} model={agentInstallations} periodLabel={periodLabel}
         showBilling={canViewCollections} onExport={canExport ? format => triggerBrowserDownload(
           `/api/history/export?${new URLSearchParams({ category: 'installations-by-agent', month, format })}`,
-          `instalaciones-por-agente-${month}.${format === 'pdf' ? 'pdf' : 'xls'}`
+          `instalaciones-por-agente-${month}.${format === 'pdf' ? 'pdf' : 'xlsx'}`
         ) : undefined} />}
     </div>
     {canDetail && locationDetail && <LocationInstallationsModal records={alarms} category={locationDetail} label={locationDetail === 'all' ? 'Todas las instalaciones' : zones.find(([key]) => key === locationDetail)?.[1]} month={month} zoneOf={zoneOf} close={() => setLocationDetail(null)} />}

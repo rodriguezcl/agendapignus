@@ -7,7 +7,7 @@ const COLORS = {
 
 const text = value => String(value ?? '').trim() || '-'
 
-function writeProfessionalPdf(stream, { title, description, monthLabel, generatedAt, headers, rows, widths, fileName, total = rows.length }) {
+function writeProfessionalPdf(stream, { title, description, monthLabel, generatedAt, headers, rows, widths, fileName, total = rows?.length, tables = [{ headers, rows, widths }] }) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4', compress: true })
   doc.setProperties({ title, subject: description, author: 'PIGNUS', creator: 'Agenda técnica PIGNUS' })
 
@@ -15,11 +15,6 @@ function writeProfessionalPdf(stream, { title, description, monthLabel, generate
   const pageHeight = doc.internal.pageSize.getHeight()
   const left = 36
   const contentWidth = pageWidth - 72
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(7.5)
-  const headerLines = headers.map((header, index) => doc.splitTextToSize(header.toUpperCase(), widths[index] - 10))
-  const headerHeight = Math.max(25, ...headerLines.map(lines => lines.length * 9 + 12))
-  const tableStartY = 153 + headerHeight
   const tableEndY = pageHeight - 70
   const setText = (color, style = 'normal', size = 8) => {
     doc.setTextColor(color)
@@ -46,13 +41,13 @@ function writeProfessionalPdf(stream, { title, description, monthLabel, generate
     doc.text(`TOTAL  ${total}    ·    GENERADO  ${generatedAt}`, left + 250, 129)
   }
 
-  const drawTableHeader = () => {
+  const drawTableHeader = (headerLines, widths, top, height) => {
     doc.setFillColor(COLORS.gold)
-    doc.rect(left, 153, contentWidth, headerHeight, 'F')
+    doc.rect(left, top, contentWidth, height, 'F')
     setText(COLORS.white, 'bold', 7.5)
     let x = left
-    headers.forEach((header, index) => {
-      doc.text(headerLines[index], x + 5, 165)
+    headerLines.forEach((lines, index) => {
+      doc.text(lines, x + 5, top + 12)
       x += widths[index]
     })
   }
@@ -66,32 +61,42 @@ function writeProfessionalPdf(stream, { title, description, monthLabel, generate
     doc.text(`Página ${pageNumber}`, left + contentWidth, pageHeight - 42, { align: 'right' })
   }
 
-  setText(COLORS.greenText, 'normal', 7.5)
-  const measuredRows = rows.map((row, rowIndex) => {
-    const cells = row.map((value, index) => doc.splitTextToSize(text(value), widths[index] - 10))
-    const rowHeight = Math.max(26, Math.max(...cells.map(lines => lines.length * 9 + 10)))
-    return { cells, rowIndex, rowHeight }
-  })
-  const pages = []
-  let currentPage = []
-  let measuredY = tableStartY
-  measuredRows.forEach(measuredRow => {
-    if (currentPage.length && measuredY + measuredRow.rowHeight > tableEndY) {
-      pages.push(currentPage)
-      currentPage = []
-      measuredY = tableStartY
-    }
-    currentPage.push(measuredRow)
-    measuredY += measuredRow.rowHeight
-  })
-  if (currentPage.length || !pages.length) pages.push(currentPage)
-
-  pages.forEach((pageRows, pageIndex) => {
-    if (pageIndex) doc.addPage('a4', 'landscape')
+  let page = 0
+  let y
+  const startPage = () => {
+    if (page) doc.addPage('a4', 'landscape')
     drawReportHeader()
-    drawTableHeader()
-    let y = tableStartY
-    pageRows.forEach(({ cells, rowIndex, rowHeight }) => {
+    drawFooter(++page)
+    y = 153
+  }
+  startPage()
+  for (const [tableIndex, table] of tables.entries()) {
+    const { label, headers: columns, rows: items, widths: columnWidths } = table
+    setText(COLORS.greenText, 'bold', 7.5)
+    const headerLines = columns.map((header, index) => doc.splitTextToSize(header.toUpperCase(), columnWidths[index] - 10))
+    const headerHeight = Math.max(25, ...headerLines.map(lines => lines.length * 9 + 12))
+    setText(COLORS.greenText, 'normal', 7.5)
+    const measuredRows = items.map(row => {
+      const cells = row.map((value, index) => doc.splitTextToSize(text(value), columnWidths[index] - 10))
+      return { cells, rowHeight: Math.max(26, ...cells.map(lines => lines.length * 9 + 10)) }
+    })
+    const startTable = () => {
+      if (label) {
+        setText(COLORS.greenText, 'bold', 12)
+        doc.text(label, left, y + 11)
+        y += 19
+      }
+      drawTableHeader(headerLines, columnWidths, y, headerHeight)
+      y += headerHeight
+    }
+    if (tableIndex) y += 18
+    if (y + (label ? 19 : 0) + headerHeight + (measuredRows[0]?.rowHeight || 26) > tableEndY) startPage()
+    startTable()
+    for (const [rowIndex, { cells, rowHeight }] of measuredRows.entries()) {
+      if (rowIndex && y + rowHeight > tableEndY) {
+        startPage()
+        startTable()
+      }
       if (rowIndex % 2) {
         doc.setFillColor(COLORS.paleGreen)
         doc.rect(left, y, contentWidth, rowHeight, 'F')
@@ -102,17 +107,17 @@ function writeProfessionalPdf(stream, { title, description, monthLabel, generate
       setText(COLORS.greenText, 'normal', 7.5)
       let x = left
       cells.forEach((lines, index) => {
-        doc.text(lines, x + 5, y + 11, { lineHeightFactor: 1.15, maxWidth: widths[index] - 10 })
-        x += widths[index]
+        doc.text(lines, x + 5, y + 11, { lineHeightFactor: 1.15, maxWidth: columnWidths[index] - 10 })
+        x += columnWidths[index]
       })
       y += rowHeight
-    })
-    if (!pageRows.length) {
+    }
+    if (!measuredRows.length) {
       setText(COLORS.muted, 'italic', 10)
       doc.text('No existen registros para el período seleccionado.', left + 10, y + 22)
+      y += 26
     }
-    drawFooter(pageIndex + 1)
-  })
+  }
 
   stream.end(Buffer.from(doc.output('arraybuffer')))
   return fileName
