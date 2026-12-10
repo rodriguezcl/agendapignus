@@ -17,6 +17,8 @@ import LocationInstallationsModal from '../../../components/LocationInstallation
 import { currentLocalDate } from '../../../presentation/formatting.mjs'
 import { NetProjectionChart, WorkCompositionChart } from './DashboardInsights.jsx'
 import CollectionsOverviewChart from './CollectionsOverviewChart.jsx'
+import InstallationsByAgent from './InstallationsByAgent.jsx'
+import { installationsByAgent } from '../../../domain/dashboard/installations-by-agent.mjs'
 
 const zones = [['docta', 'Docta Urbanización'], ['nobu-town', 'Nobu Town'], ['residencial', 'Residenciales']]
 const zoneOf = record => record.installationZone || (`${record.address || ''} ${record.client || ''}`.toLowerCase().includes('docta') ? 'docta' : `${record.address || ''} ${record.client || ''}`.toLowerCase().includes('nobu') ? 'nobu-town' : 'residencial')
@@ -35,6 +37,9 @@ export default function DashboardStatusView({ history = [], services = [], custo
   const distribution = useMemo(() => hasPermission('accounts.view') ? subscriberDistribution(customers) : null, [customers, hasPermission])
   const year = month.slice(0, 4)
   const periodLabel = new Date(`${month}-01T12:00:00`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })
+  const agentInstallations = useMemo(() => canDetail
+    ? installationsByAgent(history, services, month, todayKey, { includeBilling: canViewCollections }) : null,
+  [canDetail, history, services, month, todayKey, canViewCollections])
   const { alarms, retirements, months, projection, composition } = useMemo(() => {
     const records = history.filter(record => record.date?.startsWith(month) && record.date <= todayKey && record.status === 'Completado').sort((a, b) => b.date.localeCompare(a.date))
     const isAlarmRecord = record => isAlarmInstallationRecord(record, services)
@@ -78,6 +83,7 @@ export default function DashboardStatusView({ history = [], services = [], custo
         <div className="combined-retirements"><span>Bajas · retiros de alarma</span><b>{retirements.length}</b>{reportActions('retirements', () => setRetirementModalOpen(true), 'bajas de servicio')}</div>
       </article>
       {distribution && <SubscriberDistributionChart model={distribution} />}
+      {agentInstallations && <InstallationsByAgent key={month} model={agentInstallations} periodLabel={periodLabel} showBilling={canViewCollections} />}
     </div>
     {canDetail && locationDetail && <LocationInstallationsModal records={alarms} category={locationDetail} label={locationDetail === 'all' ? 'Todas las instalaciones' : zones.find(([key]) => key === locationDetail)?.[1]} month={month} zoneOf={zoneOf} close={() => setLocationDetail(null)} />}
     {canDetail && retirementModalOpen && <LocationInstallationsModal records={retirements} retirements label="Retiros de alarma" month={month} close={() => setRetirementModalOpen(false)} />}

@@ -1,0 +1,25 @@
+.agent-installations { grid-column: 1 / -1; padding: 20px; }
+.agent-installations h2 { margin: 0 0 6px; font-size: 18px; }
+.agent-installations details { border-top: 1px solid var(--ap-border); }
+.agent-installations summary { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 12px 22px; min-height: 44px; cursor: pointer; list-style: none; }
+.agent-installations summary::-webkit-details-marker { display: none; }
+.agent-installations summary::before { content: ''; position: absolute; left: 3px; top: 50%; width: 7px; height: 7px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-50%) rotate(-45deg); }
+.agent-installations details[open] > summary::before { transform: translateY(-70%) rotate(45deg); }
+.agent-installations summary:focus-visible, .agent-installations-clients:focus-visible { outline: 2px solid var(--pignus-focus); outline-offset: 2px; }
+.agent-installations summary span { font-weight: 600; }
+.agent-installations summary strong { color: var(--ap-accent); white-space: nowrap; }
+.agent-installations-totals { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px 14px; text-align: right; }
+.agent-installations-totals > span, .agent-installations-clients .agent-installations-money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agent-installations-clients .agent-installations-money { text-align: right; }
+.agent-installations-detail { padding: 0 0 16px; }
+.agent-installations-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 12px; margin-bottom: 12px; }
+.agent-installations-breakdown > div { border: 1px solid var(--ap-border); border-radius: 8px; padding: 12px; }
+.agent-installations-breakdown h4 { margin: 0 0 8px; }
+.agent-installations-breakdown dl { margin: 0; }
+.agent-installations-breakdown dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.agent-installations-breakdown dd { margin: 0; font-weight: 600; }
+.agent-installations-detail > p { color: var(--ap-muted); font-size: .85rem; }
+.agent-installations-clients { overflow: auto; max-height: 55vh; }
+.agent-installations-clients table { width: 100%; min-width: 540px; border-collapse: collapse; font-size: .875rem; }
+.agent-installations-clients :is(th, td) { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ap-border); }
+.agent-installations-clients tr > :first-child { white-space: nowrap; }
