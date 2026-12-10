@@ -1624,6 +1624,12 @@ module.exports = async function handler(req, res) {
       return await handleSaveState(req, res, sql, session.user)
     }
     if (req.method === 'GET' && route === '/history/export') {
+      if (req.query.category === 'installations-by-agent') {
+        const { agentInstallationsExportOptions, writeAgentInstallationsExport } = require('./_lib/agent-installations-export.cjs')
+        const options = agentInstallationsExportOptions(session.user, req.query.month, req.query.format || 'excel')
+        securityHeaders(res)
+        return await writeAgentInstallationsExport(res, await readState(sql), options)
+      }
       if (!isGranular(session.user) && (session.user.roleCode === 'supervisor' || (session.user.roleCode !== 'technician' && !userCan(session.user, 'history')))) return send(res, 403, { error: 'No tenés permiso para exportar el historial.' })
       return await handleExport(req, res, sql, session.user)
     }

@@ -1896,6 +1896,14 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/history/export') {
     const user = requireSession(req, res)
     if (!user) return
+    if (url.searchParams.get('category') === 'installations-by-agent') {
+      const { agentInstallationsExportOptions, writeAgentInstallationsExport } = require('./api/_lib/agent-installations-export.cjs')
+      return Promise.resolve().then(() => {
+        const options = agentInstallationsExportOptions(user, url.searchParams.get('month'), url.searchParams.get('format') || 'excel')
+        setSecurityHeaders(res)
+        return writeAgentInstallationsExport(res, readState(), options)
+      }).catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo generar el reporte.' }))
+    }
     if (!isGranular(user) && user.roleCode === 'technician') return exportHistory(res, url.searchParams.get('month') || new Date().toISOString().slice(0, 7), url.searchParams.get('category') || 'residencial', user.id, url.searchParams.get('format') || 'excel')
     if (!isGranular(user) && (user.roleCode === 'supervisor' || !userCan(user, 'history'))) return send(res, 403, { error: 'No tenés permiso para exportar el historial.' })
     return exportHistory(res, url.searchParams.get('month') || new Date().toISOString().slice(0, 7), url.searchParams.get('category') || 'residencial', null, url.searchParams.get('format') || 'excel', user)

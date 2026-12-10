@@ -83,7 +83,11 @@ export default function DashboardStatusView({ history = [], services = [], custo
         <div className="combined-retirements"><span>Bajas · retiros de alarma</span><b>{retirements.length}</b>{reportActions('retirements', () => setRetirementModalOpen(true), 'bajas de servicio')}</div>
       </article>
       {distribution && <SubscriberDistributionChart model={distribution} />}
-      {agentInstallations && <InstallationsByAgent key={month} model={agentInstallations} periodLabel={periodLabel} showBilling={canViewCollections} />}
+      {agentInstallations && <InstallationsByAgent key={month} model={agentInstallations} periodLabel={periodLabel}
+        showBilling={canViewCollections} onExport={canExport ? format => triggerBrowserDownload(
+          `/api/history/export?${new URLSearchParams({ category: 'installations-by-agent', month, format })}`,
+          `instalaciones-por-agente-${month}.${format === 'pdf' ? 'pdf' : 'xls'}`
+        ) : undefined} />}
     </div>
     {canDetail && locationDetail && <LocationInstallationsModal records={alarms} category={locationDetail} label={locationDetail === 'all' ? 'Todas las instalaciones' : zones.find(([key]) => key === locationDetail)?.[1]} month={month} zoneOf={zoneOf} close={() => setLocationDetail(null)} />}
     {canDetail && retirementModalOpen && <LocationInstallationsModal records={retirements} retirements label="Retiros de alarma" month={month} close={() => setRetirementModalOpen(false)} />}

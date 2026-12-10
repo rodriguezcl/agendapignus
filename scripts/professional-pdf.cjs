@@ -7,7 +7,7 @@ const COLORS = {
 
 const text = value => String(value ?? '').trim() || '-'
 
-function writeProfessionalPdf(stream, { title, description, monthLabel, generatedAt, headers, rows, widths, fileName }) {
+function writeProfessionalPdf(stream, { title, description, monthLabel, generatedAt, headers, rows, widths, fileName, total = rows.length }) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4', compress: true })
   doc.setProperties({ title, subject: description, author: 'PIGNUS', creator: 'Agenda técnica PIGNUS' })
 
@@ -43,7 +43,7 @@ function writeProfessionalPdf(stream, { title, description, monthLabel, generate
     setText(COLORS.greenText, 'bold', 8.5)
     doc.text(`PERÍODO  ${monthLabel.toUpperCase()}`, left + 10, 129)
     setText(COLORS.muted, 'normal', 8.5)
-    doc.text(`TOTAL  ${rows.length}    ·    GENERADO  ${generatedAt}`, left + 250, 129)
+    doc.text(`TOTAL  ${total}    ·    GENERADO  ${generatedAt}`, left + 250, 129)
   }
 
   const drawTableHeader = () => {

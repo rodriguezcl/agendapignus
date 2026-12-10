@@ -1604,6 +1604,43 @@ test('el agente y recurso guardados al gestionar una instalación llegan al repo
   }
 })
 
+test('exporta instalaciones por agente con total mensual, facturación y clientes en Excel y PDF', async () => {
+  const [cookie, technician] = await Promise.all([login('qa-admin@pignus.test'), login('qa-tech@pignus.test')])
+  const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
+  const records = [
+    { id: 'qa-agent-export', date: '2023-07-20', completedAt: '2023-08-02T13:00:00Z', status: 'Completado', service: 'Instalación de cámaras',
+      client: 'CLIENTE CAMARA QA', saleAgentId: 'qa-vendor-export', saleAgentName: 'Agente Exportado', saleResource: 'agent_source', amount: '2000000' },
+    { id: 'qa-agent-export-unassigned', date: '2023-08-08', status: 'Completado', service: 'Instalación de alarma', client: 'CLIENTE SIN AGENTE QA' }
+  ]
+  try {
+    for (const record of records) upsertJson(db, 'work_history', 'id', record)
+    const url = '/api/history/export?category=installations-by-agent&month=2023-08'
+    const excel = await api(url, cookie)
+    assert.equal(excel.status, 200, await excel.clone().text())
+    assert.match(excel.headers.get('content-disposition'), /instalaciones-por-agente-2023-08\.xls/)
+    const html = await excel.text()
+    for (const text of ['Total del mes', 'Total por agente', 'Agente Exportado', 'Sin agente', 'Por tipo', 'Por recurso', 'Fuente propia del agente', 'CLIENTE CAMARA QA', '02/08/2023', 'CLIENTE SIN AGENTE QA', 'Sin asignar']) assert.ok(html.includes(text), text)
+    assert.match(html, /<span class="count">2<\/span>/)
+    assert.match(html, /x:num="2000000"/)
+    const pdf = await api(url + '&format=pdf', cookie)
+    assert.equal(pdf.status, 200)
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf')
+    const data = Buffer.from(await pdf.arrayBuffer()).toString('latin1')
+    assert.match(data, /^%PDF/)
+    const { inflateSync } = require('node:zlib')
+    const text = [...data.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
+      .map(match => inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1')).join('\n')
+    assert.match(text, /Agente Exportado/)
+    assert.match(text, /CLIENTE CAMARA QA/)
+    assert.match(text, /2\.000\.000,00/)
+    assert.equal((await api(url, technician)).status, 403)
+    assert.equal((await api('/api/history/export?category=installations-by-agent&month=2023-99', cookie)).status, 400)
+  } finally {
+    for (const record of records) db.prepare('DELETE FROM work_history WHERE id=?').run(record.id)
+    db.close()
+  }
+})
+
 test('exporta en Excel únicamente las bajas completadas del mes solicitado', async () => {
   const cookie = await login('qa-admin@pignus.test')
   const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))

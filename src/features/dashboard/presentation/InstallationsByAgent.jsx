@@ -1,5 +1,6 @@
 import React from 'react'
 import { collectionMoney } from '../../../domain/collections/collections.mjs'
+import Icon from '../../../components/ui/Icon.jsx'
 import './installations-by-agent.css'
 
 function Breakdown({ title, entries }) {
@@ -9,10 +10,18 @@ function Breakdown({ title, entries }) {
   </div>
 }
 
-export default function InstallationsByAgent({ model, periodLabel, showBilling = false }) {
+export default function InstallationsByAgent({ model, periodLabel, showBilling = false, onExport }) {
   return <article className="data-card agent-installations" aria-labelledby="agent-installations-title">
-    <h2 id="agent-installations-title">Instalaciones por agente</h2>
-    <p className="dashboard-chart-period">{periodLabel} · {model.total} {model.total === 1 ? 'instalación completada' : 'instalaciones completadas'}</p>
+    <header className="agent-installations-heading">
+      <div>
+        <h2 id="agent-installations-title">Instalaciones por agente</h2>
+        <p className="dashboard-chart-period">{periodLabel} · {model.total} {model.total === 1 ? 'instalación completada' : 'instalaciones completadas'}</p>
+      </div>
+      {onExport && <div className="agent-installations-exports">
+        <button type="button" className="secondary" aria-label="Descargar instalaciones por agente en Excel" onClick={() => onExport('excel')}><Icon name="upload" size={15} />Excel</button>
+        <button type="button" className="secondary" aria-label="Descargar instalaciones por agente en PDF" onClick={() => onExport('pdf')}><Icon name="upload" size={15} />PDF</button>
+      </div>}
+    </header>
     {model.agents.length ? model.agents.map(agent => <details key={agent.id}>
       <summary>
         <span>{agent.name}</span>

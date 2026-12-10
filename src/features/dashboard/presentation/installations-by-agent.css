@@ -1,5 +1,7 @@
 .agent-installations { grid-column: 1 / -1; padding: 20px; }
 .agent-installations h2 { margin: 0 0 6px; font-size: 18px; }
+.agent-installations-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 16px; }
+.agent-installations-exports { display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-installations details { border-top: 1px solid var(--ap-border); }
 .agent-installations summary { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 12px 22px; min-height: 44px; cursor: pointer; list-style: none; }
 .agent-installations summary::-webkit-details-marker { display: none; }
