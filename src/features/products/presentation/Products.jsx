@@ -27,6 +27,7 @@ function ProductDetails({ product, onClose }) {
       </div>
       <dl>
         <dt>Código</dt><dd>{product.model}</dd>
+        {product.barcode && <><dt>Código de barras</dt><dd>{product.barcode}</dd></>}
         <dt>Nombre</dt><dd>{productName(product)}</dd>
         <dt>Categoría</dt><dd>{EQUIPMENT_CATEGORIES[product.category]}</dd>
         <dt>Familia del catálogo</dt><dd>{productType(product)}</dd>

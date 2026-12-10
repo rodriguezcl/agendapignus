@@ -128,6 +128,7 @@
   background: var(--ap-surface-alt);
 }
 .products-form .products-wide { grid-column: 1 / -1; }
+.products-barcode-field { display: grid; gap: 8px; min-width: 0; }
 .products-name-preview { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .products-name-preview > span { color: var(--ap-muted); font-size: 12px; }
 .products-name-preview output { font-weight: 600; }

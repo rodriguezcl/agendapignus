@@ -11,7 +11,7 @@ const ServiceMaterialSearch = lazy(() => import('./ServiceMaterialSearch.jsx'))
 const { materialStockQuantity } = materialStock
 
 export default function ServiceMaterialsField({ materials = [], readOnly, onChange, children, orderReference }) {
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [picker, setPicker] = useState(null)
   const orders = useServiceMaterialOrders(orderReference, Boolean(materials.length), !readOnly)
   const { user } = usePermissions()
   const serviceId = orderReference?.startsWith('history:') ? orderReference.slice(8) : ''
@@ -37,10 +37,13 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
       }))
     }
   }
-  function add(product) {
-    const existing = materials.find(line => line.productId === product.productId)
-    if (existing) setQuantity(existing.productId, existing.quantity + 1)
-    else onChange([...materials, { ...product, stockQuantity: null }])
+  function add(product, name) {
+    const existing = materials.find(line => line.productId === product.id)
+    const quantity = (existing?.quantity ?? 0) + 1
+    if (!Number.isSafeInteger(quantity)) return { error: 'Se alcanzó la cantidad máxima para este producto.' }
+    if (existing) setQuantity(product.id, quantity)
+    else onChange([...materials, { productId: product.id, model: product.model, brand: product.brand, name, quantity, stockQuantity: null }])
+    return { message: `${product.model} · Cantidad necesaria: ${quantity}` }
   }
   function setStock(line, input) {
     const stockQuantity = input.value === '' && !input.validity.badInput ? null : input.valueAsNumber
@@ -51,16 +54,21 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
   return <section className="service-materials-field" aria-label="Materiales del servicio">
     <header>
       <h3>Materiales del servicio</h3>
-      <button type="button" className="secondary small" aria-expanded={searchOpen} onClick={() => setSearchOpen(!searchOpen)}>
-        <Icon name={searchOpen ? 'close' : 'plus'} size={15} />{searchOpen ? 'Cerrar búsqueda' : 'Agregar producto'}
-      </button>
+      <div className="service-material-picker-actions">
+        <button type="button" className="secondary small" aria-expanded={picker === 'search'} onClick={() => setPicker(picker === 'search' ? null : 'search')}>
+          <Icon name={picker === 'search' ? 'close' : 'plus'} size={15} />{picker === 'search' ? 'Cerrar búsqueda' : 'Agregar producto'}
+        </button>
+        <button type="button" className="secondary small" aria-expanded={picker === 'scan'} onClick={() => setPicker(picker === 'scan' ? null : 'scan')}>
+          {picker === 'scan' ? 'Cerrar escáner' : 'Escanear productos'}
+        </button>
+      </div>
     </header>
     {materials.length > 0 && <p className="service-materials-help">Indicá cuántas unidades necesitás. Los artículos con conteo en Inventario muestran la disponibilidad de Central.</p>}
     {reserveNotice && <p role="status">{reserveNotice}</p>}
     {orders?.loading && <p className="service-materials-help" role="status">Consultando pedidos…</p>}
     {orders?.error && <p className="service-materials-help" role="status">No se pudieron consultar los pedidos.</p>}
-    {searchOpen && <Suspense fallback={<small role="status">Cargando buscador…</small>}>
-      <ServiceMaterialSearch onSelect={add} />
+    {picker && <Suspense fallback={<small role="status">Cargando catálogo…</small>}>
+      <ServiceMaterialSearch key={picker} mode={picker} onSelect={add} />
     </Suspense>}
     {materials.length > 0 && <ul className="service-materials-lines">
       {materials.map(line => {

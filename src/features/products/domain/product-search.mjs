@@ -40,7 +40,7 @@ export function productFilterOptions(products, { state, category, brand }) {
 export function indexProducts(products) {
   return sortOptionsAlphabetically(products, product => `${product.brand} ${product.model}`).map(product => {
     const name = productName(product)
-    const searchable = normalizeSearchText([name, catalog.searchableModel(product), schema.EQUIPMENT_CATEGORIES[product.category], productType(product)].join(' '))
+    const searchable = normalizeSearchText([name, catalog.searchableModel(product), product.barcode, schema.EQUIPMENT_CATEGORIES[product.category], productType(product)].join(' '))
     return { product, name, searchable }
   })
 }

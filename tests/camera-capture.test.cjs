@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
+const productImageOrigins = require('../shared/cctv-product-image-origins.json').join(' ')
 
 test('servidor local permite solicitar cámara al servir la aplicación', () => {
   const source = fs.readFileSync(path.join(__dirname, '../server.cjs'), 'utf8')
@@ -10,7 +11,7 @@ test('servidor local permite solicitar cámara al servir la aplicación', () => 
   const end = source.indexOf('\nfunction serveApplication', start)
   const headers = {}
   vm.runInNewContext(source.slice(start, end) + '\nsetBrowserSecurityHeaders(res)', {
-    secureCookies: false, res: { setHeader(name, value) { headers[name] = value } }
+    secureCookies: false, productImageOrigins, res: { setHeader(name, value) { headers[name] = value } }
   })
   assert.equal(headers['Permissions-Policy'], 'camera=(self), microphone=(), geolocation=()')
 })

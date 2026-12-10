@@ -145,7 +145,8 @@ function output(store, ctx, catalog, movements, serviceId) {
   const kits = store.kits.filter(kit => canManage || kit.items.some(line => productIds.has(line.productId)))
   for (const kit of kits) for (const line of kit.items) productIds.add(line.productId)
   const products = [...catalog.values()].filter(p => canManage || productIds.has(p.id)).map(p => ({
-    id: p.id, name: productName(p), model: p.model, image: p.image, active: p.active
+    id: p.id, name: productName(p), model: p.model, image: p.image, active: p.active,
+    ...(canManage && p.barcode && { barcode: p.barcode })
   }))
   return { centralId: domain.centralId, canManage, locations, balances, allocations, returns, installed, movements: visibleMoves,
     kits, receipts: canManage ? store.receipts : [], candidates: { people: canManage ? [...people.values()] : [], vehicles: canManage ? [...vehicles.values()] : [] }, services, products }

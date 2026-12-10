@@ -36,6 +36,7 @@
     "mail:tickets:schedule": "node --env-file-if-exists=.env.local scripts/configure-ticket-mail-schedule.cjs"
   },
   "dependencies": {
+    "@zxing/library": "0.23.0",
     "card-validator": "^10.0.4",
     "dompurify": "3.4.17",
     "html-to-text": "10.0.1",

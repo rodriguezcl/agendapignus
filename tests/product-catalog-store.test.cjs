@@ -146,6 +146,31 @@ test('a delayed catalog read cannot undo a saved change or replace its newer ver
   assert.equal(snapshot.canManage, true)
 })
 
+test('un código de barras vinculado se conserva al guardar, recargar y buscar el producto', async () => {
+  const { createCatalogStore } = await import('../src/features/products/application/catalog-store.mjs')
+  const { indexProducts, productSearchWords } = await import('../src/features/products/domain/product-search.mjs')
+  const original = baseProducts[0]
+  const barcode = '0008-aB.32'
+  let saved
+  const store = createCatalogStore(async (url, options) => {
+    if (options.method === 'POST') {
+      const { id, expectedVersion, product } = JSON.parse(options.body)
+      saved = { ...original, ...product, id, version: expectedVersion + 1 }
+      return { product: saved }
+    }
+    return { overrides: saved ? [saved] : [], canManage: true }
+  })
+  await store.saveProduct({ id: original.id, expectedVersion: original.version, product: { barcode } })
+  await store.refresh()
+  const linked = store.getSnapshot().products.find(row => row.id === original.id)
+  assert.equal(linked.barcode, barcode)
+  const [match] = indexProducts([linked])
+  assert.ok(productSearchWords(barcode).every(word => match.searchable.includes(word)))
+  await store.saveProduct({ id: original.id, expectedVersion: linked.version, product: { barcode: '' } })
+  await store.refresh()
+  assert.equal(store.getSnapshot().products.find(row => row.id === original.id).barcode, '')
+})
+
 test('la selección cambia de estado en una sola solicitud y el catálogo comparte todos los cambios', async () => {
   const { createCatalogStore } = await import('../src/features/products/application/catalog-store.mjs')
   const originals = baseProducts.slice(0, 2)

@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto')
-const { baseProductsById, mergeCatalog, productKey } = require('../../shared/product-catalog.cjs')
+const { MAX_BARCODE_LENGTH, baseProductsById, mergeCatalog, productKey } = require('../../shared/product-catalog.cjs')
 const { EQUIPMENT_KINDS } = require('../../shared/cctv-schema.cjs')
 const { validateCctvAttachment } = require('./cctv-attachments.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
@@ -65,6 +65,7 @@ function prepare(input, actorId) {
     } catch { fail('La imagen debe ser un archivo JPG, PNG o WebP válido de hasta 3 MB.') }
   }
   const fields = { category, kind, brand, model, description, source, active }
+  if (Object.hasOwn(product, 'barcode')) fields.barcode = field(product.barcode, 'código de barras', MAX_BARCODE_LENGTH)
   const hash = createHash('sha256').update(JSON.stringify([actorId, id, expectedVersion, fields, photo?.digest || ''])).digest('hex')
   return { id, fields, expectedVersion, hash, photo }
 }
@@ -83,8 +84,14 @@ function nextProduct(command, rows) {
   if (mergeCatalog(overrides).some(item => item.id !== id && productKey(item) === key)) {
     fail('Ya existe un producto con esa categoría, marca y modelo. Revisá también los productos inactivos.', 409, 'PRODUCT_DUPLICATE')
   }
+  // Older clients omit barcode when editing the rest of the product.
+  const barcode = fields.barcode ?? current?.barcode ?? ''
+  if (barcode) {
+    const owner = overrides.find(item => item.id !== id && item.barcode === barcode)
+    if (owner) fail('Este código de barras ya está vinculado al producto ' + owner.model + '.', 409, 'PRODUCT_BARCODE_DUPLICATE')
+  }
   const image = photo ? '/api/products/photo?id=' + encodeURIComponent(id) + '&v=' + photo.digest : current.image
-  const product = { id, ...fields, image, caption: photo ? '' : current.caption, version: version + 1 }
+  const product = { id, ...fields, barcode, image, caption: photo ? '' : current.caption, version: version + 1 }
   return { product, values: [id, JSON.stringify(product), hash, photo?.mimeType ?? null, photo?.data ?? null] }
 }
 
@@ -153,7 +160,7 @@ function createProductStore({ db, sql }) {
     await ensure()
     const metadata = 'SELECT id,data,last_request FROM pignus_product_overrides'
     if (sql) return sql.begin(async tx => {
-      // Two distinct IDs can compete for the same brand and model, including a seed.
+      // Distinct IDs can compete for the same barcode or brand/model, including a seed.
       await tx.unsafe('LOCK TABLE pignus_product_overrides IN SHARE ROW EXCLUSIVE MODE')
       const results = plan(await tx.unsafe(metadata))
       const writes = results.filter(result => result.values)

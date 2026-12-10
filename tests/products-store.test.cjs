@@ -62,6 +62,36 @@ async function setup(engine) {
 }
 
 for (const engine of ['sqlite', 'postgres']) {
+  test('Productos ' + engine + ': el código de barras se vincula a un solo artículo y se conserva al usar un cliente anterior', async t => {
+    const api = await setup(engine)
+    t.after(api.close)
+    const [first, second] = baseProducts.slice(0, 2)
+    const link = (product, barcode) => ({ id: product.id, expectedVersion: product.version, product: { ...product, barcode } })
+    const code = '001-Ab/12'
+    await assert.rejects(api.update(link(first, code), planner), { statusCode: 403 })
+    for (const invalid of [1234, null, 'a'.repeat(129)]) {
+      await assert.rejects(api.update(link(first, invalid)), { statusCode: 400 })
+    }
+    const responses = await Promise.allSettled([api.update(link(first, ' ' + code + ' ')), api.update(link(second, code))])
+    assert.equal(responses.filter(result => result.status === 'fulfilled').length, 1)
+    const owner = responses.find(result => result.status === 'fulfilled').value
+    const other = owner.id === first.id ? second : first
+    assert.equal(responses.find(result => result.status === 'rejected').reason.code, 'PRODUCT_BARCODE_DUPLICATE')
+    assert.equal(owner.barcode, code)
+    assert.deepEqual((await api.list(planner)).overrides, [owner])
+
+    const legacyEdit = { ...owner, description: 'Actualizado con la versión anterior' }
+    delete legacyEdit.barcode
+    const revised = await api.update({ id: owner.id, expectedVersion: owner.version, product: legacyEdit })
+    assert.equal(revised.barcode, code)
+    const [inactive] = await api.setActive([{ id: revised.id, expectedVersion: revised.version }], false)
+    assert.equal(inactive.barcode, code)
+    await assert.rejects(api.update(link(other, code)), { code: 'PRODUCT_BARCODE_DUPLICATE', statusCode: 409 })
+    const cleared = await api.update(link(inactive, ''))
+    assert.equal(cleared.barcode, '')
+    assert.equal((await api.update(link(other, code))).barcode, code)
+  })
+
   test('Productos ' + engine + ': alta con foto, edición, baja y recuperación del catálogo', async t => {
     const api = await setup(engine)
     t.after(api.close)

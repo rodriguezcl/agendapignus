@@ -1,0 +1,12 @@
+.product-barcode-input { display: grid; gap: .35rem; min-width: 0; }
+.product-camera-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.product-camera-actions button { min-height: 44px; }
+.product-camera-preview { position: relative; max-width: 32rem; overflow: hidden; border-radius: 6px; background: #171b1e; }
+.product-camera-preview video { display: block; width: 100%; height: auto; max-height: 35vh; object-fit: contain; }
+.product-camera-preview::after {
+  content: ''; position: absolute; inset: 38% 12%; border: 1px solid rgba(255,255,255,.8);
+  border-radius: 4px; pointer-events: none;
+}
+.product-barcode-input small { color: var(--ap-muted); }
+.product-barcode-input > span { font-size: .85rem; }
+.product-barcode-input > span:empty { display: none; }

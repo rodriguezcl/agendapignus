@@ -9,6 +9,7 @@ const irRecorders = require('../src/features/cctv/domain/ir-recorder-models.json
 const irSupplies = require('../src/features/cctv/domain/ir-installation-supplies.json')
 const dahuaModelAliases = require('../src/features/cctv/domain/ir-dahua-model-aliases.json')
 const characteristics = require('../src/features/cctv/domain/product-characteristics.json')
+const MAX_BARCODE_LENGTH = 128
 
 const normalized = value => String(value || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
 const normalizedBrand = value => normalized(value).replace(/^dahua technology$/, 'dahua')
@@ -110,4 +111,4 @@ function mergeCatalog(overrides = []) {
   return Array.from(combined.values())
 }
 
-module.exports = { baseProducts, baseProductsById, productKey, catalogModelKey, searchableModel, normalizedBrand, createBaseProductId, mergeCatalog }
+module.exports = { MAX_BARCODE_LENGTH, baseProducts, baseProductsById, productKey, catalogModelKey, searchableModel, normalizedBrand, createBaseProductId, mergeCatalog }

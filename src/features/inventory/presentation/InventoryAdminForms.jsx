@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import Icon from '../../../components/ui/Icon.jsx'
+import ProductBarcodeInput from '../../products/presentation/ProductBarcodeInput.jsx'
+import { findProductByBarcode } from '../../products/domain/product-barcode.mjs'
 import { byName, ProductCell, serviceLabel } from './InventoryAdminDetails.jsx'
 
 const titles = { archiveLocation: 'Archivar ubicación', createKit: 'Nuevo kit', createLocation: 'Nueva ubicación', receive: 'Registrar ingreso a Central', reserve: 'Reservar para un servicio',
@@ -73,6 +75,32 @@ export default function InventoryAdminForm({ dialog, inventory, products, comman
   const newLocations = candidates.filter(row => !inventory.locations.some(existing => existing.type === locationType && String(existing.referenceId) === String(row.id)))
   function changeItem(index, patch) {
     setItems(previous => previous.map((row, i) => i === index ? { ...row, ...patch } : row))
+  }
+  function scanReceiptItem(code) {
+    const product = findProductByBarcode(products.values(), code)
+    if (!product) return { error: 'El código no está vinculado a un producto activo.' }
+    if (items[0].productId !== product.id) changeItem(0, { productId: product.id, quantity: 1 })
+    setDirty(true)
+    setError('')
+    return { message: `${product.model} seleccionado. Ingresá la cantidad contada en Central.` }
+  }
+  function scanDeliveryItem(code) {
+    const product = findProductByBarcode(products.values(), code)
+    if (!product) return { error: 'El código no está vinculado a un producto activo.' }
+    const { id, model } = product
+    if (materialIds.size && !materialIds.has(id)) return { error: `${model} no figura entre los materiales de este servicio.` }
+    const index = items.findIndex(row => row.productId === id)
+    const quantity = index < 0 ? 1 : Number(items[index].quantity) + 1
+    if (!validAmount(quantity, maxFor(id))) {
+      return { error: `Revisá la cantidad de ${model}. Podés entregar hasta ${maxFor(id)} unidades para este servicio.` }
+    }
+    const line = { productId: id, quantity }
+    const position = index < 0 ? items.findIndex(row => !row.productId) : index
+    if (position < 0) setItems(previous => [...previous, line])
+    else changeItem(position, line)
+    setDirty(true)
+    setError('')
+    return { message: `${model} · Cantidad: ${quantity}` }
   }
   function changeService(id) {
     setService(id); setTarget(''); setItems([{ productId: '', quantity: 1 }])
@@ -148,6 +176,10 @@ export default function InventoryAdminForm({ dialog, inventory, products, comman
             <button type="button" className="secondary" disabled={!kitId} onClick={addKit}>Agregar kit</button>
           </div>}
         <fieldset><legend>{items.length > 1 ? 'Productos' : 'Producto'}</legend>
+          {type === 'receive' && !dialog.productId &&
+            <ProductBarcodeInput single onScan={scanReceiptItem} disabled={busy} />}
+          {type === 'transfer' && bound && service && !allocation && !dialog.productId &&
+            <ProductBarcodeInput key={serviceId} onScan={scanDeliveryItem} disabled={busy} />}
           {items.map((line, index) => <div key={index} className="inventory-material-line">
             {allocation || dialog.productId ? <ProductCell product={products.get(line.productId)} id={line.productId} /> :
               <Choice label="Producto" value={line.productId} onChange={productId => changeItem(index, { productId, quantity: 1 })}
