@@ -48,7 +48,7 @@ function restoreHidden(proposed, current, visible) {
 const RECORD_GROUPS = {
   notes: ['internalNote'], checklist: ['internalChecklist'], ready: ['servicePreparation'], materials: ['materials'],
   account: ['customerId', 'client', 'clientAccount', 'clientNameAtService'],
-  commercial: ['serviceCharges', 'amount', 'paymentMethod', 'monthlyFee', 'form', 'formEmail'],
+  commercial: ['serviceCharges', 'amount', 'paymentMethod', 'monthlyFee', 'form', 'formEmail', 'saleAgentId', 'saleAgentName', 'saleResource'],
   freeze: ['freezeMonthlyFee', 'frozenMonths', 'monthlyFeeEffectiveFrom'],
   schedule: ['date', 'time', 'scheduledTime', 'scheduledDate', 'teamId', 'team', 'rescheduledFrom', 'reprogrammedAt', 'reschedulingHistory'],
   assignment: ['technicianIds', 'technicians'],
@@ -285,6 +285,7 @@ function assertActiveAdministrator(state, previous) {
 
 function assertEmployeeChange(before, after, user, state) {
   require('./budget-eligibility.cjs').assertBudgetEmployeeChange(before, after, user)
+  require('./employee-sales-agent.cjs').assertSalesAgentChange(before, after, user)
   if (!after) requirePermission(user, 'employees.delete')
   else if (!before) requirePermission(user, 'employees.create')
   const oldRole = state.roles.find(role => id(role.id) === id(before?.roleId))

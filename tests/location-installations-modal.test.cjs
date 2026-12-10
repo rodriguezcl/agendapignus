@@ -12,7 +12,7 @@ test.before(async () => {
 })
 const records = [
   { id: 'r', date: '2026-10-08', client: 'RESIDENCIAL PRUEBA', installationZone: 'residencial', monthlyFee: '80000.50', freezeMonthlyFee: true, frozenMonths: 4 },
-  { id: 'd', date: '2026-10-01', client: 'DOCTA PRUEBA', installationZone: 'docta', monthlyFee: '99999' },
+  { id: 'd', date: '2026-10-01', client: 'DOCTA PRUEBA', installationZone: 'docta', monthlyFee: '99999', saleAgentName: 'Agente de prueba', saleResource: 'agent_source' },
   { id: 'n', date: '2026-10-02', client: 'NOBU PRUEBA', installationZone: 'nobu-town' }
 ]
 const render = (category, data = records) => renderToStaticMarkup(React.createElement(Component, { records: data, category, label: category, month: '2026-10', zoneOf: record => record.installationZone, close() {} }))
@@ -32,6 +32,16 @@ test('Docta y Nobu omiten columnas comerciales y otros clientes', () => {
     assert.match(html, /1 instalación/)
     assert.doesNotMatch(html, /Abono mensual|Meses congelados|RESIDENCIAL PRUEBA/)
   }
+})
+test('las columnas de venta se ven en el total y por ubicación, con el mismo significado que en las descargas', () => {
+  for (const category of ['all', 'docta']) {
+    const html = render(category)
+    assert.match(html, /<th scope="col">Agente<\/th><th scope="col">Recurso<\/th>/)
+    assert.match(html, /Agente de prueba<\/td><td[^>]*>Fuente propia del agente/)
+  }
+  assert.match(render('residencial'), /Sin informar<\/td><td[^>]*>Sin informar/)
+  const retirements = renderToStaticMarkup(React.createElement(Component, { records, retirements: true, month: '2026-10', close() {} }))
+  assert.doesNotMatch(retirements, />Agente<|>Recurso<|Fuente propia del agente/)
 })
 test('residenciales y período vacío se pueden consultar sin descargar', () => {
   assert.match(render('residencial'), /Abono mensual/)

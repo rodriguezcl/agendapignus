@@ -4,6 +4,9 @@
 .location-installations-table th, .location-installations-table td { padding: 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #d5e1d8; overflow-wrap: anywhere; }
 .location-installations-table th { position: sticky; top: 0; background: #edf3ef; color: #173c2c; }
 .location-installations-table td:first-child { white-space: nowrap; }
+.location-installations-table .alarm-installation-report { table-layout: auto; }
+.location-installations-table .alarm-installation-report th { overflow-wrap: normal; }
+.location-installations-table .installation-sale-cell { min-width: 8rem; overflow-wrap: break-word; }
 .location-installations-table tbody tr:nth-child(even) { background: #f5f8f6; }
 .dashboard-summary-column .zone-summary:not(.retirement-summary) > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .dashboard-summary-column .zone-summary:not(.retirement-summary) > div > span { flex: 1 1 140px; }

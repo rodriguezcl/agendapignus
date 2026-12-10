@@ -1,7 +1,7 @@
 const { frontendSource } = require('./helpers/frontend-source.cjs')
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { subscriptionHeaders, subscriptionColumns } = require('../api/_lib/subscription-report.cjs')
+const { subscriptionHeaders, subscriptionColumns, installationReportTable } = require('../api/_lib/subscription-report.cjs')
 test('exporta monto, decisión y meses guardados, no el catálogo actual', () => {
   assert.equal(subscriptionHeaders.length, 3)
   assert.deepEqual(subscriptionColumns({ monthlyFee: '45000', freezeMonthlyFee: true, frozenMonths: 4 }), ['$ 45.000', 'Sí', '4'])
@@ -19,13 +19,34 @@ test('moneda argentina con miles, centavos y valores ausentes', () => {
   assert.equal(formatReportCurrency('0.01'), '$ 0,01')
   for (const value of ['', null, undefined, 'incorrecto']) assert.equal(formatReportCurrency(value), '')
 })
-test('ambos servidores usan las mismas columnas y ocho anchos en Excel y PDF', () => {
+test('Excel y PDF incluyen agente y recurso por instalación, también cuando no se informa el abono', () => {
+  const records = [
+    { saleAgentName: 'María Gómez', saleResource: 'pignus_prospect', technicians: ['Pedro Ramos'] },
+    { saleAgentName: 'Juan Gil', saleResource: 'agent_source' },
+    { createdBy: { name: 'Usuario de carga' }, technicians: ['Otro técnico'] }
+  ]
+  for (const includeSubscription of [true, false]) {
+    const { headers, rows, pdfWidths, excelWidths } = installationReportTable(records, {
+      includeSubscription, roleCode: 'administrator', zoneOf: () => 'residencial'
+    })
+    assert.deepEqual(headers.slice(5, 7), ['Agente', 'Recurso'])
+    assert.deepEqual(rows.map(row => row.slice(5, 7)), [
+      ['María Gómez', 'Prospecto de Pignus'], ['Juan Gil', 'Fuente propia del agente'], ['Sin informar', 'Sin informar']
+    ])
+    assert.equal(headers.includes('Meses congelados'), includeSubscription)
+    assert.ok(rows.every(row => row.length === headers.length))
+    assert.equal(pdfWidths.length, headers.length)
+    assert.equal(excelWidths.length, headers.length)
+    assert.equal(pdfWidths.reduce((a, b) => a + b), 769)
+    assert.ok(Math.abs(excelWidths.reduce((sum, width) => sum + parseFloat(width), 0) - 100) < 0.05)
+  }
+})
+test('ambos servidores usan la tabla compartida y respetan los permisos de lectura del abono', () => {
   const fs = require('node:fs')
   const path = require('node:path')
   for (const file of ['api/index.js', 'server.cjs']) {
     const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
-    assert.ok(source.includes('includeSubscription ? subscriptionHeaders : []'))
-    assert.ok(source.includes('includeSubscription ? subscriptionColumns(record,'))
+    assert.ok(source.includes('installationReportTable(records,'))
     const expression = source.match(/const includeSubscription = (.+)/)?.[1]
     assert.ok(expression, 'both adapters declare the subscription-column predicate')
     const includes = new Function('user', 'category', 'isGranular', 'canPermission', `return ${expression}`)
@@ -33,8 +54,6 @@ test('ambos servidores usan las mismas columnas y ocho anchos en Excel y PDF', (
     assert.equal(includes({}, 'residencial', () => false, () => false), true)
     assert.equal(includes({}, 'residencial', () => true, () => false), false)
     assert.equal(includes({}, 'residencial', () => true, (_, permission) => permission === 'records.financial'), true)
-    assert.ok(source.includes('[60, 175, 235, 110, 189]'))
-    assert.ok(source.includes('[55, 125, 160, 85, 100, 95, 80, 69]'))
   }
 })
 

@@ -1,6 +1,7 @@
 import { serviceRecordFingerprint } from './service-concurrency.mjs'
 import { multiServicePatch, selectedServiceIds, serviceTypesFor } from '../services/multi-service.mjs'
 import { canPermission, isGranular } from '../access/permissions.mjs'
+import installationSale from '../../../shared/installation-sale.cjs'
 
 // These display/default fields may be hydrated in the client for legacy rows.
 // The correction never writes them; customerId and all source data still take
@@ -23,8 +24,9 @@ export function correctServiceCategory(state, input, user, now = new Date().toIS
   const { serviceId, service, serviceTypes } = multiServicePatch(before, ids, state.services)
   const after = { ...before, serviceId, service, serviceTypes, categoryCorrections: [...(before.categoryCorrections || []), {
     at: now, actor: { id: user.id, name: user.name }, reason,
-    before: { serviceId: before.serviceId ?? '', service: before.service ?? '', serviceTypes: serviceTypesFor(before) },
+    before: { serviceId: before.serviceId ?? '', service: before.service ?? '', serviceTypes: serviceTypesFor(before), ...installationSale.saleFields(before) },
     after: { serviceId, service, serviceTypes }
   }] }
+  if (!installationSale.isAlarmInstallationSale(after, state.services)) delete after.saleResource
   return { before, after, state: { ...state, history: state.history.map(record => record === before ? after : record) } }
 }

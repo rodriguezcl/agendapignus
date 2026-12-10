@@ -11,6 +11,21 @@ const point = [-31.4167, -64.1833]
 const stateFor = date => ({ customers: [], employees: [{ id: 'tech', status: 'Activo' }, { id: 'second', status: 'Activo' }], services: [{ id: 'install', name: 'Instalación de alarma', status: 'Activo' }], history: [], agenda: { date, teams: [], weekly: { _monthlyTeams: { [date.slice(0, 7)]: { teams: [{ teamId: 'one', label: 'Equipo 1', memberIds: ['tech'], members: ['Técnico Prueba'] }] } } } } })
 const inputFor = date => ({ date, estimatedMinutes: 60, coordinates: point, locationConfirmed: true, client: 'Cliente Prueba', phone: '3511234567', address: 'Calle Prueba 123', installationZone: 'docta' })
 function job(id, date, hour, location, member = 'tech') { return { id, date, time: hour, teamId: 'one', technicianIds: [member], service: 'Service de alarma', status: 'Pendiente', estimatedMinutes: 60, address: 'Dirección anterior', visitLocation: location ? { address: 'Dirección anterior', coordinates: location } : null } }
+test('el portal de ventas ofrece solo los nombres de agentes activos habilitados al usuario que puede reservar', async () => {
+  const connection = new DatabaseSync(':memory:')
+  const employees = [
+    { id: 'z', name: 'Zoe', status: 'Activo', canBeSalesAgent: true, email: 'privado@example.test' },
+    { id: 'a', firstName: 'Ana', lastName: 'Paz', status: 'Activo', canBeSalesAgent: true },
+    { id: 'old', name: 'Anterior', status: 'Inactivo', canBeSalesAgent: true },
+    { id: 'seller', name: 'Quien registra', status: 'Activo' }
+  ]
+  const formState = { load: async () => ({ history: [], employees }) }
+  const read = user => sales.handle({ connection, kind: 'db', user, method: 'GET', formState })
+  try {
+    assert.deepEqual((await read(actor)).saleAgents, [{ id: 'a', name: 'Ana Paz' }, { id: 'z', name: 'Zoe' }])
+    assert.deepEqual((await read({ ...actor, permissions: { __catalogV2: true, 'sales.view': true } })).saleAgents, [])
+  } finally { connection.close() }
+})
 test('distance estimate is symmetric, configurable, and never invents missing coordinates', () => {
   assert.equal(sales.estimate(null, point), null)
   assert.deepEqual(sales.estimate(point, [-31.5, -64.2]), sales.estimate([-31.5, -64.2], point))
@@ -93,7 +108,9 @@ test('reserve transaction creates one pending service and private link, retries 
   const now = new Date(), future = new Date(now.getTime() + 7 * 86400000)
   while ([0, 6].includes(future.getUTCDay())) future.setUTCDate(future.getUTCDate() + 1)
   const date = future.toISOString().slice(0, 10), db = new DatabaseSync(':memory:')
-  db.exec('CREATE TABLE fixture (data TEXT)'); db.prepare('INSERT INTO fixture VALUES (?)').run(JSON.stringify(stateFor(date)))
+  const stateWithAgent = stateFor(date)
+  stateWithAgent.employees.push({ id: 'closer', name: 'Agente elegido', status: 'Activo', canBeSalesAgent: true })
+  db.exec('CREATE TABLE fixture (data TEXT)'); db.prepare('INSERT INTO fixture VALUES (?)').run(JSON.stringify(stateWithAgent))
   const formState = { load: async () => JSON.parse(db.prepare('SELECT data FROM fixture').get().data), save: async (_, before, next) => { db.prepare('UPDATE fixture SET data=?').run(JSON.stringify(next)) } }
   // Do not use external holiday APIs during tests.
   const holidays = require('../api/_lib/holidays.cjs'), original = holidays.fetchNationalHolidays
@@ -101,7 +118,9 @@ test('reserve transaction creates one pending service and private link, retries 
   try {
     const call = (input, user = actor, method = 'POST') => sales.handle({ connection: db, kind: 'db', user, method, input, formState })
     const draft = { ...inputFor(date), address: '', locationSource: 'manual' }, slot = (await call({ ...draft, action: 'slots' })).slots[0]
-    const command = { ...draft, action: 'reserve', teamId: slot.teamId, time: slot.time, requestId: 'test-reservation-one' }
+    const command = { ...draft, action: 'reserve', teamId: slot.teamId, time: slot.time, requestId: 'test-reservation-one',
+      saleAgentId: 'closer', saleAgentName: 'Nombre incorrecto', saleResource: 'agent_source' }
+    await assert.rejects(call({ ...command, saleAgentId: 'tech' }), { statusCode: 400 })
     const [first, retry] = await Promise.all([call(command), call(command)])
     assert.equal(first.reservation.id, retry.reservation.id)
     assert.ok(first.reservation.link.startsWith('/alta#'))
@@ -113,6 +132,10 @@ test('reserve transaction creates one pending service and private link, retries 
     assert.equal(state.history.length, 1); assert.equal(state.history[0].awaitingConfirmation, true)
     assert.equal(state.agenda.weekly[date].teams[0].tasks.length, 1)
     assert.equal(state.agenda.teams[0].tasks[0].historyId, first.reservation.id)
+    for (const item of [state.history[0], state.agenda.teams[0].tasks[0], state.agenda.weekly[date].teams[0].tasks[0]]) {
+      assert.deepEqual([item.saleAgentId, item.saleAgentName, item.saleResource], ['closer', 'Agente elegido', 'agent_source'])
+      assert.equal(item.salesBooking.byId, actor.id)
+    }
     assert.deepEqual((await call({}, { ...actor, id: 'another-seller' }, 'GET')).items, [])
     await assert.rejects(call(command, { id: 'denied', roleCode: 'operator' }), e => e.statusCode === 403)
     await assert.rejects(call({ ...command, requestId: 'test-reservation-two' }), e => e.statusCode === 409)

@@ -1,3 +1,5 @@
+const { SALE_FIELDS } = require('../../shared/installation-sale.cjs')
+
 function historyRecordMatchesTask(task, record) {
   return Boolean(
     (task?.historyId && String(task.historyId) === String(record?.id)) ||
@@ -9,7 +11,8 @@ function synchronizeAgendaHistoryRecord(value, previous, next) {
   if (Array.isArray(value)) return value.map(item => synchronizeAgendaHistoryRecord(item, previous, next))
   if (!value || typeof value !== 'object') return value
   const shared = previous.serviceJourney && value.serviceJourney?.id === previous.serviceJourney.id ? { ...require('./journey-identity.cjs').identityPatch(previous, next), ...(next.collectionReview ? { collectionReview: next.collectionReview } : {}) } : {}
-  const updated = historyRecordMatchesTask(value, previous) ? {
+  const matched = historyRecordMatchesTask(value, previous)
+  const updated = matched ? {
     ...value,
     ...shared,
     status: next.status,
@@ -38,6 +41,12 @@ function synchronizeAgendaHistoryRecord(value, previous, next) {
     internalChecklist: next.internalChecklist ?? value.internalChecklist,
     ...(next.completedAt ? { completedAt: next.completedAt } : {})
   } : { ...value, ...shared }
+  if (matched) {
+    for (const key of SALE_FIELDS) {
+      if (Object.hasOwn(next, key)) updated[key] = next[key]
+      else if (Object.hasOwn(previous, key)) delete updated[key]
+    }
+  }
   return Object.fromEntries(Object.entries(updated).map(([key, item]) => [key, synchronizeAgendaHistoryRecord(item, previous, next)]))
 }
 

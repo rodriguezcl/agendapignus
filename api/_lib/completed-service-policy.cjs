@@ -1,6 +1,7 @@
 const { isDeepStrictEqual } = require('node:util')
 const { assertSharedCollection, assertCollectionChange } = require('./collection-policy.cjs')
 const { assertFollowupChange } = require('./followups.cjs')
+const { SALE_FIELDS } = require('../../shared/installation-sale.cjs')
 const isCompleted = record => record?.status === 'Completado' || record?.technicalStatus === 'Completado'
 const referenceFields = ['customerId', 'client', 'clientAccount', 'clientNameAtService']
 const fields = ['customerId', 'client', 'clientAccount', 'clientNameAtService', 'address', 'phone', 'serviceTypes', 'serviceId', 'service', 'date', 'time', 'scheduledTime', 'teamId', 'technicianIds', 'detail', 'internalNote', 'internalChecklist', 'estimatedMinutes', 'installationZone', 'paymentMethod', 'amount', 'serviceCharges', 'monthlyFee', 'freezeMonthlyFee', 'frozenMonths', 'form', 'formEmail']
@@ -20,7 +21,8 @@ function assertCompletedServiceChange(before, after, { referenceRepair = false, 
   const linking = before.subscriberReservation === true && after.subscriberReservation === false && after.customerId && /^PIG-/i.test(after.clientAccount || '') && after.reservationOriginal && after.reservationLinkedAt
   const value = (record, key) => key === 'freezeMonthlyFee' ? Boolean(record[key]) : key === 'frozenMonths' ? Number(record[key] || 0) : record[key]
   const subscriptionFields = ['monthlyFee', 'monthlyFeeEffectiveFrom', 'freezeMonthlyFee', 'frozenMonths', 'subscriptionCorrectedAt', 'subscriptionCorrectedBy']
-  if ([...fields, ...subscriptionFields].some(key => !(categoryCorrection && ['serviceId', 'service', 'serviceTypes'].includes(key)) && !(collectionCorrection && ['amount', 'paymentMethod', 'serviceCharges'].includes(key)) && !(subscriptionCorrection && subscriptionFields.includes(key)) && !((linking || referenceRepair) && referenceFields.includes(key)) && !same(value(before, key), value(after, key)))) {
+  const saleChanged = SALE_FIELDS.some(key => !same(before[key], after[key]) && !(categoryCorrection && key === 'saleResource' && !after[key]))
+  if (saleChanged || [...fields, ...subscriptionFields].some(key => !(categoryCorrection && ['serviceId', 'service', 'serviceTypes'].includes(key)) && !(collectionCorrection && ['amount', 'paymentMethod', 'serviceCharges'].includes(key)) && !(subscriptionCorrection && subscriptionFields.includes(key)) && !((linking || referenceRepair) && referenceFields.includes(key)) && !same(value(before, key), value(after, key)))) {
     throw Object.assign(new Error('Este servicio ya fue completado. Los cambios no se guardaron. Actualizá la agenda para consultar su información.'), { statusCode: 409, code: 'COMPLETED_SERVICE_LOCKED' })
   }
 }

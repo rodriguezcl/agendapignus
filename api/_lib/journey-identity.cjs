@@ -1,5 +1,6 @@
 const customerFields = ['customerId', 'client', 'clientAccount', 'clientNameAtService', 'address', 'phone', 'newCustomer', 'subscriberReservation', 'reservationOriginal', 'reservationLinkedAt', 'reservationLinkedBy']
 const serviceFields = ['serviceId', 'service', 'serviceTypes']
+const { SALE_FIELDS } = require('../../shared/installation-sale.cjs')
 const changed = (a, b, key) => JSON.stringify(a?.[key]) !== JSON.stringify(b?.[key])
 const hasWork = record => Boolean(record.startedAt || record.technicalStatus || record.technicalReportedAt || record.journeyClosedAt || ['Avance registrado', 'Completado'].includes(record.status))
 
@@ -22,6 +23,7 @@ function identityPatch(previous, next) {
   const customerChanged = ['customerId', 'clientAccount', 'subscriberReservation'].some(key => changed(previous, next, key))
   const serviceChanged = serviceFields.some(key => changed(previous, next, key))
   const fields = [...(customerChanged ? customerFields : []), ...(serviceChanged ? serviceFields : [])]
+  if (SALE_FIELDS.some(key => changed(previous, next, key))) fields.push(...SALE_FIELDS)
   if (require('./address-change.cjs').isAddressChange(next) && changed(previous, next, 'newAddress')) fields.push('newAddress')
   return Object.fromEntries(fields.map(key => [key, next[key]]))
 }
@@ -42,7 +44,9 @@ function synchronizeJourneyIdentity(state, previous) {
     const id = before.serviceJourney.id
     const group = (previous.history || []).filter(record => record.serviceJourney?.id === id)
     const linking = before.subscriberReservation === true && next.subscriberReservation === false && next.customerId && /^PIG-/i.test(next.clientAccount || '') && next.reservationLinkedAt && next.reservationOriginal && !changed(before, next, 'serviceId') && !changed(before, next, 'service')
-    if (group.some(hasWork) && !linking) throw new Error('El cliente y tipo de servicio quedan protegidos cuando comienza una jornada. Solo se permite vincular una reserva PIG con su cuenta definitiva.')
+    const saleOnly = Object.keys(patch).every(field => SALE_FIELDS.includes(field))
+    if (group.some(hasWork) && !linking && !saleOnly) throw new Error('El cliente y tipo de servicio quedan protegidos cuando comienza una jornada. Solo se permite vincular una reserva PIG con su cuenta definitiva.')
+    if (saleOnly && group.some(visit => visit.status === 'Completado' || visit.technicalStatus === 'Completado')) throw new Error('La venta de un servicio completado debe conservarse en el historial.')
     if (edits.has(id) && JSON.stringify(edits.get(id)) !== JSON.stringify(patch)) throw new Error('Hay cambios contradictorios de cliente o tipo de servicio entre jornadas.')
     edits.set(id, patch)
   }

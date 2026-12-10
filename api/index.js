@@ -42,7 +42,8 @@ async function scanExpiredMonthlyMeetings(sql, loadedHistory) {
   })
 }
 const { writeProfessionalPdf } = require('../scripts/professional-pdf.cjs')
-const { subscriptionHeaders, subscriptionColumns } = require('./_lib/subscription-report.cjs')
+const { installationReportTable } = require('./_lib/subscription-report.cjs')
+const { isAlarmInstallationSale } = require('../shared/installation-sale.cjs')
 const { database, replaceCollections } = require('./_lib/database.cjs')
 const { readApplicationRevision: readRevision, readApplicationState: readState, readApplicationTechnicianState } = require('./_lib/storage-router.cjs')
 const { coordinateStateWrite } = require('./_lib/state-write-coordinator.cjs')
@@ -731,21 +732,23 @@ async function handleExport(req, res, sql, user) {
   const format = String(req.query.format || 'excel')
   const isRetirement = category === 'retirements'
   const state = isGranular(user) ? await readState(sql) : await require('./_lib/export-state.cjs').readApplicationExportState(sql, { month, technicianId: user.roleCode === 'technician' ? user.id : null })
-  const alarmService = state.services.find(service => service.code === 'alarm-installation')
   const records = state.history.filter(record => {
     if (isGranular(user) && !granularRead.serviceExportable(record, user, state)) return false
     if (record.status !== 'Completado') return false
     if (!record.date?.startsWith(month) || (!isGranular(user) && user.roleCode === 'technician' && !record.technicianIds?.some(id => String(id) === String(user.id)))) return false
     if (isRetirement) return record.status === 'Completado' && normalizedServiceName(record.service).includes('retiro de equipo')
     const installationCategory = alarmCategory(record)
-    return !record.subscriberReservation && installationCategory !== 'no-monitoreada' && (String(record.serviceId) === String(alarmService?.id) || (!record.serviceId && normalizedServiceName(record.service) === 'instalacion de alarma')) && (category === 'all' || installationCategory === category)
+    return !record.subscriberReservation && installationCategory !== 'no-monitoreada' && isAlarmInstallationSale(record, state.services) && (category === 'all' || installationCategory === category)
   }).sort(compareReportRecords).map(record => isGranular(user) ? granularRead.sanitizeService(record, user) : record)
   const monthLabel = new Date(`${month}-01T12:00:00`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })
   const generatedAt = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
   const label = { docta: 'Docta Urbanización', 'nobu-town': 'Nobu Town', residencial: 'Residenciales', all: 'Todas las instalaciones de alarma' }[category] || 'Instalaciones de alarma'
   const includeSubscription = (!isGranular(user) || canPermission(user, 'records.financial')) && !['docta', 'nobu-town'].includes(category)
-  const headers = isRetirement ? ['Fecha', 'Cliente', 'Servicio', 'Dirección', 'Contacto', 'Técnicos asignados'] : ['Fecha', 'Cliente', 'Dirección', 'Contacto', 'Técnicos asignados', ...(includeSubscription ? subscriptionHeaders : [])]
-  const rows = records.map(record => isRetirement ? [record.date, retirementClientLabel(record), record.service, record.address, record.phone, record.technicians?.join(' / ')] : [record.date, record.client, record.address, record.phone, record.technicians?.join(' / '), ...(includeSubscription ? subscriptionColumns(record, user.roleCode, alarmCategory(record)) : [])])
+  const { headers, rows, pdfWidths, excelWidths } = isRetirement ? {
+    headers: ['Fecha', 'Cliente', 'Servicio', 'Dirección', 'Contacto', 'Técnicos asignados'],
+    rows: records.map(record => [record.date, retirementClientLabel(record), record.service, record.address, record.phone, record.technicians?.join(' / ')]),
+    pdfWidths: [58, 170, 95, 190, 100, 156], excelWidths: ['9%', '22%', '13%', '24%', '13%', '19%']
+  } : installationReportTable(records, { includeSubscription, roleCode: user.roleCode, zoneOf: alarmCategory })
   const title = isRetirement ? 'Bajas de servicio' : `Altas de servicio · ${label}`
   const description = isRetirement ? 'Retiros de equipos de alarma completados durante el período seleccionado.' : 'Instalaciones de alarma registradas durante el período seleccionado.'
   const fileBase = isRetirement ? `bajas-servicio-${month}` : `instalaciones-alarma-${category}-${month}`
@@ -753,9 +756,9 @@ async function handleExport(req, res, sql, user) {
   if (format === 'pdf') {
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.pdf"`)
-    return writeProfessionalPdf(res, { title, description, monthLabel, generatedAt, headers, rows: rows.map(row => [reportDate(row[0]), ...row.slice(1)]), widths: isRetirement ? [58, 170, 95, 190, 100, 156] : includeSubscription ? [55, 125, 160, 85, 100, 95, 80, 69] : [60, 175, 235, 110, 189], fileName: `${fileBase}.pdf` })
+    return writeProfessionalPdf(res, { title, description, monthLabel, generatedAt, headers, rows: rows.map(row => [reportDate(row[0]), ...row.slice(1)]), widths: pdfWidths, fileName: `${fileBase}.pdf` })
   }
-  const html = professionalExcelHtml({ title, description, month, headers, rows, widths: isRetirement ? ['9%', '22%', '13%', '24%', '13%', '19%'] : includeSubscription ? ['7%', '16%', '21%', '11%', '13%', '12%', '11%', '9%'] : ['9%', '23%', '31%', '14%', '23%'] })
+  const html = professionalExcelHtml({ title, description, month, headers, rows, widths: excelWidths })
   res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8')
   res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.xls"`)
   return res.status(200).send(`\ufeff${html}`)
@@ -924,7 +927,7 @@ function managedHistoryRecord(current, proposed, user, now, accessState) {
     const { completedAt: _discardedCompletion, ...withoutCompletion } = next
     next = withoutCompletion
   }
-  return next
+  return require('./_lib/installation-sale.cjs').applyHistorySale(next, current, accessState)
 }
 
 async function handleCategoryCorrection(req, res, sql, user, completing = false) {

@@ -1,3 +1,4 @@
+import InstallationSaleFields from '../services/presentation/InstallationSaleFields.jsx'
 import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
@@ -36,13 +37,14 @@ function LocationPicker({ value, onChange }) {
 export default function SalesBooking({ onSaved, navigationGuardRef }) {
   const { can, user } = usePermissions()
   const [materialService, setMaterialService] = useState('')
+  const [saleAgents, setSaleAgents] = useState([])
   const [draft, setDraft] = useState(initial), [items, setItems] = useState([]), [slots, setSlots] = useState([]), [choice, setChoice] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [reason, setReason] = useState(''), [saved, setSaved] = useState(null)
   const requestId = useRef(crypto.randomUUID()), sending = useRef(false), version = useRef(0)
   const [leave, setLeave] = useState(null)
   const [locating, setLocating] = useState(false), [locations, setLocations] = useState([]), [locationMessage, setLocationMessage] = useState('')
   const lookupVersion = useRef(0), lookupBusy = useRef(false), locatedKey = useRef('')
   useEffect(() => () => { lookupVersion.current++ }, [])
-  const dirty = !saved && Boolean(draft.client || draft.phone || draft.address || draft.coordinates || draft.detail)
+  const dirty = !saved && Boolean(draft.client || draft.phone || draft.address || draft.coordinates || draft.detail || draft.saleAgentId || draft.saleResource)
   useEffect(() => {
     const guard = action => { if (sending.current) { setNotice('Esperá a que termine la operación.'); return }; if (dirty) setLeave(() => action); else action() }
     guard.hasDraft = () => dirty || sending.current
@@ -51,8 +53,9 @@ export default function SalesBooking({ onSaved, navigationGuardRef }) {
     window.addEventListener('beforeunload', beforeUnload)
     return () => { if (navigationGuardRef?.current === guard) navigationGuardRef.current = null; window.removeEventListener('beforeunload', beforeUnload) }
   }, [dirty, navigationGuardRef])
-  const load = () => requestJson(endpoint).then(data => setItems(data.items))
-  useEffect(() => { let live = true; requestJson(endpoint).then(data => { if (live) setItems(data.items) }).catch(e => { if (live) setError(e.message) }); return () => { live = false } }, [])
+  const applyList = data => { setItems(data.items); setSaleAgents(data.saleAgents || []) }
+  const load = () => requestJson(endpoint).then(applyList)
+  useEffect(() => { let live = true; requestJson(endpoint).then(data => { if (live) applyList(data) }).catch(e => { if (live) setError(e.message) }); return () => { live = false } }, [])
   const update = patch => { version.current++; setDraft(old => ({ ...old, ...patch })); setSlots([]); setChoice(''); setReason(''); setError(''); setNotice('') }
   const cancelLookup = () => { lookupVersion.current++; lookupBusy.current = false; setLocating(false); setLocations([]); locatedKey.current = '' }
   const updateAddress = patch => {
@@ -119,6 +122,7 @@ export default function SalesBooking({ onSaved, navigationGuardRef }) {
         <label>Teléfono de contacto<input required type="tel" maxLength={60} autoComplete="section-sale tel" value={draft.phone} onChange={e => update({ phone: e.target.value })} /></label>
         <label>Tipo de formulario<select value={draft.installationZone} onChange={e => updateAddress({ installationZone: e.target.value })}><option value="docta">Docta Urbanización</option><option value="nobu-town">Nobu Town</option><option value="residencial">Residencial</option></select></label>
         <label>Duración estimada de instalación<select value={draft.estimatedMinutes} onChange={e => update({ estimatedMinutes: Number(e.target.value) })}>{Array.from({ length: 45 }, (_, i) => 60 + i * 15).map(n => <option key={n} value={n}>{Math.floor(n / 60)} h {n % 60 ? `${n % 60} min` : ''}</option>)}</select></label>
+        <InstallationSaleFields installationReservation record={draft} agents={saleAgents} onChange={update} />
       </div><label>Dirección completa<input maxLength={300} autoComplete="section-sale street-address" placeholder="Calle, altura y localidad; en Docta, manzana y sector" value={draft.address} onChange={e => updateAddress({ address: e.target.value })} onBlur={() => locate()} /></label><label>Detalle de la instalación<textarea maxLength={2000} value={draft.detail} onChange={e => update({ detail: e.target.value })} /></label>
       <h3>2. Ubicación</h3><p>Al terminar de escribir la dirección, la ubicamos en el mapa. Si no tenés la dirección o necesitás corregirla, tocá el lugar de la instalación.</p>
       <button type="button" className="secondary" disabled={locating || !draft.address.trim()} onClick={() => locate(true)}>{locating ? 'Buscando ubicación…' : 'Buscar dirección en el mapa'}</button>

@@ -231,7 +231,7 @@ function projectStateForUser(state, user, ticketUser = user) {
   return {
     revision: state.revision,
     roles: state.roles,
-    employees: userCan(user, 'employees') ? state.employees.map(publicEmployee) : state.employees.map(({ id, firstName, lastName, name, roleId, role, status, technicalEnabled, canReceiveCash, employmentStartDate }) => ({ id, firstName, lastName, name, roleId, role, status, technicalEnabled: technicalEnabled === true, canReceiveCash: canReceiveCash === true, guardEligibleFrom: require('./guard-eligibility.cjs').guardEligibleFrom({ employmentStartDate }) })),
+    employees: userCan(user, 'employees') ? state.employees.map(publicEmployee) : state.employees.map(({ id, firstName, lastName, name, roleId, role, status, technicalEnabled, canReceiveCash, canBeSalesAgent, employmentStartDate }) => ({ id, firstName, lastName, name, roleId, role, status, technicalEnabled: technicalEnabled === true, canReceiveCash: canReceiveCash === true, ...(canPlan && canBeSalesAgent === true ? { canBeSalesAgent: true } : {}), guardEligibleFrom: require('./guard-eligibility.cjs').guardEligibleFrom({ employmentStartDate }) })),
     services: userCan(user, 'services') || canPlan || userCan(user, 'history') ? ensureVehicleControlService(state.services) : [],
     vehicles: userCan(user, 'vehicles') || userCan(user, 'weeklyVehicles') ? state.vehicles || [] : [],
     customers: userCan(user, 'accounts') || canPlan || userCan(user, 'history') ? state.customers : userCan(user, 'map') ? (state.customers || []).map(require('./subscriber-map-access.cjs').mapCustomer) : [],
@@ -261,7 +261,11 @@ function authorizeIncomingState(incoming, current, user) {
   let employees = current.employees
   if (administrator || userCan(user, 'employees')) {
     const previousById = new Map(current.employees.map(employee => [String(employee.id), employee]))
-    for (const employee of incoming.employees || []) require('./budget-eligibility.cjs').assertBudgetEmployeeChange(previousById.get(String(employee.id)), employee, user)
+    for (const employee of incoming.employees || []) {
+      const before = previousById.get(String(employee.id))
+      require('./budget-eligibility.cjs').assertBudgetEmployeeChange(before, employee, user)
+      require('./employee-sales-agent.cjs').assertSalesAgentChange(before, employee, user)
+    }
   }
   if (administrator) employees = incoming.employees
   else if (userCan(user, 'employees')) {
@@ -352,6 +356,7 @@ function normalizeStateForSave(state, current, { allowEarlyCompletion = false } 
   // Both synchronizers can update that private copy during this save.
   state = persistentStateInput(state)
   require('./multi-service.cjs').validateServiceTypes(state)
+  require('./installation-sale.cjs').applyInstallationSales(state, current)
   state = require('./service-schedule-sync.cjs').applyServiceSchedules(state, current)
   state = require('./team-service-assignments.cjs').synchronizeTeamServiceAssignments(state, current)
   state = require('./friday-solo-teams.cjs').unifyFridaySoloTeams(state, current)

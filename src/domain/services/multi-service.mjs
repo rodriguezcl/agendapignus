@@ -1,3 +1,5 @@
+import sale from '../../../shared/installation-sale.cjs'
+
 export const selectedServiceIds = task => Array.isArray(task?.serviceTypes) && task.serviceTypes.length
   ? task.serviceTypes.map(item => String(item.id))
   : task?.serviceId != null && task.serviceId !== '' ? [String(task.serviceId)] : []
@@ -40,6 +42,7 @@ export function multiServicePatch(task, ids, catalog) {
   return {
     serviceCharges: selected.length > 1 ? serviceCharges : undefined,
     ...(serviceCharges ? { amount: serviceChargesTotal(serviceCharges) } : {}),
+    ...(task?.saleResource && !sale.isAlarmInstallationSale({ serviceTypes: selected }, catalog) ? { saleResource: '' } : {}),
     serviceTypes: selected.map(({ id, name }) => ({ id, name })),
     serviceId: selected[0]?.id || '',
     service: selected[0]?.name || '',

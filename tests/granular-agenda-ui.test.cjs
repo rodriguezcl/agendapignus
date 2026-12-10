@@ -22,6 +22,7 @@ test.before(async () => {
     }
     export { ServiceExtraFields, CustomerAutocomplete, ServiceConfirmationButton } from './src/features/agenda/presentation/AgendaFields.jsx'
     export { default as ServicePreparationButton } from './src/components/ServicePreparationButton.jsx'
+    export { default as InstallationSaleFields, InstallationSaleSummary } from './src/features/services/presentation/InstallationSaleFields.jsx'
     export { TechnicianPortal } from './src/features/technicians/presentation/TechnicianPortal.jsx'
     export { AgendaWorkspaceForm } from './src/features/agenda/presentation/DailyAgenda.jsx'
     export { WeeklyPlanner } from './src/features/agenda/presentation/WeeklyPlanner.jsx'
@@ -42,6 +43,27 @@ function render(name, ids, props, extra) {
   return renderToStaticMarkup(React.createElement(components.PermissionsProvider, { user: user(ids, extra) },
     React.createElement(components[name], props)))
 }
+
+test('el editor de ventas conserva al agente histórico y permite elegir el origen independientemente', () => {
+  const agents = [{ id: 'z', name: 'Zulema' }, { id: 'a', name: 'Ana' }]
+  const record = { saleAgentId: 'former', saleAgentName: 'Clara', saleResource: 'agent_source', service: 'Instalación de alarma' }
+  const html = render('InstallationSaleFields', planning, { record, agents, onChange: noop })
+  assert.ok(html.indexOf('Ana') < html.indexOf('Zulema'))
+  assert.match(html, /value="former"[^>]*selected[^>]*>Clara \(asignado anteriormente\)/)
+  assert.match(html, /value="agent_source"[^>]*selected[^>]*>Fuente propia del agente/)
+  assert.match(render('InstallationSaleSummary', planning, { record }), /Agente.*Clara.*Recurso.*Fuente propia del agente/)
+  const otherService = { ...record, service: 'Reinstalación de alarma' }
+  for (const component of ['InstallationSaleSummary', 'InstallationSaleFields']) {
+    const other = render(component, planning, { record: otherService, agents, onChange: noop })
+    assert.match(other, /Agente.*Clara/)
+    assert.doesNotMatch(other, /Recurso/)
+    assert.equal(render(component, planning, { record: { ...otherService, vehicleControl: true }, agents, onChange: noop }), '')
+  }
+  const { saleAgentId, saleAgentName, saleResource } = record
+  const patch = { saleAgentId, saleAgentName, saleResource }
+  assert.deepEqual(fields.permittedPlanningPatch(patch, { can: allow('planning.edit'), existing: true }), {})
+  assert.deepEqual(fields.permittedPlanningPatch(patch, { can: allow('planning.commercial'), existing: true }), patch)
+})
 
 test('general editing does not authorize independent notes, account, checklist, financial or confirmation patches', () => {
   const patch = { detail: 'Detalle nuevo', estimatedMinutes: 90, internalNote: 'Privada', internalChecklist: [], customerId: 'other', amount: '200', frozenMonths: 4, awaitingConfirmation: false }

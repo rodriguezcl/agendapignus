@@ -113,7 +113,10 @@ async function handle({ connection, kind, user, method, input = {}, formState })
       const form = (await store.list()).find(f => f.id === native.keyFor(r) || f.service_id === String(r.id))
       return { id: r.id, client: r.client, address: r.address, date: r.date, time: r.time, team: r.team, status: r.status, awaitingConfirmation: r.awaitingConfirmation, form: r.form, reviewLocation: r.salesBooking.reviewLocation, link: form && r.status !== 'Cancelado' && form.status !== 'submitted' ? `/alta#${native.unseal(form.token_secret, `${form.id}:link`)}` : '' }
     }
-    if (method === 'GET') return { items: await Promise.all((state.history || []).filter(owns).sort((a, b) => b.salesBooking.createdAt.localeCompare(a.salesBooking.createdAt)).map(projection)) }
+    if (method === 'GET') return {
+      items: await Promise.all((state.history || []).filter(owns).sort((a, b) => b.salesBooking.createdAt.localeCompare(a.salesBooking.createdAt)).map(projection)),
+      saleAgents: policy.can(user, 'sales.reserve') ? require('./employee-sales-agent.cjs').salesAgentOptions(state.employees) : []
+    }
     if (input.action === 'slots') return availability(state, input)
     if (input.action !== 'reserve') fail('Acción inválida.')
     if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.requestId || '')) fail('Identificador de reserva inválido.')
@@ -125,11 +128,13 @@ async function handle({ connection, kind, user, method, input = {}, formState })
     if (!['docta', 'nobu-town', 'residencial'].includes(input.installationZone)) fail('Elegí el formulario de la instalación.')
     const service = (state.services || []).find(s => s.status === 'Activo' && native.isInstallation({ service: s.name }))
     if (!service) fail('No hay un tipo de servicio Instalación de alarma activo.')
+    const sale = require('./installation-sale.cjs').resolveSaleFields(input, null, state.employees || [], true)
     const { slots } = await availability(state, input)
     const selected = slots.find(s => s.teamId === input.teamId && s.time === input.time)
     if (!selected) fail('El horario ya no está disponible. Volvé a consultar las opciones.', 409)
     const teams = await teamsFor(state, input.date), team = teams.find(t => String(t.teamId) === selected.teamId), at = new Date().toISOString()
     const record = { id, sourceTaskId: `${id}-task`, date: input.date, time: selected.time, scheduledTime: selected.time, teamId: team.teamId, team: team.label, technicianIds: team.memberIds, technicians: team.members, serviceId: service.id, service: service.name, estimatedMinutes: Number(input.estimatedMinutes), estimatedMinutesCustomized: true, client, clientNameAtService: client, customerId: '', clientAccount: '', address, phone, detail: String(input.detail || '').trim().slice(0, 2000) || 'Instalación coordinada por Ventas.', installationZone: input.installationZone, subscriberReservation: true, awaitingConfirmation: true, status: 'Pendiente', form: 'Pendiente', formEmail: '', visitLocation: { coordinates: input.coordinates, address, approximate: input.locationApproximate === true, source: ['manual', 'photon', 'neighborhood'].includes(input.locationSource) ? input.locationSource : 'manual', label: String(input.locationLabel || '').slice(0, 500), confirmedAt: at, byId: String(user.id) }, createdAt: at, createdBy: { id: user.id, name: user.name, role: user.role, at }, salesBooking: { byId: String(user.id), byName: user.name, createdAt: at, reviewLocation: selected.reviewLocation || input.locationApproximate === true || !String(input.address || '').trim(), estimate: selected } }
+    Object.assign(record, sale)
     const next = structuredClone(state); next.history ||= []; next.history.push(record); next.agenda ||= {}; next.agenda.weekly ||= {}
     const task = { ...record, taskId: record.sourceTaskId, historyId: id }
     const add = list => { const rows = structuredClone(list || []); let target = rows.find(t => String(t.teamId) === String(team.teamId)); if (!target) { target = { teamId: team.teamId, label: team.label, members: team.members, memberIds: team.memberIds, tasks: [] }; rows.push(target) } target.tasks ||= []; target.tasks.push(task); target.tasks.sort((a, b) => String(a.time).localeCompare(String(b.time))); return rows }

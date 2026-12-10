@@ -1542,7 +1542,9 @@ test('ordena las instalaciones por fecha en Excel y PDF', async () => {
   const testRecords = [
     { ...base, id: 'qa-installation-oldest', date: '2097-04-01', time: '10:00', client: 'INSTALACIÓN ANTIGUA QA' },
     { ...base, id: 'qa-installation-newest-late', date: '2097-04-03', time: '15:00', client: 'INSTALACIÓN RECIENTE TARDE QA' },
-    { ...base, id: 'qa-installation-middle', date: '2097-04-02', time: '09:00', client: 'INSTALACIÓN INTERMEDIA QA' },
+    { ...base, id: 'qa-installation-middle', date: '2097-04-02', time: '09:00', client: 'INSTALACIÓN INTERMEDIA QA',
+      serviceId: 'qa-camera', service: 'Instalación de cámaras', serviceTypes: [{ id: 'qa-camera', name: 'Instalación de cámaras' }, { id: alarmService.id, name: alarmService.name }],
+      saleAgentName: 'Agente de la venta QA', saleResource: 'pignus_prospect' },
     { ...base, id: 'qa-installation-newest-early', date: '2097-04-03', time: '08:00', client: 'INSTALACIÓN RECIENTE TEMPRANO QA' }
   ]
   testRecords.forEach(record => upsertJson(db, 'work_history', 'id', record))
@@ -1551,6 +1553,9 @@ test('ordena las instalaciones por fecha en Excel y PDF', async () => {
   const excelResponse = await api('/api/history/export?month=2097-04&category=docta', cookie)
   assert.equal(excelResponse.status, 200)
   const report = await excelResponse.text()
+  assert.match(report, /<th>Agente<\/th><th>Recurso<\/th>/)
+  assert.match(report, /Agente de la venta QA<\/td><td[^>]*>Prospecto de Pignus/)
+  assert.match(report, /Sin informar<\/td><td[^>]*>Sin informar/)
   const positions = testRecords.map(record => report.indexOf(record.client))
   assert.ok(positions.every(position => position >= 0))
   assert.ok(positions[3] < positions[1], 'En una misma fecha, la hora más temprana debe aparecer primero.')
@@ -1565,6 +1570,38 @@ test('ordena las instalaciones por fecha en Excel y PDF', async () => {
   const cleanupDb = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
   cleanupDb.prepare(`DELETE FROM work_history WHERE id IN (${testRecords.map(() => '?').join(', ')})`).run(...testRecords.map(record => record.id))
   cleanupDb.close()
+})
+
+test('el agente y recurso guardados al gestionar una instalación llegan al reporte al completarla', async () => {
+  const cookie = await login('qa-admin@pignus.test')
+  const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
+  const service = db.prepare('SELECT data FROM services').all().map(row => JSON.parse(row.data)).find(row => row.code === 'alarm-installation')
+  const agent = { id: 'qa-venta-instalacion', firstName: 'Ana', lastName: 'Varela', status: 'Activo', canBeSalesAgent: true }
+  const id = 'qa-venta-para-reporte'
+  const record = { id, date: '2024-06-11', client: 'VENTA DE PRUEBA', status: 'Pendiente', installationZone: 'residencial',
+    serviceId: service.id, service: service.name, createdBy: { id: 'qa-admin', name: 'Administración QA' } }
+  try {
+    upsertJson(db, 'employees', 'id', agent)
+    upsertJson(db, 'work_history', 'id', record)
+    const base = (await state(cookie)).history.find(row => row.id === id)
+    const save = (base, changes) => api('/api/history/' + id, cookie, {
+      method: 'PATCH', body: JSON.stringify({ base, record: { ...base, ...changes } })
+    })
+    const saved = await save(base, { saleAgentId: agent.id, saleAgentName: 'Nombre sin confirmar', saleResource: 'agent_source' })
+    assert.equal(saved.status, 200, await saved.clone().text())
+    const confirmed = (await saved.json()).state.history.find(row => row.id === id)
+    assert.equal(confirmed.saleAgentName, 'Ana Varela')
+    upsertJson(db, 'employees', 'id', { ...agent, canBeSalesAgent: false })
+    const completed = await save(confirmed, { status: 'Completado' })
+    assert.equal(completed.status, 200, await completed.clone().text())
+    const excel = await api('/api/history/export?month=2024-06&category=all', cookie)
+    assert.equal(excel.status, 200)
+    assert.match(await excel.text(), /Ana Varela<\/td><td[^>]*>Fuente propia del agente/)
+  } finally {
+    db.prepare('DELETE FROM work_history WHERE id=?').run(id)
+    db.prepare('DELETE FROM employees WHERE id=?').run(agent.id)
+    db.close()
+  }
 })
 
 test('exporta en Excel únicamente las bajas completadas del mes solicitado', async () => {

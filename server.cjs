@@ -15,7 +15,8 @@ const { DatabaseSync } = require('node:sqlite')
 const { normalizeScheduling } = require('./scripts/normalize-scheduling.cjs')
 const { rebuildWeeklyFromHistory, dedupeAgendaTeams } = require('./scripts/rebuild-weekly-from-history.cjs')
 const { writeProfessionalPdf } = require('./scripts/professional-pdf.cjs')
-const { subscriptionHeaders, subscriptionColumns } = require('./api/_lib/subscription-report.cjs')
+const { installationReportTable } = require('./api/_lib/subscription-report.cjs')
+const { isAlarmInstallationSale } = require('./shared/installation-sale.cjs')
 const { fetchNationalHolidays, validHolidayYear } = require('./api/_lib/holidays.cjs')
 const { vehicleControlIsOpen, vehicleControlWindowLabel } = require('./api/_lib/vehicle-control-window.cjs')
 const { ensureVehicleControlService } = require('./api/_lib/vehicle-control-service.cjs')
@@ -1164,8 +1165,8 @@ function stampStateServiceTrace(state, previousAgenda, previousHistory, user) {
 
 function managedHistoryRecord(current, proposed, user, now = new Date().toISOString(), accessState) {
   proposed = endpointPolicy.restoreServiceProposal(current, proposed, user, accessState)
-  require('./api/_lib/guard-assignment-policy.cjs').assertGuardServiceAssignment({ ...current, ...proposed }, current, accessState || readState())
-  require('./api/_lib/vehicle-control-schedule-policy.cjs').assertVehicleControlSchedule({ ...current, ...proposed }, current, (accessState || readState()).agenda?.weekly)
+  require('./api/_lib/guard-assignment-policy.cjs').assertGuardServiceAssignment({ ...current, ...proposed }, current, accessState)
+  require('./api/_lib/vehicle-control-schedule-policy.cjs').assertVehicleControlSchedule({ ...current, ...proposed }, current, accessState.agenda?.weekly)
   if (isGranular(user)) granularWrite.assertServiceChange(current, { ...current, ...proposed }, user, accessState)
   require('./api/_lib/completed-service-policy.cjs').assertCompletedServiceChange(current, proposed)
   if (current.serviceJourney) {
@@ -1187,6 +1188,7 @@ function managedHistoryRecord(current, proposed, user, now = new Date().toISOStr
     const { completedAt: _discardedCompletion, ...withoutCompletion } = next
     next = withoutCompletion
   }
+  next = require('./api/_lib/installation-sale.cjs').applyHistorySale(next, current, accessState)
   const state = readState()
   const linked = require('./api/_lib/journey-identity.cjs').synchronizeJourneyIdentity({ ...state, history: state.history.map(record => String(record.id) === String(current.id) ? next : record) }, state)
   require('./api/_lib/service-journeys.cjs').validateServiceJourneys(linked, state)
@@ -1259,6 +1261,7 @@ async function saveState(state, user) {
   state = require('./api/_lib/team-service-assignments.cjs').synchronizeTeamServiceAssignments(state, previousState)
   require('./api/_lib/multi-service.cjs').validateServiceTypes(state)
   state = require('./api/_lib/service-schedule-sync.cjs').synchronizeServiceSchedules(state, previousState)
+  require('./api/_lib/installation-sale.cjs').applyInstallationSales(state, previousState)
   state = require('./api/_lib/core.cjs').normalizeRetirementCustomers(state, previousState).state
   state = migrateLegacyEstimatedMinutes(state).state
   const normalizedRoles = (state.roles || []).map(role => ({ ...role, code: role.code || legacyRoleCode(role) }))
@@ -1658,14 +1661,14 @@ function exportHistory(res, month, category, technicianId = null, format = 'exce
   const isRetirementExport = category === 'retirements'
   // "all" permite obtener un único reporte mensual sin perder los reportes por ubicación.
   const isAllCategories = category === 'all'
-  const alarmService = rows('services').find(service => service.code === 'alarm-installation')
+  const services = rows('services')
   const records = rows('work_history').filter(record => {
     if (isGranular(user) && !granularRead.serviceExportable(record, user, exportState)) return false
     if (record.status !== 'Completado') return false
     if (!record.date?.startsWith(month) || (technicianId && !record.technicianIds?.some(id => String(id) === String(technicianId)))) return false
     if (isRetirementExport) return record.status === 'Completado' && normalizedServiceName(record.service).includes('retiro de equipo')
     const installationCategory = alarmCategory(record)
-    return !record.subscriberReservation && installationCategory !== 'no-monitoreada' && (String(record.serviceId) === String(alarmService?.id) || (!record.serviceId && normalizedServiceName(record.service) === 'instalacion de alarma')) && (isAllCategories || installationCategory === category)
+    return !record.subscriberReservation && installationCategory !== 'no-monitoreada' && isAlarmInstallationSale(record, services) && (isAllCategories || installationCategory === category)
   }).sort(compareReportRecords).map(record => isGranular(user) ? granularRead.sanitizeService(record, user) : record)
   if (isRetirementExport) {
     const headers = ['Fecha', 'Cliente', 'Servicio', 'Dirección', 'Contacto', 'Técnicos asignados']
@@ -1684,16 +1687,17 @@ function exportHistory(res, month, category, technicianId = null, format = 'exce
   }
   const label = { docta: 'Docta Urbanización', 'nobu-town': 'Nobu Town', residencial: 'Residenciales', all: 'Todas las instalaciones de alarma' }[category] || 'Instalaciones de alarma'
   const includeSubscription = (!isGranular(user) || canPermission(user, 'records.financial')) && !['docta', 'nobu-town'].includes(category)
-  const headers = ['Fecha', 'Cliente', 'Dirección', 'Contacto', 'Técnicos asignados', ...(includeSubscription ? subscriptionHeaders : [])]
-  const reportRows = records.map(record => [record.date, record.client, record.address, record.phone, record.technicians?.join(' / '), ...(includeSubscription ? subscriptionColumns(record, technicianId ? 'technician' : 'administrator', alarmCategory(record)) : [])])
+  const { headers, rows: reportRows, pdfWidths, excelWidths } = installationReportTable(records, {
+    includeSubscription, roleCode: technicianId ? 'technician' : 'administrator', zoneOf: alarmCategory
+  })
   if (format === 'pdf') {
     const monthLabel = new Date(`${month}-01T12:00:00`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })
     const generatedAt = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
     setSecurityHeaders(res)
     res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="instalaciones-alarma-${category}-${month}.pdf"` })
-    return writeProfessionalPdf(res, { title: `Altas de servicio · ${label}`, description: 'Instalaciones de alarma registradas durante el período seleccionado.', monthLabel, generatedAt, headers, rows: reportRows.map(row => [reportDate(row[0]), ...row.slice(1)]), widths: includeSubscription ? [55, 125, 160, 85, 100, 95, 80, 69] : [60, 175, 235, 110, 189], fileName: `instalaciones-alarma-${category}-${month}.pdf` })
+    return writeProfessionalPdf(res, { title: `Altas de servicio · ${label}`, description: 'Instalaciones de alarma registradas durante el período seleccionado.', monthLabel, generatedAt, headers, rows: reportRows.map(row => [reportDate(row[0]), ...row.slice(1)]), widths: pdfWidths, fileName: `instalaciones-alarma-${category}-${month}.pdf` })
   }
-  const html = professionalExcelHtml({ title: `Altas de servicio · ${label}`, description: 'Instalaciones de alarma registradas durante el período seleccionado.', month, headers, rows: reportRows, widths: includeSubscription ? ['7%', '16%', '21%', '11%', '13%', '12%', '11%', '9%'] : ['9%', '23%', '31%', '14%', '23%'] })
+  const html = professionalExcelHtml({ title: `Altas de servicio · ${label}`, description: 'Instalaciones de alarma registradas durante el período seleccionado.', month, headers, rows: reportRows, widths: excelWidths })
   setSecurityHeaders(res)
   res.writeHead(200, { 'Content-Type': 'application/vnd.ms-excel; charset=utf-8', 'Content-Disposition': `attachment; filename="instalaciones-alarma-${category}-${month}.xls"` })
   res.end(`\ufeff${html}`)
@@ -1965,11 +1969,10 @@ const server = http.createServer((req, res) => {
         const agendaRow = db.prepare('SELECT data FROM agendas WHERE id = ?').get('current')
         let agenda = agendaRow?.data ? JSON.parse(agendaRow.data) : null
         const now = new Date().toISOString()
-        const accessState = isGranular(user) ? readState() : undefined
         for (const update of updates) {
           const recordId = String(update.record.id)
           const current = currentById.get(recordId)
-          const next = managedHistoryRecord(current, update.record, user, now, accessState)
+          const next = managedHistoryRecord(current, update.record, user, now, previousState)
           db.prepare('UPDATE work_history SET data = ? WHERE id = ?').run(JSON.stringify(next), recordId)
           if (agenda) agenda = synchronizeAgendaHistoryRecord(agenda, current, next)
           writeAudit(user, 'Modificó', 'Servicio / historial', recordId, current, next)
@@ -2045,7 +2048,7 @@ const server = http.createServer((req, res) => {
         if (!current) { const error = new Error('El servicio ya no existe.'); error.statusCode = 404; throw error }
         if (!endpointPolicy.recordBaseMatches(current, base, user)) { const error = new Error('Este servicio cambió desde otra sesión. Recargá la página y revisá su versión actual.'); error.statusCode = 409; error.code = 'HISTORY_RECORD_CONFLICT'; throw error }
         const now = new Date().toISOString()
-        const next = managedHistoryRecord(current, proposed, user, now, isGranular(user) ? readState() : undefined)
+        const next = managedHistoryRecord(current, proposed, user, now, previousState)
         db.prepare('UPDATE work_history SET data = ? WHERE id = ?').run(JSON.stringify(next), recordId)
         const agendaRow = db.prepare('SELECT data FROM agendas WHERE id = ?').get('current')
         if (agendaRow?.data) {

@@ -1,4 +1,5 @@
 import { retirementClientLabel } from '../domain/customers/retirement-label.mjs'
+import installationSale from '../../shared/installation-sale.cjs'
 import { serviceTypesLabel } from '../domain/services/multi-service.mjs'
 import { useActionPermissions } from '../presentation/hooks/useActionPermissions.mjs'
 import Icon from './ui/Icon.jsx'
@@ -39,10 +40,11 @@ export default function LocationInstallationsModal({ records, category, label, m
       <h2 id="location-installations-title">{label}</h2>
       <p>{new Date(`${month}-01T12:00:00`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })} · {rows.length} {retirements ? 'retiro(s) de alarma completado(s)' : 'instalación(es) completada(s)'}</p>
       {rows.length ? <div className="location-installations-table" tabIndex={0} role="region" aria-label={retirements ? 'Listado de bajas de servicio' : 'Listado de instalaciones'}>
-        <table><thead><tr>{['Fecha', 'Cliente', ...(can('records.contact') ? ['Dirección', 'Contacto'] : []), 'Técnicos asignados', ...(retirements ? ['Servicio', 'Detalle'] : []), ...(showSubscription ? ['Abono mensual', 'Meses congelados', 'Cantidad de meses'] : [])].map(header => <th scope="col" key={header}>{header}</th>)}</tr></thead>
+        <table className={retirements ? undefined : 'alarm-installation-report'}><thead><tr>{['Fecha', 'Cliente', ...(can('records.contact') ? ['Dirección', 'Contacto'] : []), 'Técnicos asignados', ...(retirements ? ['Servicio', 'Detalle'] : ['Agente', 'Recurso']), ...(showSubscription ? ['Abono mensual', 'Meses congelados', 'Cantidad de meses'] : [])].map(header => <th scope="col" key={header}>{header}</th>)}</tr></thead>
           <tbody>{rows.map(record => { const applies = !retirements && !['docta', 'nobu-town'].includes(zoneOf(record)); return <tr key={record.id}>
             <td>{record.date?.split('-').reverse().join('/')}</td><td>{retirements ? retirementClientLabel(record) : record.client || 'Sin cliente'}</td>{can('records.contact') && <td>{record.address || '—'}</td>}{can('records.contact') && <td>{record.phone || '—'}</td>}<td>{record.technicians?.join(' / ') || '—'}</td>
-            {retirements && <><td>{serviceTypesLabel(record)}</td><td>{record.detail || '—'}</td></>}
+            {retirements ? <><td>{serviceTypesLabel(record)}</td><td>{record.detail || '—'}</td></> :
+              installationSale.saleReportColumns(record).map((text, i) => <td key={i} className="installation-sale-cell">{text}</td>)}
             {showSubscription && <><td>{applies ? money(record.monthlyFee) : 'No aplica'}</td><td>{!applies ? 'No aplica' : record.freezeMonthlyFee === true ? 'Sí' : record.freezeMonthlyFee === false ? 'No' : 'Sin registrar'}</td><td>{!applies ? 'No aplica' : record.freezeMonthlyFee ? record.frozenMonths || 'Sin registrar' : '—'}</td></>}
           </tr> })}</tbody></table>
       </div> : <p className="empty-state">{retirements ? 'No hay bajas de servicio completadas en el mes seleccionado.' : 'No hay instalaciones completadas para esta ubicación en el mes seleccionado.'}</p>}

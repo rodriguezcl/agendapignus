@@ -1,7 +1,7 @@
 import materialStock from '../../../shared/service-material-stock.cjs'
 
 // Compare editable values only; persistence/audit metadata does not make a draft dirty.
-export const serviceEditableFields = ['time', 'serviceId', 'service', 'customerId', 'client', 'address', 'phone', 'detail', 'internalNote', 'paymentMethod', 'serviceCharges', 'amount', 'monthlyFee', 'freezeMonthlyFee', 'frozenMonths', 'form', 'formEmail', 'installationZone', 'estimatedMinutes', 'servicePhotoUrl', 'servicePhotoAttachedAt']
+export const serviceEditableFields = ['time', 'serviceId', 'service', 'customerId', 'client', 'address', 'phone', 'detail', 'internalNote', 'paymentMethod', 'serviceCharges', 'amount', 'monthlyFee', 'freezeMonthlyFee', 'frozenMonths', 'form', 'formEmail', 'installationZone', 'saleAgentId', 'saleResource', 'estimatedMinutes', 'servicePhotoUrl', 'servicePhotoAttachedAt']
 
 export function serviceHasChanges(task, saved) {
   if (!saved) return true
@@ -19,6 +19,7 @@ export function restoreSavedService(task, saved) {
   for (const key of serviceEditableFields) restored[key] = saved[key] ?? (key === 'serviceCharges' ? undefined : key === 'freezeMonthlyFee' ? null : '')
   return {
     ...restored,
+    saleAgentName: saved.saleAgentName || '',
     awaitingConfirmation: saved.awaitingConfirmation === true,
     historyId: saved.id,
     time: saved.time || saved.scheduledTime || '',

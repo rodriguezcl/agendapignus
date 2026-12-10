@@ -23,3 +23,20 @@ test('administración conserva la fecha real para editar el ingreso',()=>{
  assert.equal(employee.employmentStartDate,'2026-11-25')
  assert.equal(employee.passwordHash,undefined)
 })
+
+test('el editor de Agenda recibe la habilitación de venta sin acceder al contacto ni poder cambiarla', () => {
+  const state = fixture()
+  state.employees[0].canBeSalesAgent = true
+  state.employees.push({ ...state.employees[0], id: 'otro', canBeSalesAgent: false })
+  for (const permission of ['planning.edit', 'planning.create']) {
+    const user = { ...actor, permissions: { __catalogV2: true, 'weekly.view': true, 'records.read': true, [permission]: true } }
+    const visible = visibleStateForUser(state, user)
+    const agent = visible.employees.find(employee => employee.id === 'new')
+    assert.equal(agent.canBeSalesAgent, true)
+    assert.equal(agent.email, undefined)
+    assert.equal(agent.passwordHash, undefined)
+    assert.deepEqual(authorizeIncomingState(visible, state, user).employees, state.employees)
+    agent.canBeSalesAgent = false
+    assert.throws(() => authorizeIncomingState(visible, state, user), { statusCode: 403 })
+  }
+})

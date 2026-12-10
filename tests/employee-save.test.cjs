@@ -36,16 +36,18 @@ test('alta y edición usan el modal y el éxito ocurre después de la respuesta 
   const { EmployeeForm, PermissionsProvider } = compiled.exports
   const role = { id: 'admin', code: 'administrator', name: 'Administrador del sistema' }
   const collaborator = { id: 'colaborador', roleId: role.id, role: role.name }
-  const renderBudgetCheckbox = user => {
+  const renderCheckbox = (user, description) => {
     const markup = renderToString(React.createElement(PermissionsProvider, { user },
       React.createElement(EmployeeForm, { form: collaborator, editing: collaborator.id, roles: [role], setForm() {}, save() {}, cancel() {} })))
-    return markup.match(/<input\b[^>]*aria-describedby="employee-budget-help"[^>]*>/)?.[0]
+    return markup.match(new RegExp('<input\\b[^>]*aria-describedby="' + description + '"[^>]*>'))?.[0]
   }
   const administrator = { id: 'actor', name: 'Nombre personal', roleCode: 'administrator', role: role.name }
   const granularAdministrator = { ...administrator, permissions: { __catalogV2: true, 'employees.view': true, 'employees.edit': true } }
   const editor = { ...granularAdministrator, role: 'Editor', roleCode: 'user' }
-  for (const user of [administrator, granularAdministrator]) assert.doesNotMatch(renderBudgetCheckbox(user), /\bdisabled\b/)
-  assert.match(renderBudgetCheckbox(editor), /\bdisabled\b/)
+  for (const description of ['employee-budget-help', 'employee-sales-agent-help']) {
+    for (const user of [administrator, granularAdministrator]) assert.doesNotMatch(renderCheckbox(user, description), /\bdisabled\b/)
+    assert.match(renderCheckbox(editor, description), /\bdisabled\b/)
+  }
   const save = source.slice(source.indexOf('  const save = event =>', source.indexOf('function Employees(')), source.indexOf('  const removeEmployee', source.indexOf('function Employees(')))
   assert.ok(save.indexOf('await persistEmployee(baseline, record)') < save.indexOf("setNotice('El colaborador fue guardado correctamente.')"))
   assert.ok(save.indexOf('await persistEmployee(baseline, record)') < save.indexOf('setOpen(false)'))
@@ -85,7 +87,15 @@ test('el guardado de empleado valida permisos, contraseña y duplicados sin toca
   assert.equal(applyEmployeeOperation(current, op({ ...record, canManageBudgets: true }), admin).employees[0].canManageBudgets, true)
   const editor = { roleCode: 'user', permissions: { employees: true } }
   const granularEditor = { ...editor, permissions: { __catalogV2: true, 'employees.view': true, 'employees.create': true, 'employees.role': true } }
+  const salesAgent = applyEmployeeOperation(current, op({ ...record, canBeSalesAgent: true }), admin)
+  assert.equal(salesAgent.employees[0].canBeSalesAgent, true)
+  const before = require('../api/_lib/employee-credentials.cjs').publicEmployee(salesAgent.employees[0])
+  const disable = [{ path: ['employees', { key: 'id', id: record.id }], before, after: { ...before, canBeSalesAgent: false }, existed: true, exists: true }]
+  assert.equal(applyEmployeeOperation(salesAgent, disable, admin).employees[0].canBeSalesAgent, false)
+  assert.throws(() => applyEmployeeOperation(current, op({ ...record, canBeSalesAgent: 'true' }), admin), { statusCode: 400 })
   for (const actor of [editor, granularEditor]) {
+    assert.throws(() => applyEmployeeOperation(current, op({ ...record, canBeSalesAgent: true }), actor), { statusCode: 403 })
+    assert.throws(() => applyEmployeeOperation(salesAgent, disable, actor), { statusCode: 403 })
     assert.throws(() => applyEmployeeOperation(current, op({ ...record, canManageBudgets: true }), actor),
       { statusCode: 403, message: /Solo Administración/ })
   }

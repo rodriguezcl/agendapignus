@@ -6,6 +6,7 @@ import { sortOptionsAlphabetically } from "../../../domain/shared/catalog-order.
 import { isEquipmentRetirementName } from "../../../domain/services/equipment-retirement.mjs";
 import { normalizeServiceEstimatedMinutes } from "../../../domain/agenda/service-scheduling.mjs";
 import addressChange from '../../../../api/_lib/address-change.cjs'
+import sale from '../../../../shared/installation-sale.cjs'
 import alarmAddition from '../../../../api/_lib/alarm-addition.cjs'
 
 export const INSTALLATION_ZONES = [
@@ -119,6 +120,7 @@ export const applicableServiceExtras = (task, service) => {
   const available = serviceTypesFor(task).length > 1 ? serviceTypesFor(task).reduce((all, type) => { const flags = serviceExtraAvailability(type, task?.installationZone); return Object.fromEntries(Object.keys(flags).map(key => [key, all[key] || flags[key]])) }, {}) : serviceExtraAvailability(service, task?.installationZone)
   const paymentMethod = available.paymentMethod ? task?.paymentMethod || '' : ''
   return {
+    ...sale.saleFields(task),
     paymentMethod,
     serviceCharges: paymentMethod && paymentMethod !== 'No aplica' ? task?.serviceCharges : undefined,
     amount: paymentMethod && paymentMethod !== 'No aplica' ? task?.amount || '' : '',

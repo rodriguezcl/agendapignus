@@ -179,12 +179,16 @@ function granularVisibleState(state, user) {
   })
   else customers = []
   const employeeLookup = any(user, ['planning.technicians', 'planning.create', 'planning.reschedule', 'weekly.monthlyTeams.read', 'weekly.monthlyVehicles.read', 'weekly.guards.read'])
+  const salesAgentLookup = any(user, ['planning.create', 'planning.edit', 'planning.reservation.create'])
+  const salesAgentFlag = employee => salesAgentLookup && employee.canBeSalesAgent === true ? { canBeSalesAgent: true } : {}
   const employees = can('employees.view') ? (state.employees || []).map(require('./employee-credentials.cjs').publicEmployee)
     : employeeLookup ? (state.employees || []).map(employee => {
       const { id, firstName, lastName, name, roleId, role, status, technicalEnabled, canReceiveCash } = employee
       const guardEligibleFrom = require('./guard-eligibility.cjs').guardEligibleFrom(employee)
-      return { id, firstName, lastName, name, roleId, role, status, technicalEnabled, canReceiveCash, ...(guardEligibleFrom ? { guardEligibleFrom } : {}) }
-    }) : can('collections.view') && can('records.financial') ? (state.employees || []).map(({ id, name, status, canReceiveCash }) => ({ id, name, status, canReceiveCash })) : []
+      return { id, firstName, lastName, name, roleId, role, status, technicalEnabled, canReceiveCash, ...salesAgentFlag(employee), ...(guardEligibleFrom ? { guardEligibleFrom } : {}) }
+    }) : can('collections.view') && can('records.financial') ? (state.employees || []).map(employee => ({
+      id: employee.id, name: employee.name, status: employee.status, canReceiveCash: employee.canReceiveCash, ...salesAgentFlag(employee)
+    })) : salesAgentLookup ? require('./employee-sales-agent.cjs').salesAgentOptions(state.employees).map(person => ({ ...person, status: 'Activo', canBeSalesAgent: true })) : []
   const roleLookup = employeeLookup || can('employees.view')
   const assignable = role => {
     try { require('./granular-write-policy.cjs').assertDelegable(user, role, state.roles); return true } catch { return false }

@@ -12,6 +12,7 @@ import RequiredLabel from "../../../presentation/components/forms/RequiredLabel.
 import { initials, currentLocalDate } from '../../../presentation/formatting.mjs'
 import guardEligibility from '../../../../api/_lib/guard-eligibility.cjs'
 import budgetEligibility from '../../../../api/_lib/budget-eligibility.cjs'
+import salesAgentEligibility from '../../../../api/_lib/employee-sales-agent.cjs'
 
 export default function Employees({ employees, setEmployees, roles, setNotice, ask, history, teams, weekly, persistEmployee, employeeBaseline, canEnableTechnical = false }) {
   const { can, granular, user } = useActionPermissions()
@@ -35,7 +36,7 @@ export default function Employees({ employees, setEmployees, roles, setNotice, a
     }
     if (granular && editing && baseline) {
       for (const [permission, fields] of [
-        ['employees.edit', ['firstName', 'lastName', 'name', 'phone', 'email', 'canReceiveCash', 'employmentStartDate']],
+        ['employees.edit', ['firstName', 'lastName', 'name', 'phone', 'email', 'canReceiveCash', 'canBeSalesAgent', 'employmentStartDate']],
         ['employees.role', ['roleId', 'role']],
         ['employees.technical', ['technicalEnabled']]
       ]) if (!can(permission)) for (const key of fields) {
@@ -104,6 +105,14 @@ function EmployeeForm({ form, setForm, roles, save, cancel, editing, canEnableTe
         <p id="employee-technical-help">{restrictedRole ? 'Este rol es de solo lectura y no admite servicios técnicos.' : granular ? 'Su rol también debe permitir realizar servicios técnicos.' : 'Conserva su rol y agrega el acceso a Mis servicios. Solo Administración puede cambiar esta habilitación.'}</p>
       </div>
       <div className="employee-technical-option"><label className="employee-technical-toggle"><input aria-describedby="employee-cash-help" type="checkbox" checked={form.canReceiveCash === true} disabled={saving || !can('employees.edit')} onChange={event => setForm({ ...form, canReceiveCash: event.target.checked })} /><span>Puede recibir pagos en efectivo</span></label><p id="employee-cash-help">Si está activo y habilitado, aparecerá en el desplegable de Cobranzas.</p></div>
+      <div className="employee-technical-option">
+        <label className="employee-technical-toggle">
+          <input type="checkbox" checked={form.canBeSalesAgent === true} disabled={saving || !canEditContact || !salesAgentEligibility.canConfigureSalesAgents(user)}
+            aria-describedby="employee-sales-agent-help" onChange={event => setForm({ ...form, canBeSalesAgent: event.target.checked })} />
+          <span>Puede figurar como agente de ventas</span>
+        </label>
+        <p id="employee-sales-agent-help">Si está activo, se podrá elegir su nombre al registrar quién cerró la venta.</p>
+      </div>
       <div className="employee-technical-option">
         <label className="employee-technical-toggle">
           <input type="checkbox" checked={budgetChecked} disabled={saving || !canEditBudgets} aria-describedby="employee-budget-help"
