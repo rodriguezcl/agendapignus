@@ -15,17 +15,27 @@ test('Agenda comparte el stock entre servicios, respeta reservas reales y distin
     materials: [{ productId: product.id, quantity: 3, stockQuantity: 3, model: product.model, name: product.model }] })
   const state = { history: [service('a', '2026-12-10'), service('b', '2026-12-11')], agenda: { weekly: {} }, employees: [admin] }
   const ctx = { connection, kind: 'db', user: admin, readState: () => state }
+  let availabilityReads = 0
+  const availability = service => materialOrdersRequest({ ...ctx, method: 'GET', service, availability: true,
+    readState: () => { availabilityReads++; return state } })
   let serial = 0
   const move = input => inventoryRequest({ ...ctx, method: 'POST', input: { commandId: 'cmd-' + ++serial, ...input } })
   const list = () => materialOrdersRequest({ ...ctx, method: 'GET' })
   const detail = id => materialOrdersRequest({ ...ctx, method: 'GET', service: 'history:' + id })
   assert.deepEqual((await list()).pending, [])
+  assert.deepEqual(await availability(), { trackedProductIds: [], availableCentral: [] })
   await move({ type: 'receive', productId: product.id, quantity: 4 })
+  assert.deepEqual((await availability()).availableCentral, [{ productId: product.id, quantity: 4 }])
+  assert.equal(availabilityReads, 0)
   const forecast = (await list()).pending
   assert.deepEqual(forecast.map(row => [row.client, row.quantity]), [['Cuenta b', 2]])
   assert.equal((await detail('a')).materials[0].toReserve, 3)
   assert.equal((await detail('b')).materials[0].toReserve, 1)
   await move({ type: 'reserve', productId: product.id, serviceId: 'a', quantity: 3 })
+  const combined = await availability('history:a')
+  assert.equal(availabilityReads, 1)
+  assert.deepEqual(combined.materials, (await detail('a')).materials)
+  assert.deepEqual(combined.availableCentral, [{ productId: product.id, quantity: 1 }])
   assert.equal((await detail('a')).materials[0].covered, 3)
   assert.equal((await detail('b')).materials[0].toReserve, 1)
   const [line] = (await list()).pending

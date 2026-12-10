@@ -15,11 +15,12 @@ export function useServiceMaterialOrders(reference, enabled, includeAvailability
       controller?.abort()
       const request = new AbortController()
       controller = request
-      const get = params => requestJson('/api/material-orders?' + new URLSearchParams(params), { signal: request.signal, cache: 'no-store' })
-      Promise.all([reference ? get({ service: reference }) : {},
-        includeAvailability ? get({ availability: '1' }) : {}]).then(([detail, balances]) => {
-        if (!request.signal.aborted) setResult({ reference, materials: new Map((detail.materials || []).map(item => [item.productId, item])),
-          tracked: new Set(balances.trackedProductIds), central: new Map((balances.availableCentral || []).map(item => [item.productId, item.quantity])) })
+      const params = new URLSearchParams()
+      if (reference) params.set('service', reference)
+      if (includeAvailability) params.set('availability', '1')
+      requestJson('/api/material-orders?' + params, { signal: request.signal, cache: 'no-store' }).then(result => {
+        if (!request.signal.aborted) setResult({ reference, materials: new Map((result.materials || []).map(item => [item.productId, item])),
+          tracked: new Set(result.trackedProductIds), central: new Map((result.availableCentral || []).map(item => [item.productId, item.quantity])) })
       }).catch(() => {
         if (!request.signal.aborted) setResult({ reference, error: true })
       })

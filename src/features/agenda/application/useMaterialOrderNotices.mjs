@@ -1,41 +1,82 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
 
-export function useMaterialOrderNotices({ enabled, userKey, revision, endpoint = '/api/material-orders?notice=1' }) {
+export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userKey, revision }) {
   const [snapshot, setSnapshot] = useState(null)
+  const refreshOrders = useRef(null)
+  const lastRevision = useRef({ userKey, revision })
 
   useEffect(() => {
-    if (!enabled || !userKey) { setSnapshot(null); return }
-    let request
-    const refresh = async () => {
-      if (document.hidden) return
-      request?.abort()
-      const controller = new AbortController()
-      request = controller
+    if (!userKey || (!inventoryEnabled && !ordersEnabled)) { setSnapshot(null); return }
+    const controller = new AbortController()
+    let active = false, queuedInventory = false, queuedOrders = false
+
+    function publish(inventory, materialOrders) {
+      if (controller.signal.aborted) return
+      setSnapshot(previous => {
+        const current = previous?.userKey === userKey ? previous : { userKey }
+        const next = { userKey, inventory: inventory ?? current.inventory, materialOrders: materialOrders ?? current.materialOrders }
+        return JSON.stringify(current) === JSON.stringify(next) ? current : next
+      })
+    }
+
+    async function load(withInventory, withOrders, invalidate = false) {
+      if (document.hidden || controller.signal.aborted || !(withInventory || withOrders)) return
+      if (active) {
+        // A saved change needs a fresh read after the request already in flight.
+        // Multiple visibility/focus events for that same read do not.
+        if (invalidate || withInventory && !active.inventory || withOrders && !active.orders) {
+          queuedInventory ||= withInventory
+          queuedOrders ||= withOrders
+        }
+        return
+      }
+      active = { inventory: withInventory, orders: withOrders }
+      const together = withInventory && withOrders
+      const endpoint = together ? '/api/inventory?notice=1&materials=1' :
+        withInventory ? '/api/inventory?notice=1' : '/api/material-orders?notice=1'
       try {
-        const { items } = await requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
-        if (!controller.signal.aborted) setSnapshot({ userKey, items })
-      } catch (error) {
-        if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)
+        const result = await requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
+        publish(together ? result.inventory : withInventory ? result.items : null, together ? result.materialOrders : withOrders ? result.items : null)
+      } catch (failure) {
+        if (!controller.signal.aborted && [401, 403].includes(failure.status)) publish(withInventory ? [] : null, withOrders ? [] : null)
+      } finally {
+        active = false
+        const againInventory = queuedInventory, againOrders = queuedOrders
+        queuedInventory = false; queuedOrders = false
+        if (againInventory || againOrders) void load(againInventory, againOrders)
       }
     }
+    const refresh = () => load(inventoryEnabled, ordersEnabled)
+    const changed = () => load(inventoryEnabled, ordersEnabled, true)
+    refreshOrders.current = () => load(false, ordersEnabled, true)
     void refresh()
     const timer = window.setInterval(refresh, 30_000)
-    window.addEventListener(materialOrdersChanged, refresh)
+    window.addEventListener(materialOrdersChanged, changed)
     window.addEventListener('focus', refresh)
     window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
-      request?.abort()
+      refreshOrders.current = null
+      controller.abort()
       window.clearInterval(timer)
-      window.removeEventListener(materialOrdersChanged, refresh)
+      window.removeEventListener(materialOrdersChanged, changed)
       window.removeEventListener('focus', refresh)
       window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [enabled, userKey, revision, endpoint])
+  }, [inventoryEnabled, ordersEnabled, userKey])
 
-  const ready = enabled && snapshot?.userKey === userKey
-  return { ready, items: ready ? snapshot.items : [] }
+  useEffect(() => {
+    const previous = lastRevision.current
+    lastRevision.current = { userKey, revision }
+    if (previous.userKey === userKey && previous.revision !== revision) refreshOrders.current?.()
+  }, [userKey, revision])
+
+  function source(enabled, key) {
+    const ready = Boolean(enabled && snapshot?.userKey === userKey && Array.isArray(snapshot[key]))
+    return { ready, items: ready ? snapshot[key] : [] }
+  }
+  return { inventoryNoticeState: source(inventoryEnabled, 'inventory'), materialOrderNoticeState: source(ordersEnabled, 'materialOrders') }
 }

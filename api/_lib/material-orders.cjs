@@ -96,6 +96,10 @@ function pendingNotices(rows) {
   }]
 }
 
+function centralAvailability({ trackedProductIds, availableCentral }) {
+  return { trackedProductIds, availableCentral }
+}
+
 async function materialOrdersRequest({ connection, kind, method, user, readState, input, service, notice = false, availability = false }) {
   if (!user?.id) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   user = permissions.permissionSnapshot(user)
@@ -108,8 +112,7 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   const canManage = permissions.can(user, 'planning.edit')
   if (availability && method === 'GET') {
     if (!permissions.can(user, 'weekly.view')) fail('No tenés permiso para consultar la disponibilidad de Central.', 403)
-    const { trackedProductIds, availableCentral = [] } = await inventoryServiceCoverage({ connection, kind, state: await readState() })
-    return { trackedProductIds, availableCentral }
+    if (!focused) return centralAvailability(await inventoryServiceCoverage({ connection, kind, readState }))
   }
   if (method === 'POST' && !canManage) fail('No tenés permiso para registrar pedidos de materiales.', 403)
   const command = method === 'POST' ? purchaseInput(input) : null
@@ -124,17 +127,22 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   const rows = pendingMaterialRows(history, state.agenda?.weekly || {}, index,
     record => serviceReadable(record, user, state),
     { includeSettled: true, service: focused ? service : undefined, canWrite: record => canManage && serviceWritable(record, user, state) })
-  if (focused && !rows.length) return { materials: [] }
+  if (focused && !rows.length) {
+    return availability ? { materials: [], ...centralAvailability(await inventoryServiceCoverage({ connection, kind, state })) } : { materials: [] }
+  }
   if (noticeOnly && !rows.some(row => row.canOrder)) return { items: [] }
   const admin = permissions.roleCode(user) === 'administrator' && permissions.readScope(user, 'services') === 'all'
   await ensure(connection, pg)
 
   function apply(records, inventory) {
     const saved = records.map(record => JSON.parse(record.data))
-    const allRows = inventory.trackedProductIds.length ? pendingMaterialRows(history, state.agenda?.weekly || {}, index, () => true, { includeSettled: true }) : []
+    let allRows = []
+    if (inventory.trackedProductIds.length) {
+      allRows = admin && !focused ? rows : pendingMaterialRows(history, state.agenda?.weekly || {}, index, () => true, { includeSettled: true })
+    }
     const response = overview(rows, saved, admin && !focused, focused, !noticeOnly, inventory, allRows)
     if (noticeOnly) return { body: { items: pendingNotices(response.pending) } }
-    if (focused) return { body: response }
+    if (focused) return { body: availability ? { ...response, ...centralAvailability(inventory) } : response }
     if (!command) return { body: { ...response, canManage } }
     const existing = records.findIndex(record => record.actor_id === String(user.id) && record.command_id === command.commandId)
     const request = JSON.stringify([command.number, command.items])

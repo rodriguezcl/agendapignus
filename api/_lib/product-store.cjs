@@ -130,14 +130,22 @@ function createProductStore({ db, sql }) {
     if (!sqliteReady) { db.exec(schema); sqliteReady = true }
   }
   const rows = (statement, values = []) => sql ? sql.unsafe(sqlParameters(statement), values) : db.prepare(statement).all(...values)
+  // A catalog with no overrides is valid before the first edit. Readers don't
+  // need an initialization transaction or a schema lock on a cold instance.
+  async function readRows(statement, values) {
+    try {
+      return await rows(statement, values)
+    } catch (error) {
+      if (sql ? error.code === '42P01' : error.message === 'no such table: ' + table) return []
+      throw error
+    }
+  }
   async function list() {
-    await ensure()
-    return parseMetadata(await rows(allMetadata))
+    return parseMetadata(await readRows(allMetadata))
   }
   async function photo(id) {
     if (typeof id !== 'string') fail('Imagen no encontrada.', 404, 'PRODUCT_PHOTO_NOT_FOUND')
-    await ensure()
-    const [record] = await rows('SELECT photo_bytes,photo_type FROM pignus_product_overrides WHERE id=? AND photo_type IS NOT NULL', [id])
+    const [record] = await readRows('SELECT photo_bytes,photo_type FROM pignus_product_overrides WHERE id=? AND photo_type IS NOT NULL', [id])
     if (!record) fail('Imagen no encontrada.', 404, 'PRODUCT_PHOTO_NOT_FOUND')
     return { mimeType: record.photo_type, data: Buffer.from(record.photo_bytes) }
   }

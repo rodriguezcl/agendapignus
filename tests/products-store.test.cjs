@@ -5,7 +5,7 @@ const { DatabaseSync } = require('node:sqlite')
 const { pgliteAdapter } = require('./helpers/pglite-adapter.cjs')
 const { productRequest } = require('../api/_lib/product-http.cjs')
 const { baseProducts } = require('../shared/product-catalog.cjs')
-const { postgresProductOverrides, sqliteProductOverrides } = require('../api/_lib/product-store.cjs')
+const { createProductStore, postgresProductOverrides, sqliteProductOverrides } = require('../api/_lib/product-store.cjs')
 const { prepareServiceMaterials } = require('../api/_lib/service-materials.cjs')
 
 const admin = { id: 'admin', roleCode: 'administrator' }
@@ -16,6 +16,30 @@ const planner = { id: 'planner', roleCode: 'coordinator', permissions: { weekly:
 const newId = () => 'custom:' + randomUUID()
 const png = { mimeType: 'image/png', contentBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WL+lrkAAAAASUVORK5CYII=' }
 const editable = { category: 'alarm', kind: 'sensor', brand: 'Marca local', model: 'S-10', description: '', source: '', active: true }
+
+test('consultar el catálogo o una foto antes del primer alta solo requiere lecturas', async t => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec('PRAGMA query_only=ON')
+  const store = createProductStore({ db })
+  assert.deepEqual(await store.list(), [])
+  await assert.rejects(store.photo('custom:missing'), { code: 'PRODUCT_PHOTO_NOT_FOUND' })
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='pignus_product_overrides'").get().n, 0)
+})
+
+test('una instancia nueva consulta los productos de PostgreSQL en una sola lectura y transmite los errores de conexión', async () => {
+  const statements = []
+  let failure
+  const store = createProductStore({ sql: { async unsafe(statement) {
+    statements.push(statement)
+    if (failure) throw failure
+    return [{ data: JSON.stringify(editable) }]
+  } } })
+  assert.deepEqual(await store.list(), [editable])
+  assert.deepEqual(statements, ['SELECT data FROM pignus_product_overrides ORDER BY id'])
+  failure = Object.assign(new Error('connection lost'), { code: '08006' })
+  await assert.rejects(store.list(), { code: '08006' })
+})
 
 async function setup(engine) {
   let connection, close

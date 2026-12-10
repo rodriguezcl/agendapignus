@@ -1,8 +1,6 @@
 const { createHash } = require('node:crypto')
-const { mergeCatalog } = require('../../shared/product-catalog.cjs')
 const { productName } = require('../../shared/product-name.cjs')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
-const { sqliteProductOverrides, postgresProductOverrides } = require('./product-store.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const domain = require('./inventory-domain.cjs')
 
@@ -51,10 +49,13 @@ async function existingStore(connection, pg) {
   if (pg) return (await pgPresent(connection, snapshotTable)) ? readStore(await connection.unsafe(selectState)) : null
   return sqlitePresent(connection, snapshotTable) ? readStore(connection.prepare(selectState).all()) : null
 }
-async function inventoryServiceCoverage({ connection, kind, state }) {
+async function inventoryServiceCoverage({ connection, kind, state, readState }) {
   const store = await existingStore(connection, kind === 'sql')
   if (!store) return { coverage: [], receipts: [], availableCentral: [], trackedProductIds: [] }
-  domain.reconcile(store, { records: new Map((state.history || []).map(r => [String(r.id), r])) }, new Date().toISOString())
+  if (store.allocations.length) {
+    const history = (state || await readState()).history || []
+    domain.reconcile(store, { records: new Map(history.map(r => [String(r.id), r])) }, new Date().toISOString())
+  }
   return domain.serviceCoverage(store)
 }
 async function inventoryProductPhotoAllowed({ connection, kind, user, productId }) {
@@ -71,7 +72,10 @@ function digest(input) {
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value
   return createHash('sha256').update(JSON.stringify(sorted(input))).digest('hex')
 }
-function productMap(overrides) { return new Map(mergeCatalog(overrides).map(p => [p.id, p])) }
+function productMap(overrides) {
+  const { mergeCatalog } = require('../../shared/product-catalog.cjs')
+  return new Map(mergeCatalog(overrides).map(p => [p.id, p]))
+}
 
 async function installationHistory({ connection, pg, readState, installedFor, installedId, user }) {
   if (!domain.admin(user)) domain.fail('Solo Administración puede consultar los materiales instalados por cuenta.', 403)
@@ -147,7 +151,7 @@ function output(store, ctx, catalog, movements, serviceId) {
     kits, receipts: canManage ? store.receipts : [], candidates: { people: canManage ? [...people.values()] : [], vehicles: canManage ? [...vehicles.values()] : [] }, services, products }
 }
 
-async function inventoryRequest({ connection, kind, method, user, readState, input, serviceId, installedFor, installedId, notice = false, now = new Date() }) {
+async function inventoryRequest({ connection, kind, method, user, readState, input, serviceId, installedFor, installedId, view, notice = false, now = new Date() }) {
   const pg = kind === 'sql'
   const canManage = user && domain.admin(user)
   if (!user?.id || !domain.eligible(user) || user.roleCode === 'inactive' || user.status === 'Inactivo') {
@@ -155,6 +159,11 @@ async function inventoryRequest({ connection, kind, method, user, readState, inp
     domain.fail('No tenés permiso para consultar Inventario.', 403)
   }
   if (!['GET', 'POST'].includes(method)) domain.fail('Método no admitido.', 405)
+  if (view === 'stock') {
+    if (!canManage) domain.fail('Solo Administración puede consultar el stock de todos los depósitos.', 403)
+    if (method !== 'GET') domain.fail('Método no admitido.', 405)
+    return require('./inventory-stock.cjs').inventoryStockView(connection, pg, now.toISOString())
+  }
   if (installedFor) {
     if (method !== 'GET') domain.fail('Método no admitido.', 405)
     return installationHistory({ connection, pg, readState, installedFor, installedId, user })
@@ -167,8 +176,8 @@ async function inventoryRequest({ connection, kind, method, user, readState, inp
     const returns = store.returns.filter(visible)
     const hasIssues = store.allocations.some(row => row.kind === 'issued' && visible(row))
     if (!hasIssues && !returns.length) return { items: [] }
-    const { inventoryNotices } = require('./inventory-notices.cjs')
-    if (!hasIssues && (!canManage || returns.every(row => row.declaredQuantity > 0))) {
+    const { inventoryNotices, requiresReturnCalendar } = require('./inventory-notices.cjs')
+    if (!hasIssues && (!canManage || !requiresReturnCalendar(returns, now))) {
       return inventoryNotices({ returns, canManage, user, now })
     }
     const state = await readState()
@@ -204,7 +213,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, inp
     connection.exec(method === 'POST' ? 'BEGIN IMMEDIATE' : 'BEGIN')
     try {
       const commands = method === 'POST' ? connection.prepare(checkCommand).all(actor, input.commandId) : []
-      const catalog = productMap(sqliteProductOverrides(connection))
+      const catalog = productMap(require('./product-store.cjs').sqliteProductOverrides(connection))
       const orders = needsOrder && sqlitePresent(connection, 'pignus_material_orders') ? decode(connection.prepare(meta).all()) : []
       const { store, movements } = apply(ctx, connection.prepare(selectState).all(), commands, catalog, orders)
       if (method === 'POST' && !commands.length) {
@@ -226,7 +235,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, inp
     else await tx.unsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
     const ctx = currentContext(await readState(tx))
     const commands = method === 'POST' ? await tx.unsafe(sqlParameters(checkCommand), [actor, input.commandId]) : []
-    const catalog = productMap(await postgresProductOverrides(tx))
+    const catalog = productMap(await require('./product-store.cjs').postgresProductOverrides(tx))
     const orders = needsOrder && await pgPresent(tx, 'pignus_material_orders') ? decode(await tx.unsafe(meta)) : []
     const { store, movements } = apply(ctx, await tx.unsafe(selectState), commands, catalog, orders)
     if (method === 'POST' && !commands.length) {

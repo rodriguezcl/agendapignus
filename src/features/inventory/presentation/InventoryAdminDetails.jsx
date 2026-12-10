@@ -20,13 +20,18 @@ export function ProductCell({ product, id }) {
     <span><strong>{product?.name || product?.model || id}</strong>{product?.model && <small>{product.model}</small>}</span></div>
 }
 
-export function StockDetails({ product, inventory, onClose }) {
-  const locations = new Map(inventory.locations.map(location => [location.id, location.name]))
+export function StockDetails({ product, inventory, employees = [], vehicles = [], onClose }) {
+  const people = new Map(employees.filter(row => row.status !== 'Inactivo').map(person => [String(person.id),
+    person.name || [person.firstName, person.lastName].filter(Boolean).join(' ')]))
+  const fleet = new Map(vehicles.filter(row => row.status !== 'Inactivo').map(vehicle => [String(vehicle.id),
+    [vehicle.plate, [vehicle.brand, vehicle.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')]))
+  const locations = new Map(inventory.locations.map(location => {
+    const names = location.type === 'vehicle' ? fleet : location.type === 'person' ? people : null
+    return [location.id, names?.get(String(location.referenceId)) || location.name]
+  }))
   const rows = inventory.balances.filter(row => row.productId === product.id && row.quantity > 0)
-  const due = new Map()
-  for (const row of inventory.returns) {
-    if (row.productId === product.id) due.set(row.locationId, (due.get(row.locationId) || 0) + row.quantity)
-  }
+  const returnsAt = row => row.returnQuantity ?? inventory.returns?.reduce((sum, item) =>
+    sum + (item.locationId === row.locationId && item.productId === product.id ? item.quantity : 0), 0) ?? 0
   const counted = inventory.balances.some(row => row.productId === product.id)
   const total = rows.reduce((sum, row) => sum + row.quantity, 0)
   const central = rows.find(row => row.locationId === inventory.centralId)?.available || 0
@@ -36,8 +41,8 @@ export function StockDetails({ product, inventory, onClose }) {
       {rows.length ? <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr>
         <th>Ubicación</th><th>Existencias</th><th>Disponibles</th><th>Asignadas a servicios</th><th>Para devolver</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.locationId}><td>{locations.get(row.locationId)}</td>
-          <td>{row.quantity}</td><td>{row.available}</td><td>{row.reserved - (due.get(row.locationId) || 0)}</td>
-          <td>{due.get(row.locationId) || 0}</td></tr>)}</tbody>
+          <td>{row.quantity}</td><td>{row.available}</td><td>{row.reserved - returnsAt(row)}</td>
+          <td>{returnsAt(row)}</td></tr>)}</tbody>
       </table></div> : <p className="inventory-empty">{counted ? 'Sin existencias en las ubicaciones de Inventario.' : 'Este producto todavía no tiene un recuento inicial.'}</p>}
       <div className="inventory-actions"><button type="button" className="secondary" onClick={onClose}>Cerrar</button></div>
     </div>

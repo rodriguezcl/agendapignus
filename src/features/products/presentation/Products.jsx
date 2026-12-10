@@ -1,5 +1,5 @@
 import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
-import React, { useMemo, useState } from 'react'
+import React, { useImperativeHandle, useMemo, useState } from 'react'
 import schema from '../../../../shared/cctv-schema.cjs'
 import ModuleIntroduction from '../../../components/ModuleIntroduction.jsx'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
@@ -12,6 +12,7 @@ import './products.css'
 
 const { EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS } = schema
 const defaultFilters = { search: '', category: '', brand: '', state: 'active' }
+const emptyProducts = []
 
 function ProductState({ active }) {
   return <span className={active ? 'products-state products-state-active' : 'products-state'}>{active ? 'Activo' : 'De baja'}</span>
@@ -87,8 +88,10 @@ function ProductsPagination({ total, page, size, onPage, onSize }) {
   </nav>
 }
 
-export default function Products({ inventoryStock, onStockDetails, onCatalogChange }) {
-  const { products, loading, error, refresh, canManage, saveProduct, setProductsActive } = useProductCatalog()
+export default function Products({ inventoryStock, stockError, catalogRef, onStockDetails, onCatalogChange }) {
+  const { products: catalog, loading, error, refresh, canManage, saveProduct, setProductsActive } = useProductCatalog()
+  const products = loading || error ? emptyProducts : catalog
+  useImperativeHandle(catalogRef, () => ({ refresh }), [refresh])
   const [filters, setFilters] = useState(defaultFilters)
   const [page, setPage] = useState(1), [size, setSize] = useState(20)
   const [dialog, setDialog] = useState(null), [notice, setNotice] = useState(null)
@@ -173,7 +176,7 @@ export default function Products({ inventoryStock, onStockDetails, onCatalogChan
   }
   const close = () => setDialog(null)
   return <section className="products-module" aria-label="Catálogo de productos">
-    {!inventoryStock && <ModuleIntroduction><p>Catálogo de equipos para la ficha técnica y la planimetría de las cuentas.</p></ModuleIntroduction>}
+    {!onStockDetails && <ModuleIntroduction><p>Catálogo de equipos para la ficha técnica y la planimetría de las cuentas.</p></ModuleIntroduction>}
     <div className="products-toolbar">
       <label>Buscar producto<input type="search" placeholder="Código, nombre o características" value={filters.search}
         onChange={event => filter('search', event.target.value)} /></label>
@@ -212,7 +215,7 @@ export default function Products({ inventoryStock, onStockDetails, onCatalogChan
               ref={input => { if (input) input.indeterminate = pageSelected > 0 && pageSelected < visible.length }}
               onChange={event => select(visible.map(({ product }) => product.id), event.target.checked)} />
           </th>}<th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Categoría</th>
-            {inventoryStock && <th scope="col">Stock</th>}<th scope="col">Estado</th>
+            {onStockDetails && <th scope="col">Stock</th>}<th scope="col">Estado</th>
             {authorized && <th scope="col">Acciones</th>}</tr></thead>
           <tbody>{visible.map(({ product, name }) => <tr key={product.id}>
             {authorized && <td className="products-select-cell"><input type="checkbox" aria-label={`Seleccionar ${product.brand} ${product.model}`}
@@ -223,11 +226,11 @@ export default function Products({ inventoryStock, onStockDetails, onCatalogChan
               <strong>{name}</strong>
             </button></td>
             <td>{EQUIPMENT_CATEGORIES[product.category]}</td>
-            {inventoryStock && <td className="inventory-product-stock"><button type="button"
+            {onStockDetails && <td className="inventory-product-stock">{inventoryStock ? <button type="button"
               aria-label={`Ver stock por ubicación de ${name}`} onClick={() => onStockDetails(product)}>
               {inventoryStock.has(product.id) ? <><strong>{inventoryStock.get(product.id).central} disponibles en Central</strong>
                 <small>{inventoryStock.get(product.id).total} en total</small></> : <small>Sin recuento inicial</small>}
-            </button></td>}
+            </button> : <small>{stockError ? 'Stock no disponible' : 'Consultando stock…'}</small>}</td>}
             <td><ProductState active={product.active} /></td>
             {authorized && <td><div className="row-actions products-row-actions">
               <button type="button" title="Editar producto" aria-label={`Editar ${product.model}`} onClick={() => openDialog('edit', product)}><Icon name="edit" size={16} /></button>

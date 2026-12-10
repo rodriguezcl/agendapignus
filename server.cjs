@@ -2246,13 +2246,19 @@ const server = http.createServer((req, res) => {
     if (!user) return
     res.setHeader('Cache-Control', 'private, no-store')
     const { inventoryRequest } = require('./api/_lib/inventory.cjs')
+    if (req.method === 'GET' && url.searchParams.get('notice') === '1' && url.searchParams.get('materials') === '1') {
+      const { combinedMaterialNotices } = require('./api/_lib/inventory-notices.cjs')
+      return combinedMaterialNotices({ connection: db, kind: 'db', user, readState })
+        .then(result => send(res, 200, result))
+        .catch(() => send(res, 500, { error: 'No se pudieron consultar los avisos de materiales.' }))
+    }
     const body = req.method === 'POST' ? readJson(req, 240_000).catch(error => {
       error.statusCode = error.message === 'Solicitud demasiado grande.' ? 413 : 400
       throw error
     }) : Promise.resolve()
     return body.then(input => inventoryRequest({ connection: db, kind: 'db', method: req.method, user, readState, input,
       serviceId: url.searchParams.get('service') || undefined, notice: url.searchParams.get('notice') === '1',
-      installedFor: url.searchParams.get('installedFor') || undefined, installedId: url.searchParams.get('id') || undefined }))
+      view: url.searchParams.get('view') || undefined, installedFor: url.searchParams.get('installedFor') || undefined, installedId: url.searchParams.get('id') || undefined }))
       .then(result => send(res, 200, result))
       .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el inventario.' }))
   }

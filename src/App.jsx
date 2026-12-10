@@ -1293,13 +1293,10 @@ export default function App() {
   const ticketNotificationState = useTicketNotifications({ enabled: Boolean(authUser && databaseReady && allowed('notifications.tickets')), userKey: authUser?.id || authUser?.email })
   const budgetNoticeState = useBudgetNotifications({ enabled: Boolean(authUser && databaseReady && modulePermissions.budgets), userKey: authUser?.id || authUser?.email })
   const accountZonesNotices = useAccountAlarmZoneNotices(Boolean(authUser && databaseReady && isAdministrator), authUser?.id)
-  const inventoryNoticeState = useMaterialOrderNotices({
-    enabled: Boolean(authUser && databaseReady && (isAdministrator || inventoryPersonal)), userKey: JSON.stringify([authUser?.id, permissionUser?.roleCode, isAdministrator, inventoryPersonal]),
-    endpoint: '/api/inventory?notice=1'
-  })
-  const materialOrderNoticeState = useMaterialOrderNotices({
-    enabled: Boolean(authUser && databaseReady && allowed('notifications.materialOrders')),
-    userKey: JSON.stringify([authUser?.id, permissionUser?.roleCode, permissionUser?.permissions]), revision: stateRevision
+  const { inventoryNoticeState, materialOrderNoticeState } = useMaterialOrderNotices({
+    inventoryEnabled: Boolean(authUser && databaseReady && (isAdministrator || inventoryPersonal)),
+    ordersEnabled: Boolean(authUser && databaseReady && allowed('notifications.materialOrders')),
+    userKey: JSON.stringify([authUser?.id, permissionUser?.roleCode, permissionUser?.permissions, isAdministrator, inventoryPersonal]), revision: stateRevision
   })
   useEffect(() => {
     const open = event => { if (allowed('tickets.view')) requestNavigation(() => { setTicketOpenRequest(event.detail); setModule('tickets') }) }

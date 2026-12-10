@@ -1469,10 +1469,14 @@ module.exports = async function handler(req, res) {
       res.setHeader('Cache-Control', 'private, no-store')
       const query = new URL(req.url, 'http://localhost').searchParams
       try {
+        if (req.method === 'GET' && query.get('notice') === '1' && query.get('materials') === '1') {
+          const { combinedMaterialNotices } = require('./_lib/inventory-notices.cjs')
+          return send(res, 200, await combinedMaterialNotices({ connection: sql, kind: 'sql', user: session.user, readState: () => readState(sql) }))
+        }
         const { inventoryRequest } = require('./_lib/inventory.cjs')
         const result = await inventoryRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
           readState: (tx = sql) => readState(tx), serviceId: query.get('service') || undefined,
-          installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
+          view: query.get('view') || undefined, installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
           notice: query.get('notice') === '1', input: req.method === 'POST' ? requestBody(req) : undefined })
         return send(res, 200, result)
       } catch (error) {

@@ -4,44 +4,66 @@ import { materialOrdersChanged } from '../../services/application/service-materi
 import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
 
 export const inventoryChanged = 'pignus-inventory-changed'
-export function useInventory(enabled = true, serviceId) {
+export function useInventory(enabled = true, serviceId, view) {
   const { user } = usePermissions()
   const actorId = user?.id
-  const [inventory, setInventory] = useState(null)
-  const [loading, setLoading] = useState(Boolean(enabled))
-  const [error, setError] = useState('')
+  const [read, setRead] = useState(null)
   const [revision, setRevision] = useState(0)
   const attempt = useRef(null)
   const submitting = useRef(false)
+  const reading = useRef(null)
+  const source = useRef({})
   const refresh = useCallback(() => setRevision(value => value + 1), [])
-  const endpoint = '/api/inventory' + (serviceId ? '?' + new URLSearchParams({ service: serviceId }) : '')
+  const query = new URLSearchParams()
+  if (serviceId) query.set('service', serviceId)
+  if (view) query.set('view', view)
+  const endpoint = '/api/inventory' + (query.size ? '?' + query : '')
+  const scope = JSON.stringify([actorId, endpoint])
+  const current = enabled && read?.scope === scope ? read : null
   const retryKey = actorId == null ? null : 'pignus:inventory:pending:' + actorId + ':' + (serviceId || '')
 
   useEffect(() => {
-    setInventory(null)
     attempt.current = null
   }, [endpoint, enabled, actorId])
   useEffect(() => {
-    if (!enabled) { setLoading(false); return }
+    if (!enabled) return
     const controller = new AbortController()
-    setLoading(true)
-    setError('')
-    requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
-      .then(result => { if (!controller.signal.aborted) setInventory(result) })
-      .catch(failure => { if (!controller.signal.aborted) setError(failure.message) })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, [enabled, endpoint, revision, actorId])
+    reading.current = { controller, scope }
+    setRead(previous => ({ scope, inventory: previous?.scope === scope ? previous.inventory : null, error: '', loading: true }))
+    // React can unmount and immediately remount this effect before the first request starts.
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return
+      try {
+        const result = await requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
+        if (view === 'stock' && (!result.centralId || !Array.isArray(result.balances) || !Array.isArray(result.locations))) {
+          throw new Error('La respuesta de stock está incompleta.')
+        }
+        if (!controller.signal.aborted) setRead({ scope, inventory: result, loading: false, error: '' })
+      } catch (failure) {
+        if (!controller.signal.aborted) setRead(previous => ({ scope, inventory: view === 'stock' ? null : previous?.inventory,
+          loading: false, error: failure.message }))
+      } finally {
+        if (reading.current?.controller === controller) reading.current = null
+      }
+    })
+    return () => {
+      controller.abort()
+      if (reading.current?.controller === controller) reading.current = null
+    }
+  }, [enabled, endpoint, scope, revision, view])
   useEffect(() => {
     if (!enabled) return
-    const onFocus = () => { if (!document.hidden) refresh() }
-    window.addEventListener(materialOrdersChanged, refresh)
+    const onFocus = () => { if (!document.hidden && !reading.current && !submitting.current) refresh() }
+    const onOrdersChanged = event => {
+      if (event.detail?.source !== source.current || event.detail.scope !== scope) refresh()
+    }
+    window.addEventListener(materialOrdersChanged, onOrdersChanged)
     window.addEventListener('focus', onFocus)
     return () => {
-      window.removeEventListener(materialOrdersChanged, refresh)
+      window.removeEventListener(materialOrdersChanged, onOrdersChanged)
       window.removeEventListener('focus', onFocus)
     }
-  }, [enabled, refresh])
+  }, [enabled, refresh, scope])
   const command = useCallback(async input => {
     if (submitting.current) throw new Error('Esperá a que termine el movimiento en curso.')
     const key = JSON.stringify(input)
@@ -55,11 +77,15 @@ export function useInventory(enabled = true, serviceId) {
     try {
       const result = await requestJson(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...input, commandId: attempt.current.id }) })
-      setInventory(result)
+      if (reading.current?.scope === scope) {
+        reading.current.controller.abort()
+        reading.current = null
+      }
+      setRead(previous => previous?.scope === scope ? { scope, inventory: result, loading: false, error: '' } : previous)
       attempt.current = null
       try { if (retryKey) sessionStorage.removeItem(retryKey) } catch { /* Private browsing. */ }
       window.dispatchEvent(new Event(inventoryChanged))
-      window.dispatchEvent(new Event(materialOrdersChanged))
+      window.dispatchEvent(new CustomEvent(materialOrdersChanged, { detail: { source: source.current, scope } }))
       return result
     } catch (failure) {
       if (failure.status === 409) refresh()
@@ -67,6 +93,6 @@ export function useInventory(enabled = true, serviceId) {
     } finally {
       submitting.current = false
     }
-  }, [endpoint, refresh, retryKey])
-  return { inventory, loading, error, refresh, command }
+  }, [endpoint, scope, refresh, retryKey])
+  return { inventory: current?.inventory ?? null, loading: enabled && (current?.loading ?? true), error: current?.error || '', refresh, command }
 }

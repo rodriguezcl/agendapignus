@@ -1,6 +1,7 @@
 // Allocate a preview of the free Central balance in service-date order. This never
 // reserves stock. Only a confirmed inventory movement can commit those units.
 function inventoryOrderCoverage(rows, orders, inventory) {
+  if (!inventory.trackedProductIds.length) return new Map()
   const tracked = new Set(inventory.trackedProductIds)
   const free = new Map((inventory.availableCentral || []).map(row => [row.productId, row.quantity]))
   const coverage = new Map(inventory.coverage.map(row => [JSON.stringify(['history:' + row.serviceId, row.productId]), row.quantity]))
