@@ -7,7 +7,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "{scripts/professional-pdf.cjs,api/_vendor/**,shared/registration/**,shared/product-catalog.cjs,src/features/cctv/domain/*.json,src/domain/agenda/reschedule-availability.mjs,src/domain/agenda/service-gaps.mjs,src/domain/agenda/service-scheduling.mjs,src/domain/agenda/weekend-guard.mjs}"
+      "includeFiles": "{scripts/professional-pdf.cjs,api/_vendor/**,shared/registration/**,shared/product-catalog.cjs,src/features/cctv/domain/*.json,src/domain/agenda/{reschedule-availability,service-gaps,service-scheduling,weekend-guard}.mjs}"
     }
   },
   "rewrites": [
