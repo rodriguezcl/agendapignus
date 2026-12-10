@@ -57,7 +57,7 @@ import { normalizeCustomerName, normalizeServiceName } from "./domain/shared/nor
 import { normalizeRoleName, resolvedRolePermissions, roleCode, isGranular, canPermission, hasAnyWrite } from "./domain/access/permissions.mjs";
 import { PermissionsProvider, usePermissions } from "./presentation/contexts/permissions-context.jsx";
 import { currentSessionRole, reconcileSessionUser } from "./features/auth/application/session-user.mjs";
-import { stateRepository } from "./infrastructure/repositories/state-repository.mjs";
+import { loadInitialState, stateRepository } from "./infrastructure/repositories/state-repository.mjs";
 import { createServerSnapshotCopier, sameCatalogs, sameDisplaySections } from './features/state/application/display-snapshot.mjs'
 import { agendaRescheduleRepairCandidates } from "./domain/agenda/reschedule-repair.mjs";
 import { SESSION_IDLE_TIMEOUT_MS, SESSION_STATUS_INTERVAL_MS, TECHNICIAN_SESSION_IDLE_TIMEOUT_MS, TECHNICIAN_SESSION_STATUS_INTERVAL_MS, useSessionLifecycle } from "./features/auth/application/useSessionLifecycle.js";
@@ -239,6 +239,7 @@ export default function App() {
   }, [confirmedSaving])
   const loggingOutRef = useRef(false)
   const initialRemoteStateRef = useRef(null)
+  const retryInitialStateRef = useRef(null)
   const hydratingStateRef = useRef(false)
   const hydrationTimerRef = useRef(null)
   const lastPersistedSnapshotRef = useRef(null)
@@ -1066,9 +1067,31 @@ export default function App() {
       applyRemoteState(initialState)
       return
     }
-    stateRepository.load().then(applyRemoteState).catch(error => {
-      setDatabaseError(error.message || 'No se pudo conectar con la base de datos.')
-    })
+    const controller = new AbortController()
+    const sessionEpoch = saveSessionEpochRef.current
+    const isCurrent = () => !controller.signal.aborted && sessionEpoch === saveSessionEpochRef.current
+    let loading = false
+    async function load() {
+      if (loading || !isCurrent()) return
+      loading = true
+      setDatabaseError('')
+      try {
+        const state = await loadInitialState(authUser.id, { signal: controller.signal })
+        if (isCurrent()) applyRemoteState(state)
+      } catch (error) {
+        if (!isCurrent()) return
+        if (error.status === 401) endInvalidatedSession(error.message)
+        else setDatabaseError(error.message || 'No se pudo conectar con la base de datos.')
+      } finally {
+        loading = false
+      }
+    }
+    retryInitialStateRef.current = load
+    void load()
+    return () => {
+      controller.abort()
+      retryInitialStateRef.current = null
+    }
   }, [authUser?.id])
   useEffect(() => {
     if (!databaseReady || !hydratingStateRef.current) return undefined
@@ -1470,7 +1493,7 @@ export default function App() {
   if (loggingOut) return <main className="login-page"><SystemState type="syncing" inverse title="Cerrando sesión segura…" detail="Esperá mientras cerramos tu sesión." /></main>
   if (authLoading) return <main className="login-page"><SystemState type="loading" inverse title="Verificando sesión segura…" detail="Estamos recuperando tu acceso y los datos autorizados." /></main>
   if (!authUser) return <Suspense fallback={<SystemState type="loading" title="Cargando acceso…" />}><Login initialError={sessionEndedMessage} onLogin={(user, initialState) => { setSessionEndedMessage(''); setNotice(''); initialRemoteStateRef.current = initialState || null; setAuthUser(user) }} /></Suspense>
-  if (!databaseReady) return <main className="login-page"><div className="login-card"><img src="/logo-pignus.png" alt="Pignus" /><p className="eyebrow">DATOS PROTEGIDOS</p><SystemState type={databaseError ? 'error' : 'loading'} title={databaseError ? 'No se pudo cargar la agenda' : 'Cargando información autorizada…'} detail={databaseError || 'Estamos preparando la información permitida para tu perfil.'} action={databaseError ? () => { setDatabaseError(''); stateRepository.load().then(applyRemoteState).catch(error => setDatabaseError(error.message || 'No se pudo conectar con la base de datos.')) } : undefined} /><button title="Cerrá tu sesión; necesitarás tus credenciales para volver a ingresar." className="secondary" type="button" onClick={logout}><Icon name="logout" size={16} />Cerrar sesión</button></div></main>
+  if (!databaseReady) return <main className="login-page"><div className="login-card"><img src="/logo-pignus.png" alt="Pignus" /><p className="eyebrow">DATOS PROTEGIDOS</p><SystemState type={databaseError ? 'error' : 'loading'} title={databaseError ? 'No se pudo cargar la agenda' : 'Cargando información autorizada…'} detail={databaseError || 'Estamos preparando la información permitida para tu perfil.'} action={databaseError ? retryInitialStateRef.current : undefined} /><button title="Cerrá tu sesión; necesitarás tus credenciales para volver a ingresar." className="secondary" type="button" onClick={logout}><Icon name="logout" size={16} />Cerrar sesión</button></div></main>
   if (legacyTechnician || (granularAccess && technicalEnabled && !['forms', 'sales', 'dashboard', 'weekly', 'agenda', 'history', 'collections', 'accounts', 'map', 'employees', 'services', 'vehicles', 'settings', 'audit'].some(key => modulePermissions[key]))) return <PermissionsProvider user={permissionUser}><TechnicianPortalErrorBoundary logout={logout}><Suspense fallback={<SystemState type="loading" title="Cargando agenda técnica…" />}><TechnicianPortal inventoryNoticeState={inventoryNoticeState} budgetNoticeState={budgetNoticeState} agendaNoticeState={agendaNoticeState} user={permissionUser} weekly={weekly} setWeekly={setWeekly} history={history} setHistory={setHistory} vehicles={vehicles} setVehicles={setVehicles} logout={logout} sessionInvalidated={endInvalidatedSession} /></Suspense></TechnicianPortalErrorBoundary></PermissionsProvider>
 
   if (module === 'myServices' && technicalEnabled) return <PermissionsProvider user={permissionUser}><Suspense fallback={<SystemState type="loading" title="Cargando servicios…" />}><PersonalTechnicalServices inventoryNoticeState={inventoryNoticeState} budgetNoticeState={budgetNoticeState} agendaNoticeState={agendaNoticeState} user={permissionUser} logout={logout} sessionInvalidated={endInvalidatedSession} onBack={() => setModule(nav.find(item => item.id !== 'myServices')?.id || 'help')} /></Suspense></PermissionsProvider>

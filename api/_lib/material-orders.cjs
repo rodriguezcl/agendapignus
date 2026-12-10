@@ -16,6 +16,15 @@ const insert = 'INSERT INTO pignus_material_orders (actor_id, command_id, create
 const fail = (message, statusCode) => { throw Object.assign(new Error(message), { statusCode }) }
 const schemaReady = new WeakSet()
 
+async function savedOrders(connection, pg) {
+  try {
+    return pg ? await connection.unsafe(list) : connection.prepare(list).all()
+  } catch (error) {
+    if (pg ? error.code === '42P01' : error.message === 'no such table: pignus_material_orders') return []
+    throw error
+  }
+}
+
 async function ensure(connection, pg) {
   if (pg) return ensureCommittedSchema(connection, 'material-orders-v1', async tx => {
     await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-material-orders-schema'))")
@@ -100,7 +109,7 @@ function centralAvailability({ trackedProductIds, availableCentral }) {
   return { trackedProductIds, availableCentral }
 }
 
-async function materialOrdersRequest({ connection, kind, method, user, readState, input, service, notice = false, availability = false }) {
+async function materialOrdersRequest({ connection, kind, method, user, readState, readNoticeState = readState, input, service, notice = false, availability = false }) {
   if (!user?.id) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   user = permissions.permissionSnapshot(user)
   if (!['GET', 'POST'].includes(method)) fail('Acción de materiales no disponible.', 405)
@@ -114,13 +123,14 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
     if (!permissions.can(user, 'weekly.view')) fail('No tenés permiso para consultar la disponibilidad de Central.', 403)
     if (!focused) return centralAvailability(await inventoryServiceCoverage({ connection, kind, readState }))
   }
+  if (noticeOnly && !canManage) return { items: [] }
   if (method === 'POST' && !canManage) fail('No tenés permiso para registrar pedidos de materiales.', 403)
   const command = method === 'POST' ? purchaseInput(input) : null
   const pg = kind === 'sql'
   const [{ pendingMaterialRows }, { createTaskHistoryIndex }, state] = await Promise.all([
     import('../../src/features/agenda/application/pending-materials.mjs'),
     import('../../src/features/agenda/application/agenda-model.mjs'),
-    readState()
+    noticeOnly ? readNoticeState() : readState()
   ])
   const history = state.history || []
   const index = createTaskHistoryIndex(history)
@@ -132,7 +142,7 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   }
   if (noticeOnly && !rows.some(row => row.canOrder)) return { items: [] }
   const admin = permissions.roleCode(user) === 'administrator' && permissions.readScope(user, 'services') === 'all'
-  await ensure(connection, pg)
+  if (command) await ensure(connection, pg)
 
   function apply(records, inventory) {
     const saved = records.map(record => JSON.parse(record.data))
@@ -165,7 +175,7 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   }
 
   if (pg) {
-    if (!command) return apply(await connection.unsafe(list), await inventoryServiceCoverage({ connection, kind, state })).body
+    if (!command) return apply(await savedOrders(connection, pg), await inventoryServiceCoverage({ connection, kind, state })).body
     return connection.begin(async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-material-orders'))")
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-inventory-v1'))")
@@ -175,7 +185,7 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
     })
   }
   const inventory = await inventoryServiceCoverage({ connection, kind, state })
-  if (!command) return apply(connection.prepare(list).all(), inventory).body
+  if (!command) return apply(await savedOrders(connection, pg), inventory).body
   connection.exec('BEGIN IMMEDIATE')
   try {
     const result = apply(connection.prepare(list).all(), inventory)

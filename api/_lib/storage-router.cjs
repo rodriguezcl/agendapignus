@@ -7,14 +7,19 @@ const { readStorageControl } = require('./storage-control.cjs')
 let lastDiagnostic = ''
 const preparedSnapshots = new WeakSet()
 
-async function readPersistentSnapshot(sql) {
+async function persistentTables(sql) {
   const statement = "select to_regclass('normalized_shadow.import_batch') as batch_table, to_regclass('normalized_shadow.storage_control') as control_table"
   const result = typeof sql.query === 'function' ? await sql.query(statement) : await sql.unsafe(statement)
   const [catalog] = result.rows || result
+  return catalog
+}
+
+async function readPersistentSnapshot(sql) {
+  const catalog = await persistentTables(sql)
   if (!catalog?.batch_table || !catalog.control_table) return null
   // Selector, revision, credentials and payload share one PostgreSQL snapshot.
   // Avoid four sequential round trips and transient mixed-revision reads.
-  const snapshot = await readNormalizedState(sql, { includeCredentials: true, includeControl: true, allowMissing: true })
+  const snapshot = await readNormalizedState(sql, { includeCredentials: true, includeControl: true, allowMissing: true, activeOnly: true })
   if (!snapshot) return null
   if (!snapshot.control) throw Object.assign(new Error('Falta el control de almacenamiento normalizado.'), { code: 'STORAGE_CONTROL_MISSING' })
   if (snapshot.control.model !== 'normalized') return null
@@ -83,7 +88,7 @@ async function readApplicationState(sql, options = {}) {
 }
 
 async function readApplicationTechnicianState(sql, technicianId, today) {
-  if (storageMode() === 'persistent' && await normalizedShadowIsPrepared(sql) && (await readStorageControl(sql)).model === 'normalized') {
+  if (storageMode() === 'persistent') {
     const current = await readPersistentSnapshot(sql)
     if (current) return current
   }
@@ -96,6 +101,18 @@ async function readApplicationRevision(sql, options = {}) {
   // Revision checks are the hot path used by every open administrator session.
   // Never rebuild customers, history and agendas just to compare one number.
   if (mode !== 'persistent') return Number(await readLegacy(sql) || 0)
+  if (options.shadowPrepared == null && !options.isShadowPrepared && !options.readControl && !options.readLegacyRevision) {
+    const catalog = await persistentTables(sql)
+    if (!catalog?.batch_table) return Number(await readLegacy(sql) || 0)
+    const statement = catalog.control_table
+      ? `select batch.id, control.active_model, control.active_revision from normalized_shadow.import_batch as batch
+         left join normalized_shadow.storage_control as control on control.id=batch.id where batch.id=1`
+      : 'select id from normalized_shadow.import_batch where id=1'
+    const result = typeof sql.query === 'function' ? await sql.query(statement) : await sql.unsafe(statement)
+    const [row] = result.rows || result
+    if (row && !row.active_model) throw Object.assign(new Error('Falta el control de almacenamiento normalizado.'), { code: 'STORAGE_CONTROL_MISSING' })
+    return Number((row?.active_model === 'normalized' ? row.active_revision : await readLegacy(sql)) || 0)
+  }
   const shadowPrepared = options.shadowPrepared == null
     ? await (options.isShadowPrepared || normalizedShadowIsPrepared)(sql)
     : options.shadowPrepared

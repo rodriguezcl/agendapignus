@@ -313,7 +313,7 @@ export default function Tickets({ openRequest, onOpenRequestHandled, onChanged, 
   const enabled = can('tickets.view')
   // State synchronization can recreate the context without changing access.
   const accessKey = JSON.stringify([user?.id, user?.roleCode, Object.entries(permissions || {}).sort(([a], [b]) => a.localeCompare(b))])
-  const [metadata, setMetadata] = useState(null), [metadataError, setMetadataError] = useState(''), [notice, setNotice] = useState('')
+  const [fallbackMetadata, setFallbackMetadata] = useState(null), [metadataError, setMetadataError] = useState(''), [notice, setNotice] = useState('')
   const [metadataRevision, setMetadataRevision] = useState(0)
   const [status, setStatus] = useState('pending'), [search, setSearch] = useState(''), [priority, setPriority] = useState(''), [origin, setOrigin] = useState(''), [assignee, setAssignee] = useState('')
   const [creating, setCreating] = useState(false), [initial, setInitial] = useState(null), [selected, setSelected] = useState(null)
@@ -322,22 +322,25 @@ export default function Tickets({ openRequest, onOpenRequestHandled, onChanged, 
   const [pagination, setPagination] = useState({ key: filterKey, page: 1 })
   const page = pagination.key === filterKey ? pagination.page : 1
   const setPage = update => setPagination({ key: filterKey, page: typeof update === 'function' ? update(page) : update })
-  const { data, loading, refreshing, pending, error: listError, refresh, apply } = useTicketList({
+  const { data, listOptions, loading, refreshing, pending, accessDenied, error: listError, refresh, apply } = useTicketList({
     accessKey, enabled, paused: creating || Boolean(selected),
     params: { status, search: query, priority, origin, assigneeId: assignee, page, pageSize: 20 }
   })
-  const error = metadataError || (data.items.length ? '' : listError)
+  const metadata = !accessDenied && (listOptions || (fallbackMetadata?.accessKey === accessKey ? fallbackMetadata.value : null))
+  const error = (!metadata && metadataError) || (data.items.length ? '' : listError)
+  // A failed list can still leave the form available. Older API versions also
+  // return the list without its options during a rolling deployment.
+  const loadFallback = enabled && !loading && !accessDenied && !metadata
   useEffect(() => {
-    setMetadata(null)
     setMetadataError('')
-    if (!enabled) return
+    if (!loadFallback) return
     let cancelled = false
     const controller = new AbortController()
     requestJson('/api/tickets?view=metadata&includeMailStatus=false', { signal: controller.signal })
-      .then(result => { if (!cancelled) setMetadata(result) })
+      .then(result => { if (!cancelled) setFallbackMetadata({ accessKey, value: result }) })
       .catch(failure => { if (!cancelled) setMetadataError(failure.message) })
     return () => { cancelled = true; controller.abort() }
-  }, [accessKey, enabled, metadataRevision])
+  }, [accessKey, loadFallback, metadataRevision])
   useEffect(() => { if (!openRequest || lastRequest.current === openRequest) return; lastRequest.current = openRequest; if (openRequest.id || openRequest.ticketId) setSelected(String(openRequest.id || openRequest.ticketId)); else if (openRequest.create || openRequest.serviceId) { setInitial(openRequest); setCreating(true) } onOpenRequestHandled?.() }, [openRequest, onOpenRequestHandled])
   const changed = message => { if (message) setNotice(message); window.dispatchEvent(new Event('tickets-changed')); refresh(); onChanged?.() }
   if (!can('tickets.view')) return <p className="empty-state">No tenés permiso para consultar tickets.</p>

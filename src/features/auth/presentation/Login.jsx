@@ -24,7 +24,7 @@ export function Login({ onLogin, initialError = '' }) {
     setSubmitting(true)
     try {
       const credentials = await readSettledLoginCredentials(form)
-      const response = await fetchAuthWithRetry('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) }, AUTH_LOGIN_TIMEOUT_MS)
+      const response = await fetchAuthWithRetry('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...credentials, includeState: false }) }, AUTH_LOGIN_TIMEOUT_MS)
       const data = await response.json().catch(() => ({ error: 'La base de datos todavía está iniciando. Esperá un momento e intentá nuevamente.' }))
       if (!response.ok) throw new Error(data.error || 'No se pudo iniciar sesión.')
       form.reset()

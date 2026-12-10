@@ -81,11 +81,9 @@ test('la consulta técnica de un rol anterior respeta el modelo de almacenamient
       return [{ related_customers: [{ customerId: 'legacy' }], preferences: { state_revision: '4' } }]
     }
     sql.query = async statement => {
-      if (statement.includes('as import_batch')) return [{ import_batch: 'import_batch' }]
-      if (statement.startsWith('select id from')) return [{ id: 1 }]
-      if (statement.startsWith('select active_model')) return [{ active_model: model, active_revision: 4 }]
       if (statement.includes('as batch_table')) return [{ batch_table: 'batch', control_table: 'control' }]
-      assert.equal(model, 'normalized', 'el almacenamiento anterior debe conservar su consulta acotada')
+      assert.match(statement, /active_model .* is distinct from 'legacy'/)
+      if (model === 'legacy') return []
       assert.match(statement, /normalized_shadow\.source_record_evidence/)
       return [{ revision: 4, storage_control: { model, revision: 4 }, evidence: [{ collection: 'customers', original_payload: { customerId: model } }] }]
     }

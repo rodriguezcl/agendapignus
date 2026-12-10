@@ -50,17 +50,21 @@ test('meeting preflight reads small projections from the active storage model', 
   }
 })
 
-test('un fallo en la revisión de reuniones no bloquea la agenda ni se reintenta en cada consulta', async () => {
+function meetingScan(dependencies) {
   const fs = require('node:fs')
   const vm = require('node:vm')
   const source = fs.readFileSync(require.resolve('../api/index.js'), 'utf8')
   const start = source.indexOf('let lastMeetingCompletionScan')
   const end = source.indexOf('const { writeProfessionalPdf }', start)
   assert.ok(start >= 0 && end > start)
+  return vm.runInNewContext(source.slice(start, end) + '\nprocessExpiredMonthlyMeetings', dependencies)
+}
+
+test('un fallo en la revisión de reuniones no bloquea la agenda ni se reintenta en cada consulta', async () => {
   let calls = 0
   let now = 120000
   const logged = []
-  const processMeetings = vm.runInNewContext(source.slice(start, end) + '\nprocessExpiredMonthlyMeetings', {
+  const processMeetings = meetingScan({
     Date: { now: () => now },
     console: { error: (_, code) => logged.push(code) },
     require: () => ({ readMeetingCandidates: async () => {
@@ -75,4 +79,25 @@ test('un fallo en la revisión de reuniones no bloquea la agenda ni se reintenta
   now += 60000
   await processMeetings()
   assert.equal(calls, 2)
+})
+
+test('la apertura verifica las reuniones con su historial y una revisión concurrente espera el mismo cierre', async () => {
+  let finishRead, scans = 0, writes = 0
+  const loaded = new Promise(resolve => { finishRead = resolve })
+  const record = { id: 'one', service: 'Reunión mensual', date: '2020-01-03', status: 'Pendiente' }
+  const processMeetings = meetingScan({
+    Date, completeExpiredMonthlyMeetings,
+    require: () => assert.fail('No debe consultar otra vez las reuniones'),
+    readState: async () => ({ revision: 9, history: [record] }),
+    persistStateCollections: async () => { writes++ },
+    appendAudit: async () => {}, auditEntry: () => ({})
+  })
+  const sql = { begin: work => work(async () => []) }
+  const initial = processMeetings(sql, () => { scans++; return loaded })
+  const poll = processMeetings(sql)
+  finishRead([record])
+  assert.deepEqual(await Promise.all([initial, poll]), [true, true])
+  assert.equal(scans, 1)
+  assert.equal(writes, 1)
+  await processMeetings(sql, () => assert.fail('Se debe respetar el intervalo de revisión'))
 })

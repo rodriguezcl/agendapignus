@@ -5,19 +5,20 @@ function storeFor(connection, kind) {
   return stores.get(connection)
 }
 async function ticketRequest({ connection, kind, user, state, method, route, query = {}, input = {}, formState }) {
+  if ((route === '/tickets/mail' || route === '/tickets/config') && !can(user, 'tickets.configure')) throw Object.assign(new Error('No tenés permiso para configurar tickets.'), { statusCode: 403 })
+  if (!can(user, 'tickets.view') && !can(user, 'tickets.configure')) throw Object.assign(new Error('No tenés permiso para consultar tickets.'), { statusCode: 403 })
+  if (typeof state === 'function') state = await state()
   const store = storeFor(connection, kind)
   if (route === '/tickets/mail') {
     const service = require('./ticket-mail-service.cjs').createMailService({ [kind]: connection, ticketStore: store })
     return { body: await service.request({ method, input, user, state }) }
   }
-  if (!can(user, 'tickets.view') && !can(user, 'tickets.configure')) throw Object.assign(new Error('No tenés permiso para consultar tickets.'), { statusCode: 403 })
   await store.syncLegacy(state)
   if (route === '/tickets/attachments' && method === 'GET') {
     const file = await store.attachment(user, state, { id: query.id, attachmentId: query.attachmentId })
     return { file }
   }
   if (route === '/tickets/config') {
-    if (!can(user, 'tickets.configure')) throw Object.assign(new Error('No tenés permiso para configurar tickets.'), { statusCode: 403 })
     if(!['GET','POST'].includes(method))throw Object.assign(new Error('Método no permitido.'),{statusCode:405})
     return { body: method === 'GET' ? await store.query(user, state, { mode: 'metadata' }) : await store.run(user, state, { ...input, action: 'configure' }) }
   }

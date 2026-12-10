@@ -71,17 +71,10 @@ function mailStore(query) {
   }
 }
 
+const ensurePostgresMailSchema = require('./ticket-schema.cjs').postgresTicketSchema(MAIL_SCHEMA)
 function postgresTicketMailStore(sql) {
   const store = mailStore((query, params) => sql.unsafe(sqlParameters(query), params))
-  const ensure = store.ensure
-  store.ensure = async () => {
-    await ensure()
-    for (const table of ['pignus_ticket_mail_cursor', 'pignus_ticket_mail_outbox', 'pignus_ticket_mail_skipped']) {
-      await sql.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)
-      await sql.unsafe(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`)
-      await sql.unsafe(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${table} FROM anon; END IF; IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${table} FROM authenticated; END IF; END $$`)
-    }
-  }
+  store.ensure = () => ensurePostgresMailSchema(sql)
   return store
 }
 

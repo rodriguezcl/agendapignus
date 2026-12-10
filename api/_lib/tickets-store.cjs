@@ -25,6 +25,7 @@ const SCHEMA = [
   ...MAIL_SCHEMA,
   ...communications.NOTIFICATION_SCHEMA
 ]
+const ensurePostgresSchema = require('./ticket-schema.cjs').postgresTicketSchema(SCHEMA)
 const parse = row => row ? JSON.parse(row.data) : null
 const commandFingerprint = input => crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex')
 const safeNum = value => Math.max(1, Math.min(100, Math.floor(Number(value) || 1)))
@@ -56,28 +57,26 @@ function createTicketStore({ sql, db }) {
   }
   async function ensure() {
     if (!readiness) readiness = serialized(async () => {
-      for (const statement of SCHEMA) await execute(statement)
-      if (pg) for (const table of SCHEMA.filter(statement => statement.startsWith('CREATE TABLE')).map(statement => statement.split(' ')[5])) {
-        await sql.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)
-        await sql.unsafe(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`)
-        await sql.unsafe(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${table} FROM anon; END IF; IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${table} FROM authenticated; END IF; END $$`)
-      }
-      await execute('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO NOTHING', ['config', JSON.stringify({ version: 1, nextNumber: 1000001, config: d.defaultConfig() })])
+      if (pg) await ensurePostgresSchema(sql)
+      else for (const statement of SCHEMA) await execute(statement)
       // Conserva a los solicitantes originales de fusiones anteriores sin usar
       // la lista de participantes, que también contiene comentarios de terceros.
       const requesterMigration = 'ticket-requesters-v1'
-      if (!(await execute('SELECT id FROM pignus_ticket_settings WHERE id=?', [requesterMigration])).length) {
+      const initialized = new Set((await execute('SELECT id FROM pignus_ticket_settings WHERE id IN (?,?)', ['config', requesterMigration])).map(row => row.id))
+      if (!initialized.has('config')) await execute('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO NOTHING', ['config', JSON.stringify({ version: 1, nextNumber: 1000001, config: d.defaultConfig() })])
+      if (!initialized.has(requesterMigration)) {
         const migrate = async q => {
           if ((await q('SELECT id FROM pignus_ticket_settings WHERE id=?', [requesterMigration])).length) return
           await backfillMergedRequesters(q, { pg })
           await q('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO NOTHING', [requesterMigration, '{"complete":true}'])
         }
-        if (pg) await sql.begin(async tx => {
+        const migratePostgres = async tx => {
           await tx`set local lock_timeout = '5s'`
           const q = executor(tx)
           await q('SELECT pg_advisory_xact_lock(hashtext(?))', [requesterMigration])
           await migrate(q)
-        })
+        }
+        if (pg) await (sql.begin ? sql.begin(migratePostgres) : migratePostgres(sql))
         else {
           db.exec('BEGIN IMMEDIATE')
           try { await migrate(execute); db.exec('COMMIT') }
@@ -156,7 +155,10 @@ function createTicketStore({ sql, db }) {
       const person=d.subject(employee,state)
       return d.can(person,'view')&&d.can(person,'scope.all')&&policy.can(person,'notifications.tickets')&&(d.can(person,'configure')||d.can(person,'assign'))
     }).map(employee=>String(employee.id)).sort()
-    await q('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE pignus_ticket_settings.data <> excluded.data',['escalation-recipients',JSON.stringify({recipientIds})])
+    const id='escalation-recipients', data=JSON.stringify({recipientIds})
+    if ((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',[id]))[0]?.data !== data) {
+      await q('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE pignus_ticket_settings.data <> excluded.data',[id,data])
+    }
   }
   async function communicate(q, item, type, eventKey, now, context = {}, actor, inbound) {
     if(!item.registrationForm) item.registrationForm=registration.detectRegistrationForm(item.title,item.description)
@@ -349,7 +351,12 @@ function createTicketStore({ sql, db }) {
       const total = groupedStatuses ? groupedStatuses.reduce((sum, status) => sum + (counts[status] || 0), 0) : params.status ? (counts[params.status] || 0) : Object.values(counts).reduce((sum, count) => sum + count, 0)
       const page=Math.max(1,Math.floor(Number(params.page)||1)),pageSize=Math.min(50,safeNum(params.pageSize||20))
       const items=(await execute('SELECT data FROM pignus_tickets'+clause()+' ORDER BY '+field('createdAt')+' DESC,number DESC,id LIMIT ? OFFSET ?',[...args,pageSize,(page-1)*pageSize])).map(parse)
-      return {items:items.map(t=>d.present(t,user,[],[],false,config)),total,page,pageSize,counts}
+      const result = {items:items.map(t=>d.present(t,user,[],[],false,config)),total,page,pageSize,counts}
+      if (mode === 'list' && params.includeListOptions === '1') {
+        const { areas, categories, events } = config
+        result.listOptions = { config: { areas, categories, events }, assignees: d.assignees(state, null, config) }
+      }
+      return result
     })
   }
   async function run(user,state,input, formState) {

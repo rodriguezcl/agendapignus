@@ -1199,6 +1199,18 @@ test('el ingreso entrega el estado y la recuperación por F5 valida primero la s
   assert.equal(logoutResponse.status, 200)
 })
 
+test('la app puede abrir sesión y recuperar los datos de Agenda por separado', async () => {
+  const response = await fetch(`${origin}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'qa-admin@pignus.test', password: 'Prueba1234', includeState: false }) })
+  assert.equal(response.status, 200)
+  const payload = await response.json()
+  assert.equal(payload.user.email, 'qa-admin@pignus.test')
+  assert.equal('state' in payload, false)
+  const loaded = await state(response.headers.get('set-cookie').split(';')[0])
+  assert.equal(loaded.sessionUser.id, payload.user.id)
+  assert.ok(Array.isArray(loaded.history))
+})
+
 test('cerrar sesión ignora el descarte antiguo y preserva la agenda y las otras sesiones', async () => {
   const cookie = await login('qa-admin@pignus.test')
   const otherCookie = await login('qa-tech@pignus.test')

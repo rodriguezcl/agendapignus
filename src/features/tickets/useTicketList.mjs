@@ -8,10 +8,32 @@ export default function useTicketList({ accessKey, enabled, params, paused }) {
   const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '')).toString()
   const key = `${accessKey}:${query}`
   const [snapshot, setSnapshot] = useState(null)
+  const optionsRef = useRef(null)
+  const [options, setOptions] = useState(null)
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) {
+      optionsRef.current = null
+      setOptions(null)
+      return
+    }
     const list = createTicketListRefresh({
-      fetchList: signal => requestJson(`/api/tickets?view=list&${query}`, { signal }),
+      fetchList: async signal => {
+        const include = optionsRef.current?.accessKey !== accessKey
+        try {
+          const { listOptions, ...data } = await requestJson(`/api/tickets?view=list&${query}${include ? '&includeListOptions=1' : ''}`, { signal })
+          if (listOptions && !signal.aborted) {
+            optionsRef.current = { accessKey, value: listOptions }
+            setOptions(optionsRef.current)
+          }
+          return data
+        } catch (error) {
+          if (!signal.aborted && [401, 403].includes(error.status)) {
+            optionsRef.current = null
+            setOptions(null)
+          }
+          throw error
+        }
+      },
       onChange: value => setSnapshot({ key, ...value })
     })
     controller.current = list
@@ -29,5 +51,6 @@ export default function useTicketList({ accessKey, enabled, params, paused }) {
     }
   }, [key, query, enabled])
   const value = enabled && snapshot?.key === key ? snapshot : { data: { items: [], total: 0, counts: {} }, loading: enabled, refreshing: false, pending: null, error: '' }
-  return { ...value, refresh: () => controller.current?.refresh(), apply: () => controller.current?.apply() }
+  return { ...value, listOptions: enabled && options?.accessKey === accessKey ? options.value : null,
+    refresh: () => controller.current?.refresh(), apply: () => controller.current?.apply() }
 }

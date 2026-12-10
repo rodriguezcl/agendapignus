@@ -8,6 +8,30 @@ const SERVICE_EDIT_TIMEOUT_MS = 15_000
 const SERVICE_CONFIRMATION_TIMEOUT_MS = 8_000
 const TRANSIENT_RETRY_DELAY_MS = 1_000
 
+// Initial loading only reads the signed-in user's state. A transient read can
+// be repeated without submitting the password or replacing an active session.
+export async function loadInitialState(actorId, { signal, fetcher = globalThis.fetch, retryDelay = TRANSIENT_RETRY_DELAY_MS } = {}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      const state = await requestJson('/api/state', { ...readOptions, signal }, 'No se pudo cargar la agenda.', fetcher)
+      signal?.throwIfAborted()
+      if (!Number.isSafeInteger(state?.revision) || state.revision < 0 || !Array.isArray(state.history) || state.sessionUser?.id == null) {
+        throw Object.assign(new Error('La respuesta de Agenda llegó incompleta. Volvé a intentarlo.'), { code: 'INCOMPLETE_STATE' })
+      }
+      if (String(state.sessionUser.id) !== String(actorId)) {
+        throw Object.assign(new Error('La sesión cambió durante la carga. Volvé a ingresar.'), { status: 401 })
+      }
+      return state
+    } catch (error) {
+      const transient = error.name === 'TypeError' || ['INCOMPLETE_STATE', 'REQUEST_TIMEOUT'].includes(error.code) ||
+        [408, 502, 503, 504].includes(error.status)
+      if (signal?.aborted || attempt === 1 || !transient) throw error
+      if (retryDelay > 0) await new Promise(resolve => setTimeout(resolve, retryDelay))
+    }
+  }
+}
+
 function transientWriteFailure(error) {
   if (error?.status) return [408, 500, 502, 503, 504].includes(error.status)
   return error?.name === 'TypeError' || error?.code === 'STATE_WRITE_UNCONFIRMED' || error?.code === 'REQUEST_TIMEOUT'

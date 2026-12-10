@@ -151,7 +151,7 @@ function output(store, ctx, catalog, movements, serviceId) {
     kits, receipts: canManage ? store.receipts : [], candidates: { people: canManage ? [...people.values()] : [], vehicles: canManage ? [...vehicles.values()] : [] }, services, products }
 }
 
-async function inventoryRequest({ connection, kind, method, user, readState, input, serviceId, installedFor, installedId, view, notice = false, now = new Date() }) {
+async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, input, serviceId, installedFor, installedId, view, notice = false, now = new Date() }) {
   const pg = kind === 'sql'
   const canManage = user && domain.admin(user)
   if (!user?.id || !domain.eligible(user) || user.roleCode === 'inactive' || user.status === 'Inactivo') {
@@ -180,8 +180,10 @@ async function inventoryRequest({ connection, kind, method, user, readState, inp
     if (!hasIssues && (!canManage || !requiresReturnCalendar(returns, now))) {
       return inventoryNotices({ returns, canManage, user, now })
     }
-    const state = await readState()
-    domain.reconcile(store, domain.context(state, user), now.toISOString())
+    if (!canManage) store.allocations = store.allocations.filter(row => row.kind === 'issued' && visible(row))
+    const ids = canManage ? undefined : [...new Set(store.allocations.map(row => row.serviceId))]
+    const state = await readNoticeState(ids)
+    domain.reconcile(store, { records: new Map((state.history || []).map(r => [String(r.id), r])) }, now.toISOString())
     return inventoryNotices({ returns: store.returns.filter(visible), canManage, state, user, now })
   }
   if (method === 'POST' && (!input || typeof input !== 'object' || !/^[\w-]{1,100}$/.test(input.commandId || '') || typeof input.commandId !== 'string')) domain.fail('Identificador de movimiento inválido.')

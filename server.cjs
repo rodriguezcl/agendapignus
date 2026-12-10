@@ -1781,7 +1781,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/auth/login') {
     if (loginLimited(req)) return send(res, 429, { error: 'Demasiados intentos. Esperá 15 minutos antes de volver a intentar.' })
-    return readJson(req).then(({ email, password }) => {
+    return readJson(req).then(({ email, password, includeState }) => {
       const employee = rows('employees').find(item => item.email?.trim().toLowerCase() === String(email || '').trim().toLowerCase())
       if (!employee) {
         registerLoginFailure(req)
@@ -1821,7 +1821,7 @@ const server = http.createServer((req, res) => {
         console.error('No se pudo registrar la auditoría del inicio de sesión:', auditError)
       }
       res.setHeader('Set-Cookie', `pignus_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${sessionIdleTimeoutMs / 1000}${secureCookies ? '; Secure' : ''}`)
-      return send(res, 200, { user, state: readStateForUser(user) })
+      return send(res, 200, includeState === false ? { user } : { user, state: readStateForUser(user) })
     }).catch(error => {
       console.error('Error al procesar el acceso:', error)
       const clientError = ['Datos inválidos.', 'Solicitud demasiado grande.'].includes(error?.message)
@@ -2246,9 +2246,10 @@ const server = http.createServer((req, res) => {
     if (!user) return
     res.setHeader('Cache-Control', 'private, no-store')
     const { inventoryRequest } = require('./api/_lib/inventory.cjs')
+    const readNoticeState = ids => require('./api/_lib/material-notice-agenda.cjs').readMaterialNoticeAgenda(db, 'db', ids)
     if (req.method === 'GET' && url.searchParams.get('notice') === '1' && url.searchParams.get('materials') === '1') {
       const { combinedMaterialNotices } = require('./api/_lib/inventory-notices.cjs')
-      return combinedMaterialNotices({ connection: db, kind: 'db', user, readState })
+      return combinedMaterialNotices({ connection: db, kind: 'db', user, readState: readNoticeState })
         .then(result => send(res, 200, result))
         .catch(() => send(res, 500, { error: 'No se pudieron consultar los avisos de materiales.' }))
     }
@@ -2256,7 +2257,7 @@ const server = http.createServer((req, res) => {
       error.statusCode = error.message === 'Solicitud demasiado grande.' ? 413 : 400
       throw error
     }) : Promise.resolve()
-    return body.then(input => inventoryRequest({ connection: db, kind: 'db', method: req.method, user, readState, input,
+    return body.then(input => inventoryRequest({ connection: db, kind: 'db', method: req.method, user, readState, readNoticeState, input,
       serviceId: url.searchParams.get('service') || undefined, notice: url.searchParams.get('notice') === '1',
       view: url.searchParams.get('view') || undefined, installedFor: url.searchParams.get('installedFor') || undefined, installedId: url.searchParams.get('id') || undefined }))
       .then(result => send(res, 200, result))
@@ -2272,6 +2273,7 @@ const server = http.createServer((req, res) => {
       throw error
     }) : Promise.resolve()
     return input.then(body => materialOrdersRequest({ connection: db, kind: 'db', method: req.method, user, readState, input: body,
+      readNoticeState: () => require('./api/_lib/material-notice-agenda.cjs').readMaterialNoticeAgenda(db, 'db'),
       service: url.searchParams.get('service'), notice: url.searchParams.get('notice') === '1', availability: url.searchParams.get('availability') === '1' })).then(result => send(res, 200, result))
       .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }))
   }
@@ -2309,7 +2311,7 @@ const server = http.createServer((req, res) => {
     const user = requireSession(req, res)
     if (!user) return
     const { ticketRequest, ticketError, attachmentHeaders } = require('./api/_lib/tickets-http.cjs')
-    return (req.method === 'GET' ? Promise.resolve({}) : readJson(req, 4_000_000)).then(input => ticketRequest({ connection: db, kind: 'db', user, state: readState(), method: req.method, route: url.pathname.replace(/^\/api/, ''), query: Object.fromEntries(url.searchParams), input, formState: {
+    return (req.method === 'GET' ? Promise.resolve({}) : readJson(req, 4_000_000)).then(input => ticketRequest({ connection: db, kind: 'db', user, state: readState, method: req.method, route: url.pathname.replace(/^\/api/, ''), query: Object.fromEntries(url.searchParams), input, formState: {
       load: async () => readState(),
       save: async (_connection,current,next,before,after) => {
         const previousRecords = new Map(current.history.map(record => [String(record.id), JSON.stringify(record)]))

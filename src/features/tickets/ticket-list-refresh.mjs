@@ -20,16 +20,16 @@ export function createTicketListRefresh({ fetchList, onChange, now = Date.now, i
       if (disposed || current !== request) return
       const data = { ...result, items: result.items || result.tickets || [] }
       if (background && loaded) {
-        emit({ pending: fingerprint(data) === fingerprint(state.data) ? null : data, error: '' })
+        emit({ pending: fingerprint(data) === fingerprint(state.data) ? null : data, error: '', accessDenied: false })
       } else {
         loaded = true
-        emit({ data, pending: null, error: '' })
+        emit({ data, pending: null, error: '', accessDenied: false })
       }
     } catch (error) {
       if (disposed || current !== request) return
       if ([401, 403].includes(error.status)) {
         loaded = false
-        emit({ data: empty(), pending: null, error: error.message })
+        emit({ data: empty(), pending: null, error: error.message, accessDenied: true })
       } else emit({ error: error.message })
     } finally {
       if (!disposed && current === request) {

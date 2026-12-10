@@ -13,36 +13,37 @@ const { completeExpiredMonthlyMeetings } = require('./_lib/monthly-meeting-compl
 let lastMeetingCompletionScan = 0
 let meetingCompletionScan = null
 
-async function processExpiredMonthlyMeetings(sql) {
+async function processExpiredMonthlyMeetings(sql, loadedHistory) {
   if (meetingCompletionScan) return meetingCompletionScan
   // Meeting maintenance must not prevent users from reading the agenda revision.
-  meetingCompletionScan = scanExpiredMonthlyMeetings(sql).catch(error => {
+  meetingCompletionScan = scanExpiredMonthlyMeetings(sql, loadedHistory).catch(error => {
     console.error('No se pudo completar la revisión de reuniones mensuales', error?.code || 'UNKNOWN')
   })
-  try { await meetingCompletionScan } finally { meetingCompletionScan = null }
+  try { return await meetingCompletionScan } finally { meetingCompletionScan = null }
 }
 
-async function scanExpiredMonthlyMeetings(sql) {
+async function scanExpiredMonthlyMeetings(sql, loadedHistory) {
   const scanTime = Date.now()
   if (scanTime - lastMeetingCompletionScan < 60000) return
   lastMeetingCompletionScan = scanTime
-  const history = await require('./_lib/meeting-candidates.cjs').readMeetingCandidates(sql)
+  const history = (await loadedHistory?.()) ?? await require('./_lib/meeting-candidates.cjs').readMeetingCandidates(sql)
   if (!completeExpiredMonthlyMeetings({ history }).changes.length) return
-  await sql.begin(async transaction => {
+  return sql.begin(async transaction => {
     await transaction`set local lock_timeout = '5s'`
     await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
     await transaction`select value from pignus_preferences where key = 'state_revision' for update`
     const current = await readState(transaction)
     const result = completeExpiredMonthlyMeetings(current)
-    if (!result.changes.length) return
+    if (!result.changes.length) return true // A concurrent writer already handled the candidate.
     await persistStateCollections(transaction, current, result.state, Number(current.revision || 0) + 1)
     const actor = { id: 'system', name: 'Sistema', role: 'Sistema' }
     await appendAudit(transaction, result.changes.map(({ previous, next }) => auditEntry(actor, 'Completó automáticamente al finalizar la jornada', 'Servicio / historial', String(next.id), previous, next)))
+    return true
   })
 }
 const { writeProfessionalPdf } = require('../scripts/professional-pdf.cjs')
 const { subscriptionHeaders, subscriptionColumns } = require('./_lib/subscription-report.cjs')
-const { database, readTechnicianState, replaceCollections } = require('./_lib/database.cjs')
+const { database, replaceCollections } = require('./_lib/database.cjs')
 const { readApplicationRevision: readRevision, readApplicationState: readState, readApplicationTechnicianState } = require('./_lib/storage-router.cjs')
 const { coordinateStateWrite } = require('./_lib/state-write-coordinator.cjs')
 const saveSnapshots = require('./_lib/save-snapshot-cache.cjs').createSaveSnapshotCache()
@@ -378,7 +379,7 @@ async function handleLogin(req, res, sql) {
   const fingerprint = requestFingerprint(req)
   const attempts = await sql`select attempts, blocked_until from pignus_login_attempts where fingerprint = ${fingerprint}`
   if (attempts[0]?.attempts >= LOGIN_MAX_ATTEMPTS && new Date(attempts[0].blocked_until).getTime() > Date.now()) return send(res, 429, { error: 'Demasiados intentos. Esperá 15 minutos antes de volver a intentar.' })
-  const { email, password } = requestBody(req)
+  const { email, password, includeState } = requestBody(req)
   const employees = await sql`select data from pignus_employees where email = ${String(email || '').trim().toLowerCase()}`
   const employee = employees[0]?.data
   if (!employee) {
@@ -416,6 +417,7 @@ async function handleLogin(req, res, sql) {
     await appendAudit(transaction, [auditEntry(user, 'Inició sesión', 'Sesión', String(user.id), null, { sessionExpiresAt: expiresAt.toISOString(), replacedSessions: revoked.length })])
   })
   res.setHeader('Set-Cookie', `pignus_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${sessionIdleTimeoutMs / 1000}`)
+  if (includeState === false) return send(res, 200, { user })
   return send(res, 200, { user, state: visibleStateForUser(await readState(sql), user) })
 }
 
@@ -1469,13 +1471,14 @@ module.exports = async function handler(req, res) {
       res.setHeader('Cache-Control', 'private, no-store')
       const query = new URL(req.url, 'http://localhost').searchParams
       try {
+        const readNoticeState = ids => require('./_lib/material-notice-agenda.cjs').readMaterialNoticeAgenda(sql, 'sql', ids)
         if (req.method === 'GET' && query.get('notice') === '1' && query.get('materials') === '1') {
           const { combinedMaterialNotices } = require('./_lib/inventory-notices.cjs')
-          return send(res, 200, await combinedMaterialNotices({ connection: sql, kind: 'sql', user: session.user, readState: () => readState(sql) }))
+          return send(res, 200, await combinedMaterialNotices({ connection: sql, kind: 'sql', user: session.user, readState: readNoticeState }))
         }
         const { inventoryRequest } = require('./_lib/inventory.cjs')
         const result = await inventoryRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
-          readState: (tx = sql) => readState(tx), serviceId: query.get('service') || undefined,
+          readState: (tx = sql) => readState(tx), readNoticeState, serviceId: query.get('service') || undefined,
           view: query.get('view') || undefined, installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
           notice: query.get('notice') === '1', input: req.method === 'POST' ? requestBody(req) : undefined })
         return send(res, 200, result)
@@ -1489,6 +1492,7 @@ module.exports = async function handler(req, res) {
       try {
         const query = new URL(req.url, 'http://localhost').searchParams
         const result = await materialOrdersRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
+          readNoticeState: () => require('./_lib/material-notice-agenda.cjs').readMaterialNoticeAgenda(sql, 'sql'),
           readState: () => readState(sql), input: req.method === 'POST' ? requestBody(req) : undefined,
           service: query.get('service'), notice: query.get('notice') === '1', availability: query.get('availability') === '1' })
         return send(res, 200, result)
@@ -1522,7 +1526,6 @@ module.exports = async function handler(req, res) {
         return send(res, 200, result.body)
       } catch (error) { const failure = productError(error); return send(res, failure.status, failure.body) }
     }
-    await require('./_lib/tickets-http.cjs').storeFor(sql, 'sql').ensure()
     const receiptRoute = /^\/collections\/([^/]+)\/receipts\/([^/]+)$/.exec(route)
     if (receiptRoute) {
       try {
@@ -1564,8 +1567,10 @@ module.exports = async function handler(req, res) {
       if (req.method === 'GET') return send(res, 200, { requests: await readPasswordResetRequests(sql) })
       if (req.method === 'DELETE') return await resolvePasswordResetRequest(req, res, sql, session.user)
     }
-    if (req.method === 'GET' && ['/state', '/state/revision'].includes(route)) await processExpiredMonthlyMeetings(sql)
-    if (req.method === 'GET' && route === '/state/revision') return send(res, 200, { revision: await readRevision(sql) })
+    if (req.method === 'GET' && route === '/state/revision') {
+      await processExpiredMonthlyMeetings(sql)
+      return send(res, 200, { revision: await readRevision(sql) })
+    }
     if (route === '/technician/agenda-notices') {
       res.setHeader('Cache-Control', 'private, no-store')
       const { handleAgendaNotices } = require('./_lib/technician-agenda-notices.cjs')
@@ -1581,10 +1586,18 @@ module.exports = async function handler(req, res) {
       return send(res, 200, require('./_lib/core.cjs').visibleTechnicianStateForUser(state, session.user))
     }
     if (req.method === 'GET' && route === '/state') {
-      const state = !isGranular(session.user) && session.user.roleCode === 'technician'
-        ? await readTechnicianState(sql, session.user.id, new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()))
-        : await readState(sql)
-      return send(res, 200, visibleStateForUser(state, session.user))
+      const technical = !isGranular(session.user) && session.user.roleCode === 'technician'
+      const read = technical
+        ? () => readApplicationTechnicianState(sql, session.user.id, new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()))
+        : () => readState(sql)
+      const snapshot = read()
+      const maintenance = processExpiredMonthlyMeetings(sql, async () => {
+        const state = await snapshot
+        // Legacy technician reads only contain related visits, so use the global candidate query for them.
+        return !technical || require('./_lib/storage-router.cjs').preparedSnapshots.has(state) ? state.history : undefined
+      })
+      const [state, changed] = await Promise.all([snapshot, maintenance])
+      return send(res, 200, visibleStateForUser(changed ? await read() : state, session.user))
     }
     const serviceOperation = serviceOperationForRequest(req.method, route)
     if (serviceOperation) return await handleServiceCatalog(req, res, sql, session.user, serviceOperation)
@@ -1677,7 +1690,7 @@ module.exports = async function handler(req, res) {
     if (route === '/tickets' || route.startsWith('/tickets/')) {
       const { ticketRequest, ticketError, attachmentHeaders } = require('./_lib/tickets-http.cjs')
       try {
-        const result = await ticketRequest({ connection: sql, kind: 'sql', user: session.user, state: await readState(sql), method: req.method, route, query: req.query, input: requestBody(req), formState: {
+        const result = await ticketRequest({ connection: sql, kind: 'sql', user: session.user, state: () => readState(sql), method: req.method, route, query: req.query, input: requestBody(req), formState: {
           load: async tx => { await tx`select value from pignus_preferences where key = 'state_revision' for update`; return readState(tx) },
           save: async (tx, current, next, before, after) => {
             await persistStateCollections(tx,current,next,Number(current.revision||0)+1)

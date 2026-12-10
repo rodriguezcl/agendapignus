@@ -84,7 +84,8 @@ export function useSessionLifecycle({ enabled, idleTimeoutMs = SESSION_IDLE_TIME
     window.addEventListener('online', checkWhenVisible)
     document.addEventListener('visibilitychange', checkWhenVisible)
     void syncActivity()
-    void checkStatus()
+    // Login or session restoration just validated this account. Focus and the
+    // regular status interval still detect a displaced session.
     const statusTimer = window.setInterval(checkWhenVisible, statusIntervalMs)
     return () => {
       stopped = true

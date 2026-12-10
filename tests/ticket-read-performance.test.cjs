@@ -3,9 +3,17 @@ const assert = require('node:assert/strict')
 const { DatabaseSync } = require('node:sqlite')
 const { createTicketStore } = require('../api/_lib/tickets-store.cjs')
 const { pgliteAdapter } = require('./helpers/pglite-adapter.cjs')
-const { sqlParameters } = require('../api/_lib/ticket-mail-store.cjs')
+const { sqlParameters, postgresTicketMailStore } = require('../api/_lib/ticket-mail-store.cjs')
 
 const admin = { id:'admin', name:'Administración', roleCode:'administrator' }
+test('los permisos de Tickets se validan antes de solicitar la Agenda', async () => {
+  const {ticketRequest} = require('../api/_lib/tickets-http.cjs')
+  const unauthorized = {id:'reader',roleCode:'custom',permissions:{__catalogV2:true}}
+  const state = () => { throw Error('La Agenda no debería consultarse') }
+  for (const route of ['/tickets','/tickets/mail','/tickets/config']) {
+    await assert.rejects(ticketRequest({ user:unauthorized, method:'GET', route, state }),{statusCode:403})
+  }
+})
 const stateFixture = () => ({
   roles:[{id:'admin-role',code:'administrator',permissions:{}}],
   employees:[{id:'admin',name:'Administración',roleId:'admin-role',status:'Activo'}],
@@ -34,6 +42,13 @@ for(const engine of ['sqlite','postgres']) test(`Tickets ${engine}: lecturas agr
     await env.store.syncLegacy(state)
     const items=(await env.store.query(admin,state,{})).items
     assert.equal(items.length,2)
+    const plain = await env.store.query(admin,state,{status:'pending'})
+    const { listOptions, ...withOptions } = await env.store.query(admin,state,{status:'pending',includeListOptions:'1'})
+    assert.deepEqual(withOptions,plain)
+    const metadata = await env.store.query(admin,state,{mode:'metadata',includeMailStatus:'false'})
+    assert.deepEqual(listOptions.assignees,metadata.assignees)
+    assert.deepEqual(Object.keys(listOptions.config).sort(),['areas','categories','events'])
+    for (const key of Object.keys(listOptions.config)) assert.deepEqual(listOptions.config[key],metadata.config[key])
     await env.exec('CREATE TABLE recipient_updates (value INTEGER)')
     if(engine==='sqlite')await env.exec("CREATE TRIGGER count_recipient_updates AFTER UPDATE ON pignus_ticket_settings WHEN NEW.id='escalation-recipients' BEGIN INSERT INTO recipient_updates VALUES (1); END")
     else await env.exec("CREATE FUNCTION count_recipient_updates() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='escalation-recipients' THEN INSERT INTO recipient_updates VALUES (1); END IF; RETURN NEW; END $$; CREATE TRIGGER count_recipient_updates AFTER UPDATE ON pignus_ticket_settings FOR EACH ROW EXECUTE FUNCTION count_recipient_updates()")
@@ -73,4 +88,26 @@ for(const engine of ['sqlite','postgres']) test(`Tickets ${engine}: lecturas agr
     assert.equal(env.statements.length,1)
     assert.equal((await env.q('SELECT id FROM pignus_tickets')).length,3)
   } finally {await env.close()}
+})
+
+test('una nueva instancia de Tickets y su worker usan solo lecturas con el esquema preparado y reparan los permisos incompletos', async t => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const db = await PGlite.create(), statements = [], sql = pgliteAdapter(db, statements), state = stateFixture()
+  t.after(() => db.close())
+  await createTicketStore({ sql }).query(admin, state)
+  statements.length = 0
+  await db.exec('BEGIN READ ONLY')
+  try {
+    const result = await createTicketStore({ sql }).query(admin, state, {includeListOptions:'1'})
+    assert.ok(result.listOptions.config.categories.length)
+    assert.equal(result.total,0)
+    await postgresTicketMailStore(sql).ensure()
+  } finally { await db.exec('ROLLBACK') }
+  assert.ok(statements.every(query => /^\s*SELECT/i.test(query)))
+
+  await db.exec('ALTER TABLE pignus_ticket_mail_outbox DISABLE ROW LEVEL SECURITY; GRANT SELECT ON pignus_ticket_mail_outbox TO PUBLIC')
+  await postgresTicketMailStore(sql).ensure()
+  const {rows:[fixed]} = await db.query("SELECT relrowsecurity, EXISTS(SELECT 1 FROM aclexplode(relacl) WHERE grantee=0) AS public_read FROM pg_class WHERE oid='pignus_ticket_mail_outbox'::regclass")
+  assert.equal(fixed.relrowsecurity, true)
+  assert.equal(fixed.public_read, false)
 })

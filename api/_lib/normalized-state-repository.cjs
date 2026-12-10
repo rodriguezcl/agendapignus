@@ -12,7 +12,7 @@ async function queryRows(sql, statement, parameters = []) {
   return result.rows || result
 }
 
-async function readNormalizedState(sql, { includeCredentials = false, includeControl = false, allowMissing = false } = {}) {
+async function readNormalizedState(sql, { includeCredentials = false, includeControl = false, allowMissing = false, activeOnly = false } = {}) {
   // Reconstruct the complete application snapshot in one database round trip.
   // The previous implementation issued seven sequential queries; every state
   // write performed that work while holding the global revision row lock.
@@ -62,6 +62,7 @@ async function readNormalizedState(sql, { includeCredentials = false, includeCon
       ), '{}'::jsonb) as preferences
     from normalized_shadow.import_batch
     where id = 1
+    ${activeOnly ? "and (select active_model from normalized_shadow.storage_control where id = 1) is distinct from 'legacy'" : ''}
   `)
   if (!batch && allowMissing) return null
   if (!batch) { const error = new Error('El modelo normalizado todavía no tiene un lote importado.'); error.code = 'NORMALIZED_STATE_EMPTY'; throw error }
