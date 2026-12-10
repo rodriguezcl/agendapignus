@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
 
-export function useMaterialOrderNotices({ enabled, userKey, revision }) {
+export function useMaterialOrderNotices({ enabled, userKey, revision, endpoint = '/api/material-orders?notice=1' }) {
   const [snapshot, setSnapshot] = useState(null)
 
   useEffect(() => {
@@ -14,7 +14,7 @@ export function useMaterialOrderNotices({ enabled, userKey, revision }) {
       const controller = new AbortController()
       request = controller
       try {
-        const { items } = await requestJson('/api/material-orders?notice=1', { signal: controller.signal, cache: 'no-store' })
+        const { items } = await requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
         if (!controller.signal.aborted) setSnapshot({ userKey, items })
       } catch (error) {
         if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)
@@ -34,7 +34,7 @@ export function useMaterialOrderNotices({ enabled, userKey, revision }) {
       window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [enabled, userKey, revision])
+  }, [enabled, userKey, revision, endpoint])
 
   const ready = enabled && snapshot?.userKey === userKey
   return { ready, items: ready ? snapshot.items : [] }

@@ -4,6 +4,8 @@ const { serviceReadable, serviceWritable } = require('./granular-read-policy.cjs
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
 const { pendingOrderQuantity } = require('../../shared/service-material-stock.cjs')
+const { inventoryOrderCoverage } = require('./inventory-order-coverage.cjs')
+const { inventoryServiceCoverage } = require('./inventory.cjs')
 
 const schema = `CREATE TABLE IF NOT EXISTS pignus_material_orders (
   actor_id TEXT NOT NULL, command_id TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -46,7 +48,8 @@ function purchaseInput(input) {
   return { number, items, commandId: input.commandId }
 }
 
-function overview(rows, saved, administrator, focused, includeOrders = true) {
+function overview(rows, saved, administrator, focused, includeOrders, inventory, allRows) {
+  const coverage = inventoryOrderCoverage(allRows, saved, inventory)
   const byKey = new Map(rows.map(row => [row.key, row]))
   for (const row of rows) for (const alias of row.aliases) if (!byKey.has(alias)) byKey.set(alias, row)
   const outstanding = new Map()
@@ -68,12 +71,13 @@ function overview(rows, saved, administrator, focused, includeOrders = true) {
     }
     if (items.length) orders.push({ id: order.id, number: order.number, createdAt: order.createdAt, by: order.by, items })
   }
-  if (focused) return { materials: [...outstanding].map(([key, order]) => ({
+  if (focused) return { materials: [...outstanding].filter(([key]) => !coverage.has(key)).map(([key, order]) => ({
     productId: JSON.parse(key)[1], quantity: order.quantity, stock: order.stock, numbers: [...order.numbers]
-  })) }
-  const pending = rows.flatMap(({ aliases, ...row }) => {
-    const quantity = pendingOrderQuantity(row.quantity, row.stock, outstanding.get(row.key))
-    return quantity > 0 ? [{ ...row, quantity }] : []
+  })).concat(rows.filter(row => coverage.has(row.key)).map(row => coverage.get(row.key))) }
+  const pending = rows.flatMap(({ aliases, required, finished, ...row }) => {
+    const info = coverage.get(row.key)
+    const quantity = info ? info.pending : pendingOrderQuantity(row.quantity, row.stock, outstanding.get(row.key))
+    return quantity > 0 ? [{ ...row, quantity, ...(info && { stock: info.covered }) }] : []
   })
   return { pending, orders: orders.reverse() }
 }
@@ -92,7 +96,7 @@ function pendingNotices(rows) {
   }]
 }
 
-async function materialOrdersRequest({ connection, kind, method, user, readState, input, service, notice = false }) {
+async function materialOrdersRequest({ connection, kind, method, user, readState, input, service, notice = false, availability = false }) {
   if (!user?.id) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   user = permissions.permissionSnapshot(user)
   if (!['GET', 'POST'].includes(method)) fail('Acción de materiales no disponible.', 405)
@@ -102,6 +106,11 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   if (!permissions.can(user, 'records.read') || (!focused && !permissions.can(user, 'weekly.view'))) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   if (focused && (typeof service !== 'string' || service.length > 500 || !/^(history|task):.+$/.test(service))) fail('El servicio no es válido.', 400)
   const canManage = permissions.can(user, 'planning.edit')
+  if (availability && method === 'GET') {
+    if (!permissions.can(user, 'weekly.view')) fail('No tenés permiso para consultar la disponibilidad de Central.', 403)
+    const { trackedProductIds, availableCentral = [] } = await inventoryServiceCoverage({ connection, kind, state: await readState() })
+    return { trackedProductIds, availableCentral }
+  }
   if (method === 'POST' && !canManage) fail('No tenés permiso para registrar pedidos de materiales.', 403)
   const command = method === 'POST' ? purchaseInput(input) : null
   const pg = kind === 'sql'
@@ -111,17 +120,19 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
     readState()
   ])
   const history = state.history || []
-  const rows = pendingMaterialRows(history, state.agenda?.weekly || {}, createTaskHistoryIndex(history),
+  const index = createTaskHistoryIndex(history)
+  const rows = pendingMaterialRows(history, state.agenda?.weekly || {}, index,
     record => serviceReadable(record, user, state),
     { includeSettled: true, service: focused ? service : undefined, canWrite: record => canManage && serviceWritable(record, user, state) })
   if (focused && !rows.length) return { materials: [] }
-  if (noticeOnly && !rows.some(row => row.canOrder && row.quantity > 0)) return { items: [] }
+  if (noticeOnly && !rows.some(row => row.canOrder)) return { items: [] }
   const admin = permissions.roleCode(user) === 'administrator' && permissions.readScope(user, 'services') === 'all'
   await ensure(connection, pg)
 
-  function apply(records) {
+  function apply(records, inventory) {
     const saved = records.map(record => JSON.parse(record.data))
-    const response = overview(rows, saved, admin && !focused, focused, !noticeOnly)
+    const allRows = inventory.trackedProductIds.length ? pendingMaterialRows(history, state.agenda?.weekly || {}, index, () => true, { includeSettled: true }) : []
+    const response = overview(rows, saved, admin && !focused, focused, !noticeOnly, inventory, allRows)
     if (noticeOnly) return { body: { items: pendingNotices(response.pending) } }
     if (focused) return { body: response }
     if (!command) return { body: { ...response, canManage } }
@@ -142,22 +153,24 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
     const createdAt = new Date().toISOString()
     const order = { id: JSON.stringify([String(user.id), command.commandId]), number: command.number,
       request, createdAt, by: user.name || [user.firstName, user.lastName].filter(Boolean).join(' '), items }
-    return { params: [String(user.id), command.commandId, createdAt, JSON.stringify(order)], body: { ...overview(rows, [...saved, order], admin), canManage } }
+    return { params: [String(user.id), command.commandId, createdAt, JSON.stringify(order)], body: { ...overview(rows, [...saved, order], admin, false, true, inventory, allRows), canManage } }
   }
 
   if (pg) {
-    if (!command) return apply(await connection.unsafe(list)).body
+    if (!command) return apply(await connection.unsafe(list), await inventoryServiceCoverage({ connection, kind, state })).body
     return connection.begin(async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-material-orders'))")
-      const result = apply(await tx.unsafe(list))
+      await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-inventory-v1'))")
+      const result = apply(await tx.unsafe(list), await inventoryServiceCoverage({ connection: tx, kind, state }))
       if (result.params) await tx.unsafe(sqlParameters(insert), result.params)
       return result.body
     })
   }
-  if (!command) return apply(connection.prepare(list).all()).body
+  const inventory = await inventoryServiceCoverage({ connection, kind, state })
+  if (!command) return apply(connection.prepare(list).all(), inventory).body
   connection.exec('BEGIN IMMEDIATE')
   try {
-    const result = apply(connection.prepare(list).all())
+    const result = apply(connection.prepare(list).all(), inventory)
     if (result.params) connection.prepare(insert).run(...result.params)
     connection.exec('COMMIT')
     return result.body

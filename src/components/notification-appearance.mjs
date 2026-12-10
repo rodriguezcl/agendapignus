@@ -5,6 +5,7 @@ export const notificationCategories = {
   registration: { label: 'Formularios de alta', icon: 'audit', light: '#775523', dark: '#eac488' },
   collection: { label: 'Cobranzas', icon: 'wallet', light: '#187047', dark: '#76d6a3' },
   'material-orders': { label: 'Materiales por pedir', icon: 'package', light: '#80531b', dark: '#e7be83' },
+  inventory: { label: 'Devoluciones de inventario', icon: 'package', light: '#187047', dark: '#76d6a3' },
   ticket: { label: 'Tickets', icon: 'ticket', light: '#235db5', dark: '#82b6ff' },
   budget: { label: 'Presupuestos', icon: 'audit', light: '#80531b', dark: '#e7be83' },
   reservation: { label: 'Reservas', icon: 'accounts', light: '#08768b', dark: '#6bd5ed' },
@@ -38,6 +39,7 @@ export function notificationAppearance(notification = {}) {
   if (!category) category = {
     'technician-agenda': 'technician-agenda',
     budget: 'budget',
+    'inventory-returns': 'inventory', 'personal-returns': 'inventory',
     collection: 'collection', 'material-orders': 'material-orders', ticket: 'ticket', reservation: 'reservation', vehicle: 'insurance',
     'alarm-zones': 'zones', 'softguard-retirement': 'retirement', softguard: 'softguard',
     followup: 'followup', 'advance-request': 'advance', 'password-reset': 'password', 'experience-mail': 'experience'

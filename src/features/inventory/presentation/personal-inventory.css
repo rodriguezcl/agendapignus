@@ -1,0 +1,38 @@
+.personal-inventory, .personal-inventory-service { display: grid; gap: 1rem; min-width: 0; color: var(--ap-text); }
+.personal-inventory label:not(.personal-inventory-check), .personal-settlement label:not(.personal-inventory-check) { display: grid; gap: .3rem; min-width: 0; }
+.personal-inventory select { display: block; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; text-overflow: ellipsis; }
+.personal-inventory-heading, .personal-inventory-actions, .personal-inventory-form, .personal-inventory-summary { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.personal-inventory-heading { justify-content: space-between; }
+.personal-inventory-heading > p { margin: 0; color: var(--ap-muted); }
+.personal-inventory-panel { min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--ap-border, #d9dfe7); border-radius: 8px; background: var(--ap-surface, #fff); }
+.personal-inventory-panel h3 { margin: 0 0 .65rem; font-size: 1rem; }
+.personal-inventory-panel legend { font-weight: 700; padding-inline: .35rem; }
+.personal-inventory-panel small { display: block; margin-block: .15rem; color: var(--ap-muted); }
+.personal-inventory-panel .personal-inventory-line, .personal-inventory-return-line { display: grid; gap: .55rem; padding: .75rem 0; }
+.personal-inventory-line + .personal-inventory-line, .personal-return-group + .personal-return-group, .personal-inventory-return-line { border-top: 1px solid var(--ap-border, #d9dfe7); }
+.personal-inventory-product { display: flex; align-items: center; gap: .7rem; min-width: 0; overflow-wrap: anywhere; }
+.personal-inventory-product .products-photo { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 6px; object-fit: contain; }
+.personal-inventory-product .products-photo img { width: 100%; height: 100%; object-fit: contain; }
+.personal-inventory-actions .personal-inventory-check { display: inline-flex; flex-direction: row; align-items: center; gap: .5rem; min-height: 44px; }
+.personal-inventory-check input[type=checkbox] { width: 18px; height: 18px; margin: 0; flex: 0 0 18px; }
+.personal-inventory-actions input[type=number], .personal-inventory-form input[type=number] { width: 6rem; }
+.personal-inventory-form { margin-top: .75rem; align-items: end; }
+.personal-inventory-form > label { min-width: 0; max-width: 100%; }
+.personal-inventory-service { margin-top: .75rem; }
+.personal-inventory-service > button { justify-self: end; }
+.personal-settlement { background: var(--ap-surface-alt, #f7f8fa); }
+.personal-settlement p, .personal-inventory-panel > p { font-size: .88rem; color: var(--ap-muted); }
+.personal-inventory-summary { margin-top: .5rem; padding-top: .7rem; border-top: 1px solid var(--ap-border, #d9dfe7); font-size: .85rem; }
+.personal-inventory-details { padding-block: .65rem; }
+.personal-inventory-details summary, .personal-return-group summary { cursor: pointer; font-weight: 600; }
+.personal-return-group summary { padding-block: .8rem; }
+.personal-return-group summary > .personal-inventory-product { display: inline-flex; width: calc(100% - 1.5rem); vertical-align: middle; }
+.personal-return-counts { display: flex; gap: .3rem .65rem; flex-wrap: wrap; margin: .25rem 0 0 1.25rem; font-size: .85rem; }
+.personal-inventory-return-line { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.personal-inventory-notice, .personal-inventory-empty { margin: 0; padding: .8rem 1rem; background: var(--ap-surface-alt, #f7f8fa); border: 1px solid var(--ap-border, #d9dfe7); border-radius: 8px; }
+@media (max-width: 600px) {
+  .personal-inventory-panel { padding: .8rem; }
+  .personal-inventory-return-line { grid-template-columns: 1fr; }
+  .personal-inventory-form > label:first-child, .personal-inventory-form > label select { width: 100%; }
+  .personal-inventory button, .personal-settlement button { min-height: 44px; }
+}

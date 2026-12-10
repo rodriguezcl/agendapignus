@@ -10,6 +10,8 @@ function assertEndpointPermission(user, method, route) {
   const require = permission => write.requirePermission(user, permission)
   if (route.startsWith('/auth/') && !route.includes('password-reset-requests')) return
   if (route === '/sales/bookings') return require(method === 'GET' ? 'sales.view' : 'sales.reserve')
+  // Inventory enforces role, custody and service assignment per command.
+  if (route === '/inventory' && ['GET', 'POST'].includes(method)) return
   if (['/budgets', '/budgets/pending', '/budgets/attachment'].includes(route)) return require('budgets.view')
   if (route === '/material-orders') {
     require('records.read')
@@ -31,7 +33,8 @@ function assertEndpointPermission(user, method, route) {
   if (route === '/cctv/attachments') return require('cctv.download')
   if (route === '/products' || route === '/products/photo') {
     if (catalog.roleCode(user) === 'administrator') return
-    if (method === 'GET') return require('cctv.view')
+    if (method === 'GET' && route === '/products/photo') return // The photo handler verifies catalog access or current custody.
+    if (method === 'GET') return write.requireAny(user, ['cctv.view', 'planning.create', 'planning.edit'])
     return write.fail('administrator')
   }
   if (route === '/cctv') return require(method === 'GET' ? 'cctv.view' : 'cctv.edit')

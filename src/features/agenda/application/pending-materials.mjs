@@ -24,6 +24,8 @@ export function pendingMaterialRows(history, weekly, historyIndex, canRead, { in
         aliases: aliases.map(alias => JSON.stringify([alias, material.productId])),
         name: material.name || material.model,
         model: material.model,
+        required: material.quantity,
+        finished: ['Completado', 'Cancelado', 'Reprogramado'].includes(record.status) || ['Completado', 'Cancelado'].includes(record.technicalStatus),
         quantity,
         stock: materialStockQuantity(material),
         canOrder: !key.startsWith('[') && canWrite(record),

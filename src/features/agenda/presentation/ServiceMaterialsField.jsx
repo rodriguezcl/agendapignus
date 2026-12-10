@@ -1,6 +1,8 @@
 import React, { lazy, Suspense, useState } from 'react'
 import materialStock from '../../../../shared/service-material-stock.cjs'
 import Icon from '../../../components/ui/Icon.jsx'
+import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
+import { useInventory } from '../../inventory/application/useInventory.mjs'
 import ServiceMaterialsSummary from '../../services/presentation/ServiceMaterialsSummary.jsx'
 import { materialPurchaseInfo, useServiceMaterialOrders } from '../../services/application/service-material-orders.mjs'
 import './service-materials-field.css'
@@ -10,7 +12,20 @@ const { materialStockQuantity } = materialStock
 
 export default function ServiceMaterialsField({ materials = [], readOnly, onChange, children, orderReference }) {
   const [searchOpen, setSearchOpen] = useState(false)
-  const orders = useServiceMaterialOrders(orderReference, Boolean(materials.length))
+  const orders = useServiceMaterialOrders(orderReference, Boolean(materials.length), !readOnly)
+  const { user } = usePermissions()
+  const serviceId = orderReference?.startsWith('history:') ? orderReference.slice(8) : ''
+  const { command } = useInventory(false, serviceId)
+  const [reserving, setReserving] = useState(false)
+  const [reserveNotice, setReserveNotice] = useState('')
+  async function reserve(productId, quantity) {
+    setReserving(true)
+    try {
+      await command({ type: 'reserve', serviceId, productId, quantity })
+      setReserveNotice('Reserva registrada en Depósito central.')
+    } catch (failure) { setReserveNotice(failure.message) }
+    finally { setReserving(false) }
+  }
   if (readOnly) return <ServiceMaterialsSummary materials={materials} materialOrders={orders}>{children}</ServiceMaterialsSummary>
 
   function setQuantity(productId, quantity) {
@@ -40,7 +55,8 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
         <Icon name={searchOpen ? 'close' : 'plus'} size={15} />{searchOpen ? 'Cerrar búsqueda' : 'Agregar producto'}
       </button>
     </header>
-    {materials.length > 0 && <p className="service-materials-help">Indicá cuántas unidades necesitás y cuántas hay en stock. Ingresá 0 si no hay stock o dejá el campo vacío si todavía no lo verificaste.</p>}
+    {materials.length > 0 && <p className="service-materials-help">Indicá cuántas unidades necesitás. Los artículos con conteo en Inventario muestran la disponibilidad de Central.</p>}
+    {reserveNotice && <p role="status">{reserveNotice}</p>}
     {orders?.loading && <p className="service-materials-help" role="status">Consultando pedidos…</p>}
     {orders?.error && <p className="service-materials-help" role="status">No se pudieron consultar los pedidos.</p>}
     {searchOpen && <Suspense fallback={<small role="status">Cargando buscador…</small>}>
@@ -48,7 +64,7 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
     </Suspense>}
     {materials.length > 0 && <ul className="service-materials-lines">
       {materials.map(line => {
-        const { pending, numbers } = materialPurchaseInfo(line, orders)
+        const { managed, stock, central, toReserve, pending, numbers } = materialPurchaseInfo(line, orders)
         return <li key={line.productId}>
         <div className="service-material-description"><strong>{line.name}</strong><small>{line.model}</small></div>
         <div className="service-material-controls">
@@ -57,11 +73,17 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
               aria-label={`Cantidad necesaria de ${line.model}`} onFocus={event => event.target.select()}
               onChange={event => setQuantity(line.productId, event.target.valueAsNumber)} />
           </label>
-          <label>En stock
+          {managed ? <div className="service-material-to-order"><span>Asignadas a este servicio</span><output>{stock}</output>
+            <small>{central} disponibles en Central</small>
+            {toReserve > 0 && serviceId && user?.roleCode === 'administrator' && <button type="button" className="secondary small"
+              disabled={reserving || orders?.loading} onClick={() => reserve(line.productId, toReserve)}>Reservar {toReserve}</button>}
+            {!serviceId && <small>Guardá el servicio para reservar unidades.</small>}
+          </div> : <label>En stock
             <input type="number" min="0" max={line.quantity} step="1" value={materialStockQuantity(line) ?? ''} inputMode="numeric"
+              disabled={Boolean(orders?.loading || orders?.error)}
               aria-label={`En stock de ${line.model}`} onFocus={event => event.target.select()}
               onChange={event => setStock(line, event.currentTarget)} />
-          </label>
+          </label>}
           <div className="service-material-to-order">
             <span>{pending > 0 ? 'Por pedir' : numbers.length ? 'Pedido al proveedor' : 'Estado del pedido'}</span>
             <output aria-label={`Estado del pedido de ${line.model}`}>

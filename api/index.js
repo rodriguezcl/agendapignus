@@ -1465,6 +1465,20 @@ module.exports = async function handler(req, res) {
     }
     if(route === '/sales/bookings')return handleNativeRegistration(req,res,sql,session.user,true)
     if(route === '/registration/forms')return handleNativeRegistration(req,res,sql,session.user)
+    if (route === '/inventory') {
+      res.setHeader('Cache-Control', 'private, no-store')
+      const query = new URL(req.url, 'http://localhost').searchParams
+      try {
+        const { inventoryRequest } = require('./_lib/inventory.cjs')
+        const result = await inventoryRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
+          readState: (tx = sql) => readState(tx), serviceId: query.get('service') || undefined,
+          installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
+          notice: query.get('notice') === '1', input: req.method === 'POST' ? requestBody(req) : undefined })
+        return send(res, 200, result)
+      } catch (error) {
+        return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el inventario.' })
+      }
+    }
     if (route === '/material-orders') {
       res.setHeader('Cache-Control', 'private, no-store')
       const { materialOrdersRequest } = require('./_lib/material-orders.cjs')
@@ -1472,7 +1486,7 @@ module.exports = async function handler(req, res) {
         const query = new URL(req.url, 'http://localhost').searchParams
         const result = await materialOrdersRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
           readState: () => readState(sql), input: req.method === 'POST' ? requestBody(req) : undefined,
-          service: query.get('service'), notice: query.get('notice') === '1' })
+          service: query.get('service'), notice: query.get('notice') === '1', availability: query.get('availability') === '1' })
         return send(res, 200, result)
       } catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }) }
     }

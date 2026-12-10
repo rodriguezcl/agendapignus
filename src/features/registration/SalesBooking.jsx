@@ -5,10 +5,12 @@ import 'leaflet/dist/leaflet.css'
 import { requestJson } from '../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../presentation/contexts/permissions-context.jsx'
 import { Confirm } from '../../presentation/components/Confirm.jsx'
+import EditorModal from '../../components/ui/EditorModal.jsx'
 import ModuleIntroduction from '../../components/ModuleIntroduction.jsx'
 import './sales-booking.css'
 
 const endpoint = '/api/sales/bookings'
+const PersonalInventory = React.lazy(() => import('../inventory/presentation/PersonalInventory.jsx'))
 const post = input => requestJson(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
 const initial = () => ({ client: '', phone: '', address: '', installationZone: 'docta', estimatedMinutes: 150, date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()), coordinates: null, locationConfirmed: false, detail: '' })
 function LocationPicker({ value, onChange }) {
@@ -32,7 +34,8 @@ function LocationPicker({ value, onChange }) {
   return <><div ref={root} className="sales-location-map" aria-label="Seleccioná el punto de instalación en el mapa" />{error && <p role="status">{error}</p>}<details className="sales-coordinates"><summary>Ingresar coordenadas manualmente</summary><div className="sales-grid">{['Latitud', 'Longitud'].map((label, index) => <label key={label}>{label}<input inputMode="decimal" type="number" step="any" min={index ? -180 : -85} max={index ? 180 : 85} value={value?.[index] ?? ''} onChange={e => { const next = [...(value || [null, null])]; next[index] = e.target.value === '' ? null : Number(e.target.value); onChange(next) }} /></label>)}</div></details></>
 }
 export default function SalesBooking({ onSaved, navigationGuardRef }) {
-  const { can } = usePermissions()
+  const { can, user } = usePermissions()
+  const [materialService, setMaterialService] = useState('')
   const [draft, setDraft] = useState(initial), [items, setItems] = useState([]), [slots, setSlots] = useState([]), [choice, setChoice] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [reason, setReason] = useState(''), [saved, setSaved] = useState(null)
   const requestId = useRef(crypto.randomUUID()), sending = useRef(false), version = useRef(0)
   const [leave, setLeave] = useState(null)
@@ -126,6 +129,7 @@ export default function SalesBooking({ onSaved, navigationGuardRef }) {
       {reason && <p role="status">{reason}</p>}{slots.length > 0 && <><label>Horarios compatibles según estimación<select required value={choice} onChange={e => setChoice(e.target.value)}><option value="">Seleccionar equipo y horario</option>{slots.map(slot => <option key={`${slot.teamId}|${slot.time}`} value={`${slot.teamId}|${slot.time}`}>{slot.time}–{slot.end} · {slot.teamLabel} · {slot.members.join(' / ')}{slot.reviewLocation ? ' · Revisar ubicación contigua' : ''}</option>)}</select></label>{selected && <div className="sales-feedback"><p>Traslado anterior: {selected.noPrevious ? 'sin visita previa registrada; revisar punto de salida' : selected.beforeMinutes == null ? 'ubicación pendiente de revisión' : `${selected.beforeMinutes} min estimados`}. Traslado siguiente: {selected.noFollowing ? 'sin visita siguiente registrada' : selected.afterMinutes == null ? 'ubicación pendiente de revisión' : `${selected.afterMinutes} min estimados`}.</p><p>El cliente verá la fecha propuesta como pendiente de confirmación. El correo de confirmación se enviará cuando Coordinación confirme y el formulario esté completo.</p></div>}<button type="button" className="primary" disabled={!selected || busy} onClick={reserve}>Reservar a confirmar y generar enlace</button></>}
       </fieldset>
     </form>}
-    <section className="panel sales-panel"><div className="sales-heading"><h2>Reservas registradas</h2><button className="secondary" disabled={busy} onClick={() => load().catch(e => setError(e.message))}>Actualizar listado</button></div>{!items.length && <p>Todavía no hay reservas para mostrar.</p>}{items.map(item => <article key={item.id} className="sales-reservation"><strong>{item.client}</strong><p>{item.address}</p><p>{item.date.split('-').reverse().join('/')} · {item.time} hs · {item.team}</p><p><strong>{item.status === 'Cancelado' ? 'Cancelado' : item.awaitingConfirmation ? 'A confirmar por Coordinación' : 'Visita confirmada'}</strong> · Formulario: {item.form === 'Completo' ? 'recibido' : 'pendiente'}</p>{item.reviewLocation && item.awaitingConfirmation && <p>Coordinación debe revisar la ubicación de la instalación y las visitas contiguas.</p>}{linkControls(item)}</article>)}</section>
+    <section className="panel sales-panel"><div className="sales-heading"><h2>Reservas registradas</h2><button className="secondary" disabled={busy} onClick={() => load().catch(e => setError(e.message))}>Actualizar listado</button></div>{!items.length && <p>Todavía no hay reservas para mostrar.</p>}{items.map(item => <article key={item.id} className="sales-reservation"><strong>{item.client}</strong><p>{item.address}</p><p>{item.date.split('-').reverse().join('/')} · {item.time} hs · {item.team}</p><p><strong>{item.status === 'Cancelado' ? 'Cancelado' : item.awaitingConfirmation ? 'A confirmar por Coordinación' : 'Visita confirmada'}</strong> · Formulario: {item.form === 'Completo' ? 'recibido' : 'pendiente'}</p>{item.reviewLocation && item.awaitingConfirmation && <p>Coordinación debe revisar la ubicación de la instalación y las visitas contiguas.</p>}{linkControls(item)}{user?.id && can('sales.reserve') && item.status !== 'Cancelado' && <button type="button" className="secondary" onClick={() => setMaterialService(item.id)}>Materiales del servicio</button>}</article>)}</section>
+    {materialService && <EditorModal active title="Materiales del servicio" eyebrow="RESERVA DE INSTALACIÓN" onClose={() => setMaterialService('')}><React.Suspense fallback={<p role="status">Consultando materiales…</p>}><PersonalInventory user={user} focusedServiceId={materialService} /></React.Suspense></EditorModal>}
   </section>
 }

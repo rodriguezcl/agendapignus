@@ -23,7 +23,7 @@ function productForRow(row, productsById) {
   }
 }
 
-function MaterialsTable({ rows, productsById, selected, toggle, busy }) {
+function MaterialsTable({ rows, productsById, selected, toggle, busy, receiptCell }) {
   const quantityLabel = toggle ? 'Por pedir' : 'Pedidas'
   return <div className="pending-materials-list">
     <table role="table" aria-label={toggle ? 'Materiales pendientes de pedir al proveedor' : 'Materiales pedidos al proveedor'}>
@@ -34,6 +34,7 @@ function MaterialsTable({ rows, productsById, selected, toggle, busy }) {
         <th role="columnheader" scope="col" className="pending-material-client">Cliente</th>
         <th role="columnheader" scope="col" className="pending-material-service">Servicio</th>
         <th role="columnheader" scope="col" className="pending-material-date">Fecha y hora</th>
+        {receiptCell && <th scope="col">Recepción</th>}
       </tr></thead>
       <tbody role="rowgroup">{rows.map((row, index) => {
         const product = productForRow(row, productsById)
@@ -55,17 +56,20 @@ function MaterialsTable({ rows, productsById, selected, toggle, busy }) {
             <time dateTime={row.date}>{row.date.split('-').reverse().join('/')}</time>
             {row.time && <small>{row.time}</small>}
           </> : 'Sin fecha'}</td>
+          {receiptCell && <td>{receiptCell(row, product)}</td>}
         </tr>
       })}</tbody>
     </table>
   </div>
 }
 
-export default function PendingMaterialsDialog({ close }) {
+export default function PendingMaterialsDialog({ close, embedded = false, initialView = 'pending', receiptCell, remainingFor }) {
   const { products } = useProductCatalog()
   const productsById = useMemo(() => new Map(products.map(product => [product.id, product])), [products])
   const [data, setData] = useState(null)
-  const [view, setView] = useState('pending')
+  const [view, setView] = useState(initialView)
+  const [onlyOutstanding, setOnlyOutstanding] = useState(embedded && initialView === 'ordered')
+  useEffect(() => setView(initialView), [initialView])
   const [selected, setSelected] = useState([])
   const [number, setNumber] = useState('')
   const [loading, setLoading] = useState(true)
@@ -75,6 +79,11 @@ export default function PendingMaterialsDialog({ close }) {
   const [refresh, setRefresh] = useState(0)
   const attempt = useRef(null)
   const submitting = useRef(false)
+  useEffect(() => {
+    const reloadOrders = () => setRefresh(value => value + 1)
+    window.addEventListener('pignus-inventory-changed', reloadOrders)
+    return () => window.removeEventListener('pignus-inventory-changed', reloadOrders)
+  }, [])
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
@@ -124,10 +133,13 @@ export default function PendingMaterialsDialog({ close }) {
     }
   }
 
-  return <div className="modal-layer">
-    <section className="modal pending-materials-dialog" role="dialog" aria-modal="true" aria-labelledby="pending-materials-title">
-      <button className="close-modal" type="button" aria-label="Cerrar" disabled={busy} onClick={close}><Icon name="close" /></button>
-      <h2 id="pending-materials-title">Materiales por pedir</h2>
+  const ordersShown = (data?.orders || []).map(order => onlyOutstanding && remainingFor
+    ? { ...order, items: order.items.filter(row => remainingFor(order, row) > 0) } : order).filter(order => order.items.length)
+  const Wrapper = embedded ? React.Fragment : 'div'
+  return <Wrapper {...(embedded ? {} : { className: 'modal-layer' })}>
+    <section className={embedded ? 'inventory-purchasing' : 'modal pending-materials-dialog'} role={embedded ? undefined : 'dialog'} aria-modal={embedded ? undefined : true} aria-label={embedded ? 'Pedidos al proveedor' : 'Materiales por pedir'}>
+      {!embedded && <><button className="close-modal" type="button" aria-label="Cerrar" disabled={busy} onClick={close}><Icon name="close" /></button>
+      <h2 id="pending-materials-title">Materiales por pedir</h2></>}
       <div className="pending-materials-toolbar">
         <div role="group" aria-label="Estado de los materiales">
           <button type="button" className={view === 'pending' ? 'primary' : 'secondary'} aria-pressed={view === 'pending'} onClick={() => setView('pending')}>Pendientes de pedir</button>
@@ -150,12 +162,14 @@ export default function PendingMaterialsDialog({ close }) {
         {data.pending.length ? <MaterialsTable rows={data.pending} productsById={productsById} selected={selected} toggle={toggle} busy={busy || loading} /> :
           <p className="empty-state">No hay materiales pendientes de pedir al proveedor.</p>}
       </>}
-      {data && view === 'ordered' && (data.orders.length ? <div className="pending-materials-orders">
-        {data.orders.map(order => <details key={order.id}>
+      {data && view === 'ordered' && remainingFor && <label className="inventory-receipt-filter"><input type="checkbox"
+        checked={onlyOutstanding} onChange={event => setOnlyOutstanding(event.target.checked)} />Solo artículos pendientes de recibir</label>}
+      {data && view === 'ordered' && (ordersShown.length ? <div className="pending-materials-orders">
+        {ordersShown.map(order => <details key={order.id}>
           <summary><strong>Pedido {order.number}</strong><span>{dateFormat.format(new Date(order.createdAt))}{order.by && ` · ${order.by}`}</span></summary>
-          <MaterialsTable rows={order.items} productsById={productsById} />
+          <MaterialsTable rows={order.items} productsById={productsById} receiptCell={receiptCell && ((row, product) => receiptCell(order, row, product))} />
         </details>)}
-      </div> : <p className="empty-state">Todavía no hay pedidos registrados.</p>)}
+      </div> : <p className="empty-state">{onlyOutstanding ? 'No hay artículos pendientes de recibir.' : 'Todavía no hay pedidos registrados.'}</p>)}
     </section>
-  </div>
+  </Wrapper>
 }

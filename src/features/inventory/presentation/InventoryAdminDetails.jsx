@@ -1,0 +1,100 @@
+import React, { useState } from 'react'
+import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
+import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
+import EditorModal from '../../../components/ui/EditorModal.jsx'
+
+export const byName = (left, right) => left.name.localeCompare(right.name, 'es-AR', { sensitivity: 'base', numeric: true })
+export const locationType = { central: 'Depósito central', person: 'Colaborador', vehicle: 'Vehículo' }
+export const operationName = {
+  archiveLocation: 'Baja de ubicación', createKit: 'Alta de kit', handover: 'Traspaso de custodia', createLocation: 'Alta de ubicación',
+  receive: 'Ingreso a Central', reserve: 'Reserva de servicio', release: 'Liberación de reserva',
+  transfer: 'Traslado', assign: 'Asignación a servicio', report: 'Rendición de instalación', install: 'Instalación',
+  requestReturn: 'Solicitud de devolución', declareReturn: 'Entrega declarada', confirmReturn: 'Devolución recibida'
+}
+const dates = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })
+export const momentLabel = value => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : '—'
+export const serviceLabel = row => [row?.client, row?.service, row?.date?.split('-').reverse().join('/')].filter(Boolean).join(' · ')
+
+export function ProductCell({ product, id }) {
+  return <div className="inventory-item"><ReferencePhoto image={product?.image} model={product?.model || id} caption={product?.name} />
+    <span><strong>{product?.name || product?.model || id}</strong>{product?.model && <small>{product.model}</small>}</span></div>
+}
+
+export function StockDetails({ product, inventory, onClose }) {
+  const locations = new Map(inventory.locations.map(location => [location.id, location.name]))
+  const rows = inventory.balances.filter(row => row.productId === product.id && row.quantity > 0)
+  const due = new Map()
+  for (const row of inventory.returns) {
+    if (row.productId === product.id) due.set(row.locationId, (due.get(row.locationId) || 0) + row.quantity)
+  }
+  const counted = inventory.balances.some(row => row.productId === product.id)
+  const total = rows.reduce((sum, row) => sum + row.quantity, 0)
+  const central = rows.find(row => row.locationId === inventory.centralId)?.available || 0
+  return <EditorModal active title="Stock por ubicación" eyebrow="INVENTARIO" onClose={onClose}>
+    <div className="inventory-dialog"><ProductCell product={product} id={product.id} />
+      {counted && <p className="inventory-context"><strong>{central} disponibles en Central</strong> · {total} unidades en total</p>}
+      {rows.length ? <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr>
+        <th>Ubicación</th><th>Existencias</th><th>Disponibles</th><th>Asignadas a servicios</th><th>Para devolver</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.locationId}><td>{locations.get(row.locationId)}</td>
+          <td>{row.quantity}</td><td>{row.available}</td><td>{row.reserved - (due.get(row.locationId) || 0)}</td>
+          <td>{due.get(row.locationId) || 0}</td></tr>)}</tbody>
+      </table></div> : <p className="inventory-empty">{counted ? 'Sin existencias en las ubicaciones de Inventario.' : 'Este producto todavía no tiene un recuento inicial.'}</p>}
+      <div className="inventory-actions"><button type="button" className="secondary" onClick={onClose}>Cerrar</button></div>
+    </div>
+  </EditorModal>
+}
+
+export function Movements({ inventory, products, locations }) {
+  const [filter, setFilter] = useState(''), [pageSize, setPageSize] = useState(50)
+  const query = normalizeSearchText(filter)
+  const services = new Map(inventory.services.map(row => [String(row.id), serviceLabel(row)]))
+  const rows = inventory.movements.map(row => {
+    const product = products.get(row.productId)
+    const from = row.fromName || locations.get(row.fromId)?.name || row.fromId || ''
+    const to = row.toName || locations.get(row.toId)?.name || row.toId || ''
+    const service = row.serviceName || services.get(String(row.serviceId)) || row.serviceId || ''
+    const label = (operationName[row.type] || row.type) + (row.name ? ' · ' + row.name : '')
+    return { row, product, from, to, service, label }
+  }).filter(({ row, product, from, to, service, label }) => !query || normalizeSearchText(
+    [row.actorName, label, product?.name, product?.model, from, to, service].join(' ')
+  ).includes(query)).sort((a, b) => String(b.row.at).localeCompare(String(a.row.at)))
+  return <section className="inventory-panel" aria-label="Historial de movimientos">
+    <div className="inventory-toolbar"><label>Buscar movimiento<input type="search" value={filter}
+      placeholder="Producto, persona, ubicación o servicio" onChange={event => { setFilter(event.target.value); setPageSize(50) }} /></label></div>
+    {rows.length ? <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr>
+      <th>Fecha y hora</th><th>Movimiento</th><th>Producto</th><th>Cantidad</th><th>Desde / hacia</th><th>Registrado por</th>
+    </tr></thead><tbody>{rows.slice(0, pageSize).map(({ row, product, from, to, service, label }) => <tr key={row.id}>
+      <td>{momentLabel(row.at)}</td><td><strong>{label}</strong>{service && <small>{service}</small>}</td>
+      <td>{product ? <ProductCell product={product} id={row.productId} /> : '—'}</td><td>{row.productId ? row.quantity : '—'}</td>
+      <td>{[from, to].filter(Boolean).join(' → ') || '—'}</td><td>{row.actorName}</td>
+    </tr>)}</tbody></table></div> : <p className="inventory-empty">{filter ? 'No se encontraron movimientos con esa búsqueda.' : 'Todavía no hay movimientos registrados.'}</p>}
+    {rows.length > pageSize && <button className="secondary" type="button" onClick={() => setPageSize(pageSize + 50)}>Ver más movimientos</button>}
+  </section>
+}
+
+export function Returns({ inventory, products, locations, onReceive }) {
+  const [state, setState] = useState('all')
+  const groups = new Map()
+  for (const line of inventory.returns) {
+    if (!line.quantity || (state === 'declared' && !line.declaredQuantity) ||
+      (state === 'due' && line.quantity <= line.declaredQuantity)) continue
+    if (!groups.has(line.locationId)) groups.set(line.locationId, [])
+    groups.get(line.locationId).push(line)
+  }
+  const sorted = [...groups].sort(([a], [b]) => String(locations.get(a)?.name).localeCompare(String(locations.get(b)?.name), 'es-AR'))
+  return <section className="inventory-panel" aria-label="Devoluciones a Central">
+    <div className="inventory-toolbar"><label>Estado<select value={state} onChange={event => setState(event.target.value)}>
+      <option value="all">Todos</option><option value="declared">Recepción por confirmar</option><option value="due">Por devolver</option>
+    </select></label></div>
+    {!sorted.length && <p className="inventory-empty">No hay devoluciones pendientes para este estado.</p>}
+    {sorted.map(([id, lines]) => <section key={id} className="inventory-card">
+      <header className="inventory-card-header"><div><small>{locationType[locations.get(id)?.type]}</small><h3>{locations.get(id)?.name || id}</h3></div>
+        <button type="button" className="secondary" onClick={() => onReceive(lines)}>Confirmar recepción</button></header>
+      <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>Producto</th><th>Servicio</th>
+        <th>Desde</th><th>Por devolver</th><th>Por confirmar</th></tr></thead>
+        <tbody>{lines.map(line => <tr key={line.id}><td><ProductCell product={products.get(line.productId)} id={line.productId} /></td>
+          <td>{line.serviceName || 'Custodia libre'}</td><td>{momentLabel(line.createdAt)}</td>
+          <td>{line.quantity - line.declaredQuantity}</td><td>{line.declaredQuantity}</td></tr>)}</tbody></table></div>
+    </section>)}
+  </section>
+}

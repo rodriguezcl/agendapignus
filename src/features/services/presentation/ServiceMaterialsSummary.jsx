@@ -20,7 +20,8 @@ export default function ServiceMaterialsSummary({ materials, children, orderRefe
           </div>}
           <div><strong>{line.name}</strong><small>{line.model}</small>
             {purchase && <div className="service-material-breakdown">
-              <span>{purchase.stock == null ? 'Stock sin verificar' : `En stock: ${purchase.stock}`}</span>
+              <span>{purchase.managed ? `Asignadas al servicio: ${purchase.stock}` : purchase.stock == null ? 'Stock sin verificar' : `En stock: ${purchase.stock}`}</span>
+              {purchase.toReserve > 0 && <span>Por reservar en Central: {purchase.toReserve}</span>}
               {purchase.numbers.length > 0 && <span>Pedido al proveedor · {purchase.numbers.join(', ')}</span>}
               {purchase.pending > 0 && <span className="service-material-shortage">Por pedir: {purchase.pending}</span>}
               {orders?.loading && <span>Consultando pedidos…</span>}

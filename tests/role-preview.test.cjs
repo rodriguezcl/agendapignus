@@ -65,10 +65,10 @@ test('technical preview requires employee eligibility and preserves per-service 
   assert.equal(capability(technician, 'technical', 'technical.complete').allowed, false)
   assert.ok(technician.technical.conditions.some(condition => condition.includes('asignado')))
   assert.ok(technician.technical.conditions.some(condition => condition.includes('jornadas')))
-  assert.deepEqual(technician.navigation.map(item => item.id), ['budgets', 'myServices'])
+  assert.deepEqual(technician.navigation.map(item => item.id), ['budgets', 'myServices', 'myStock', 'myReturns'])
   const withoutBudgets = buildRolePreview({ ...role, permissions: { ...role.permissions, 'budgets.view': false } }, { technicalEnabled: true })
   assert.equal(withoutBudgets.portalOnly, true)
-  assert.deepEqual(withoutBudgets.navigation, [{ id: 'myServices', label: 'Mis servicios' }])
+  assert.deepEqual(withoutBudgets.navigation, [{ id: 'myServices', label: 'Mis servicios' }, { id: 'myStock', label: 'Mi stock' }, { id: 'myReturns', label: 'Mis devoluciones' }])
   assert.equal(buildRolePreview({ ...role, code: 'technician' }).technical.eligible, true)
   assert.equal(buildRolePreview(custom({ 'technical.start': true }), { technicalEnabled: true }).technical.visible, false)
 })
@@ -118,7 +118,7 @@ test('preview uses stable application navigation order and accurately distinguis
     'dashboard.view': true, 'weekly.view': true, 'agenda.view': true, 'history.view': true,
     'settings.view': true, 'audit.view': true, 'technical.view': true, 'records.read': true, 'planning.ready': true
   }), { technicalEnabled: true })
-  assert.deepEqual(manager.navigation.map(item => item.id), ['dashboard', 'weekly', 'agenda', 'history', 'budgets', 'myServices', 'settings', 'audit', 'help'])
+  assert.deepEqual(manager.navigation.map(item => item.id), ['dashboard', 'weekly', 'agenda', 'history', 'budgets', 'myServices', 'myStock', 'myReturns', 'settings', 'audit', 'help'])
   assert.equal(manager.portalOnly, false)
   assert.equal(manager.helpVisible, true)
   const empty = buildRolePreview(custom({}))
@@ -140,7 +140,7 @@ test('legacy preview migration preserves role identity, technical scopes and not
   assert.equal(technician.technical.visible, true)
   assert.equal(technician.portalOnly, true)
   assert.deepEqual(technician.scopes.map(scope => scope.value), ['assigned', 'assigned', 'related'])
-  assert.deepEqual(technician.visibleModules.map(module => module.id), ['tickets', 'budgets', 'cctv', 'technical'])
+  assert.deepEqual(technician.visibleModules.map(module => module.id), ['tickets', 'budgets', 'cctv', 'technical', 'myStock', 'myReturns'])
   assert.deepEqual(technician.enabledNotifications.map(item => item.id), ['notifications.tickets'])
 })
 

@@ -5,7 +5,8 @@ const stores = new WeakMap()
 async function productRequest({ connection, kind, method, route, user, query = {}, input }) {
   if (user?.id == null || user.status === 'Inactivo') throw Object.assign(new Error('Iniciá sesión para consultar Productos.'), { statusCode: 403 })
   const canManage = policy.roleCode(user) === 'administrator'
-  const canRead = ['cctv.view', 'planning.create', 'planning.edit'].some(permission => policy.can(user, permission))
+  const canRead = ['cctv.view', 'planning.create', 'planning.edit'].some(permission => policy.can(user, permission)) ||
+    (method === 'GET' && route === '/products/photo' && await require('./inventory.cjs').inventoryProductPhotoAllowed({ connection, kind, user, productId: query.id }))
   if (!canManage && (method !== 'GET' || !canRead)) {
     throw Object.assign(new Error('No tenés permiso para realizar esta acción en Productos.'), { statusCode: 403 })
   }

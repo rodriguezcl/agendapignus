@@ -9,6 +9,9 @@ import { compactVehiclePhoto } from '../infrastructure/media/image-upload.mjs'
 import { requestJson } from '../infrastructure/http/json-request.mjs'
 import { ticketDate, ticketNumber } from '../features/tickets/ticket-ui.mjs'
 import './technician-report.css'
+import { useInventory } from '../features/inventory/application/useInventory.mjs'
+import { changeChecked, SettlementChecks, validSettlement } from '../features/inventory/presentation/ServiceInventory.jsx'
+import { personalAllocations, settlementItems } from '../features/inventory/presentation/PersonalInventoryRows.mjs'
 import { controlMileage } from '../domain/vehicles/control-mileage.mjs'
 import workModel from '../../api/_lib/work-completion.cjs'
 import './work-completion.css'
@@ -25,8 +28,15 @@ export function TechnicalDuplicatePreview({ ticket }) {
   </section>
 }
 
-export default function TechnicianReportModal({ record, currentVehicle, type, serviceLabel, initialAlarmZones, pendingAttachments = [], onPendingAttachmentsChange, attachmentsPreparing = false, onPreparingChange, onClose, onSubmit }) {
+export default function TechnicianReportModal({ record, currentVehicle, type, serviceLabel, userId, initialAlarmZones, pendingAttachments = [], onPendingAttachmentsChange, attachmentsPreparing = false, onPreparingChange, onClose, onSubmit }) {
   const { can } = useActionPermissions()
+  const reviewMaterials = Boolean(userId && !record.vehicleControl && ['Completado', 'Avance registrado'].includes(type))
+  const inventoryState = useInventory(reviewMaterials, record.id)
+  const materialRows = personalAllocations(inventoryState.inventory, 'person:' + userId, record.id)
+  const productMap = new Map((inventoryState.inventory?.products || []).map(product => [product.id, product]))
+  const [installed, setInstalled] = useState({})
+  const [reportSaved, setReportSaved] = useState(false)
+  const pendingSettlement = useRef(null)
   const workTypes = workModel.typesFor(record)
   const perWork = type === 'Completado' && !record.vehicleControl && workTypes.length > 1
   const [workResults, setWorkResults] = useState(() => workTypes.map(t => ({ id: t.id, status: '' })))
@@ -107,11 +117,11 @@ export default function TechnicianReportModal({ record, currentVehicle, type, se
   const photoRequestRef = useRef(null)
   const pendingRef = useRef(pendingAttachments)
   pendingRef.current = pendingAttachments
-  const dirty = Boolean(workResults.some(r => r.status) || zonesDirty || needsFollowup || observation.trim() || mileage || photo || pendingAttachments.length)
+  const dirty = Boolean(Object.keys(installed).length || workResults.some(r => r.status) || zonesDirty || needsFollowup || observation.trim() || mileage || photo || pendingAttachments.length)
   const busy = saving || photoBusy || attachmentsPreparing
   const valid = vehicleControl
     ? Boolean(photo) && mileageState.valid
-    : workValid && zonesValid && Boolean(observation.trim()) && !linkedTicketsLoading && (!needsFollowup || Boolean(followupDescription.trim()) && !ticketChecking && !ticketContextPending && !ticketError && (!(followupCandidates.length || hasLinkedComplaint) || Boolean(ticketChoice)) && (!ticketChoice || ticketChoice === 'different' || Boolean(ticketPreview) && !previewLoading && !previewError && previewContext === selectedTicketContext))
+    : (!reviewMaterials || !inventoryState.loading && validSettlement(materialRows, installed)) && workValid && zonesValid && Boolean(observation.trim()) && !linkedTicketsLoading && (!needsFollowup || Boolean(followupDescription.trim()) && !ticketChecking && !ticketContextPending && !ticketError && (!(followupCandidates.length || hasLinkedComplaint) || Boolean(ticketChoice)) && (!ticketChoice || ticketChoice === 'different' || Boolean(ticketPreview) && !previewLoading && !previewError && previewContext === selectedTicketContext))
   const requestClose = () => { if (!busy) dirty ? setDiscarding(true) : onClose() }
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; photoRequestRef.current?.abort() } }, [])
@@ -164,18 +174,29 @@ export default function TechnicianReportModal({ record, currentVehicle, type, se
     finally { if (alive.current) setPhotoBusy(false) }
   }
   const save = async () => {
-    if (savingRef.current || !valid || busy) return
+    if (savingRef.current || (!valid && !reportSaved) || busy) return
     savingRef.current = true; setSaving(true); setError('')
     try {
-      // A failed upload leaves the unsaved selection intact. A successful one is
-      // removed immediately so retrying the status does not upload it twice.
-      await uploadAttachmentBatch('service', record.id, [...pendingRef.current], savedId => {
-        pendingRef.current = pendingRef.current.filter(file => file.id !== savedId)
-        onPendingAttachmentsChange(pendingRef.current)
-      })
-      await onSubmit({ observation, ...(perWork ? { workResults } : {}), vehicleMileage: mileage, vehiclePhoto: photo,
-        ...(needsZones ? { alarmZones } : {}),
-        ...(needsFollowup ? { followup: { type: followupType, description: followupDescription, duplicateToken, relatedTicketId: ticketChoice === 'different' ? '' : ticketChoice, ...(ticketChoice && ticketChoice !== 'different' ? { relatedTicketVersion: ticketPreview.version } : {}), ...(ticketChoice === 'different' ? { relation: 'different' } : {}) } } : {}) })
+      if (!reportSaved) {
+        // Remove uploaded files immediately so retrying a report does not duplicate attachments.
+        await uploadAttachmentBatch('service', record.id, [...pendingRef.current], savedId => {
+          pendingRef.current = pendingRef.current.filter(file => file.id !== savedId)
+          onPendingAttachmentsChange(pendingRef.current)
+        })
+        pendingSettlement.current = materialRows.length ? { type: 'settle', serviceId: record.id, items: settlementItems(materialRows, installed) } : null
+        await onSubmit({ observation, ...(perWork ? { workResults } : {}), vehicleMileage: mileage, vehiclePhoto: photo,
+          ...(needsZones ? { alarmZones } : {}),
+          ...(needsFollowup ? { followup: { type: followupType, description: followupDescription, duplicateToken, relatedTicketId: ticketChoice === 'different' ? '' : ticketChoice, ...(ticketChoice && ticketChoice !== 'different' ? { relatedTicketVersion: ticketPreview.version } : {}), ...(ticketChoice === 'different' ? { relation: 'different' } : {}) } } : {}) })
+        setReportSaved(true)
+      }
+      if (pendingSettlement.current) {
+        try { await inventoryState.command(pendingSettlement.current) }
+        catch (failure) {
+          if (alive.current) setError('El informe ya está guardado. Falta registrar los materiales. ' + failure.message)
+          return
+        }
+      }
+      onClose()
     } catch (failure) {
       if (alive.current && failure.code === 'VEHICLE_MILEAGE_CONFLICT') setConfirming(false)
       if (alive.current && failure.status === 409 && needsFollowup) { setTicketRetry(value => value + 1); setConfirming(false); setTicketChoice('') }
@@ -214,6 +235,9 @@ export default function TechnicianReportModal({ record, currentVehicle, type, se
         </> : <>
           {perWork && <fieldset className="work-completion-fields"><legend>Resultado de cada trabajo</legend><p>Indicá qué se realizó. Los trabajos pendientes no se marcarán como completados.</p>{workTypes.map(t => <label key={t.id}>{t.name}<AlphabeticalSelect required disabled={busy} value={workResults.find(r => String(r.id) === String(t.id))?.status || ''} onChange={e => setWorkResults(rows => rows.map(r => String(r.id) === String(t.id) ? { ...r, status: e.target.value } : r))}><option value="">Seleccionar resultado</option><option value="completed">Realizado</option><option value="pending">Quedó pendiente</option></AlphabeticalSelect></label>)}{hasPendingWork && <p role="status">Detallá el motivo en la observación. Administración recibirá el pendiente para coordinarlo. El importe se ajustará según los trabajos realizados; si no está desglosado, quedará en revisión.</p>}</fieldset>}
           {needsZones && <AlarmZonesEditor value={alarmZones} onChange={value => { setAlarmZones(value); setZonesDirty(true) }} disabled={saving} complete={type === 'Completado'} />}
+          {reviewMaterials && inventoryState.loading && !inventoryState.inventory && <p role="status">Consultando los materiales que recibiste…</p>}
+          {reviewMaterials && inventoryState.error && <p role="alert" className="field-error">No se pudieron consultar tus materiales. Podés guardar el informe y rendirlos desde Mi stock. <button type="button" className="secondary" onClick={inventoryState.refresh}>Reintentar consulta</button></p>}
+          {materialRows.length > 0 && <SettlementChecks rows={materialRows} products={productMap} selected={installed} onChange={(id, value) => changeChecked(setInstalled, id, value)} intermediate={type === 'Avance registrado'} disabled={saving} />}
           <label><RequiredLabel>Observación</RequiredLabel><textarea required value={observation} disabled={saving} onChange={event => setObservation(event.target.value)} placeholder="Detallá el trabajo realizado, el resultado y cualquier recomendación para futuras visitas." /></label>
           {linkedTicketsLoading && <p role="status">Consultando el reclamo asociado…</p>}
           {linkedTicketsError && <p className="field-error" role="alert">{linkedTicketsError} El informe se puede guardar; el servidor verificará los tickets asociados al procesarlo. <button type="button" className="secondary" title="Volvé a consultar los tickets asociados a este servicio." disabled={busy} onClick={() => setLinkedTicketsRetry(value => value + 1)}>Reintentar</button></p>}
@@ -235,7 +259,7 @@ export default function TechnicianReportModal({ record, currentVehicle, type, se
         <div className="modal-actions"><button type="button" title="Cerrá el informe; si hay cambios pendientes, podrás conservarlos o descartarlos." className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button><button type="button" title="Revisá la confirmación antes de guardar el informe y actualizar el estado del servicio." className="primary" disabled={!valid || busy} onClick={() => { setError(''); setConfirming(true) }}>Continuar</button></div>
       </section>
     </div>
-    {confirming && <div className="modal-layer technician-report-confirmation"><section className="modal confirm-modal" role="dialog" aria-modal="true" aria-label="Confirmar estado"><h2>Confirmar estado</h2>{vehicleControl && <p>Vas a registrar <strong>{Number(mileage).toLocaleString('es-AR')} km</strong>{mileageState.ready && ` (${(Number(mileage) - mileageState.current).toLocaleString('es-AR')} km más que el último registro)`}. Revisá que coincida con el odómetro del vehículo.</p>}<p>{hasPendingWork ? `Se registrarán ${completedTypes.length} trabajo(s) realizado(s) y ${workResults.filter(r => r.status === 'pending').length} pendiente(s). Los pendientes requerirán coordinación; la cobranza se ajustará o quedará en revisión.` : `¿Confirmás que querés informar “${type}”? Luego quedará registrado y cualquier cambio deberá ser revisado por Administración.`}</p>{error && <p className="field-error" role="alert">{error}</p>}<div className="confirm-actions"><button type="button" title="Volvé a revisar o corregir los datos sin perder el informe que estás preparando." className="secondary" disabled={saving} onClick={() => setConfirming(false)}>Volver al informe</button><button type="button" title="Guardá los adjuntos pendientes y luego registrá el informe y el estado del servicio." className="primary" disabled={saving || !valid} onClick={save}>{saving ? 'Guardando…' : 'Sí, confirmar estado'}</button></div></section></div>}
+    {confirming && <div className="modal-layer technician-report-confirmation"><section className="modal confirm-modal" role="dialog" aria-modal="true" aria-label="Confirmar estado"><h2>{reportSaved ? 'Informe guardado' : 'Confirmar estado'}</h2>{!reportSaved && <>{vehicleControl && <p>Vas a registrar <strong>{Number(mileage).toLocaleString('es-AR')} km</strong>{mileageState.ready && ` (${(Number(mileage) - mileageState.current).toLocaleString('es-AR')} km más que el último registro)`}. Revisá que coincida con el odómetro del vehículo.</p>}<p>{hasPendingWork ? `Se registrarán ${completedTypes.length} trabajo(s) realizado(s) y ${workResults.filter(r => r.status === 'pending').length} pendiente(s). Los pendientes requerirán coordinación; la cobranza se ajustará o quedará en revisión.` : `¿Confirmás que querés informar “${type}”? Luego quedará registrado y cualquier cambio deberá ser revisado por Administración.`}</p>{materialRows.length > 0 && <p>{settlementItems(materialRows, installed).reduce((sum, item) => sum + item.installed, 0)} unidades instaladas de {materialRows.reduce((sum, item) => sum + item.quantity, 0)} recibidas.</p>}</>}{error && <p className="field-error" role="alert">{error}</p>}<div className="confirm-actions"><button type="button" title="Volvé a revisar o corregir los datos sin perder el informe que estás preparando." className="secondary" disabled={saving} onClick={() => reportSaved ? onClose() : setConfirming(false)}>{reportSaved ? 'Continuar luego desde Mi stock' : 'Volver al informe'}</button><button type="button" title="Guardá los adjuntos pendientes y luego registrá el informe y el estado del servicio." className="primary" disabled={saving || !valid && !reportSaved} onClick={save}>{saving ? 'Guardando…' : reportSaved ? 'Reintentar rendición' : 'Sí, confirmar estado'}</button></div></section></div>}
     {discarding && <div className="modal-layer technician-report-discard"><section className="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="Informe sin guardar"><h2>Informe sin guardar</h2><p>El informe y los adjuntos pendientes todavía no se guardaron. ¿Querés seguir editando o descartarlos? Las fotos ya guardadas se conservan.</p><div className="confirm-actions"><button type="button" title="Conservá todos los datos y adjuntos pendientes para continuar preparando el informe." className="secondary" onClick={() => setDiscarding(false)}>Seguir editando</button><button type="button" title="Descartá este borrador y los adjuntos pendientes; las fotos ya guardadas se conservan." className="danger-button" onClick={() => { onPendingAttachmentsChange([]); onClose() }}>Descartar informe</button></div></section></div>}
   </>
 }

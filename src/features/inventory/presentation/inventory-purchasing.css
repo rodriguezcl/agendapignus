@@ -1,0 +1,10 @@
+.inventory-purchasing .pending-materials-list table { table-layout: auto; }
+.inventory-order-receipt, .inventory-order-form, .inventory-order-form label { display: grid; gap: .65rem; }
+.inventory-order-receipt { justify-items: start; }
+.inventory-order-form { gap: 1rem; }
+.inventory-receipt-filter { display: inline-flex; align-items: center; gap: .55rem; margin-top: 1rem; }
+.inventory-receipt-filter input[type=checkbox] { width: 1rem; height: 1rem; min-height: 1rem; }
+@media (min-width: 761px) {
+  .inventory-purchasing .pending-materials-list { overflow-x: auto; }
+  .inventory-purchasing .pending-materials-list table { min-width: 46rem; }
+}

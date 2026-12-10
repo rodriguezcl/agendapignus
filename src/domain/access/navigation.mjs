@@ -19,6 +19,8 @@ export const NAVIGATION_ITEMS = [
   ['tickets', 'check', 'operation'],
   ['budgets', 'audit', 'operation'],
   ['myServices', 'tools', 'operation'],
+  ['myStock', 'package', 'operation'],
+  ['myReturns', 'history', 'operation'],
   ['accounts', 'accounts', 'customers'],
   ['cctv', 'cctv', 'customers'],
   ['forms', 'audit', 'customers'],
@@ -35,7 +37,7 @@ export const NAVIGATION_ITEMS = [
 ].map(([id, icon, section]) => ({
   id,
   icon,
-  label: id === 'products' ? 'Productos' : id === 'myServices' ? 'Mis servicios' : id === 'help' ? 'Centro de ayuda' : id === OPERATIONAL_PLANNING_ID ? OPERATIONAL_PLANNING_LABEL : MODULES.find(([moduleId]) => moduleId === id)[1],
+  label: ({ products: 'Inventario', myStock: 'Mi stock', myReturns: 'Mis devoluciones', myServices: 'Mis servicios', help: 'Centro de ayuda', [OPERATIONAL_PLANNING_ID]: OPERATIONAL_PLANNING_LABEL })[id] || MODULES.find(([moduleId]) => moduleId === id)[1],
   ...sections[section]
 }))
 
