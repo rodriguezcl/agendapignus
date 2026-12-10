@@ -126,8 +126,7 @@ export function HistoricalServiceFields({ pastService }) {
         ['Servicio', serviceTypesLabel(pastService)], ['Estado', pastService.technicalStatus || pastService.status],
         ['Hora', pastService.time || pastService.scheduledTime], ['Tiempo estimado', pastService.estimatedMinutes ? `${pastService.estimatedMinutes} minutos` : ''],
         ['Equipo', pastService.team], ['Técnicos asignados', pastService.technicians?.join(' / ')],
-        ...(sale.canAssignSaleAgent(pastService) ? [['Agente', pastService.saleAgentName]] : []),
-        ...(sale.isAlarmInstallationSale(pastService) ? [['Recurso', sale.SALE_RESOURCES[pastService.saleResource]]] : [])
+        ...(sale.isInstallationSale(pastService) ? [['Agente', pastService.saleAgentName], ['Recurso', sale.SALE_RESOURCES[pastService.saleResource]]] : [])
       ]],
       ['Ubicación y contacto', [
         [addressChange.isAddressChange(pastService) ? 'Domicilio actual' : 'Dirección', pastService.address], ...(addressChange.isAddressChange(pastService) ? [['Domicilio nuevo', pastService.newAddress]] : []), ['Contacto', pastService.phone], ['Ubicación de la instalación', pastService.installationZone]

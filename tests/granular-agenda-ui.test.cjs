@@ -52,12 +52,12 @@ test('el editor de ventas conserva al agente histórico y permite elegir el orig
   assert.match(html, /value="former"[^>]*selected[^>]*>Clara \(asignado anteriormente\)/)
   assert.match(html, /value="agent_source"[^>]*selected[^>]*>Fuente propia del agente/)
   assert.match(render('InstallationSaleSummary', planning, { record }), /Agente.*Clara.*Recurso.*Fuente propia del agente/)
-  const otherService = { ...record, service: 'Reinstalación de alarma' }
   for (const component of ['InstallationSaleSummary', 'InstallationSaleFields']) {
-    const other = render(component, planning, { record: otherService, agents, onChange: noop })
-    assert.match(other, /Agente.*Clara/)
-    assert.doesNotMatch(other, /Recurso/)
-    assert.equal(render(component, planning, { record: { ...otherService, vehicleControl: true }, agents, onChange: noop }), '')
+    const cameras = { ...record, service: 'Instalación de cámaras' }
+    assert.match(render(component, planning, { record: cameras, agents, onChange: noop }), /Agente.*Clara.*Recurso.*Fuente propia del agente/)
+    for (const service of ['Reinstalación de alarma', 'Service de alarma', 'Adicional de alarma']) {
+      assert.equal(render(component, planning, { record: { ...record, service }, agents, onChange: noop }), '')
+    }
   }
   const { saleAgentId, saleAgentName, saleResource } = record
   const patch = { saleAgentId, saleAgentName, saleResource }

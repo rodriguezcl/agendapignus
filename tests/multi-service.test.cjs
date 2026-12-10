@@ -2,16 +2,20 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { validateServiceTypes } = require('../api/_lib/multi-service.cjs')
 const catalog = [{ id: 1, name: 'Instalación de alarma', code: 'alarm-installation' }, { id: 2, name: 'Instalación de cámaras' }, { id: 3, name: 'Service de cerco eléctrico' }]
-test('el agente permanece al cambiar tipos y se limpia solo el recurso al retirar la instalación de alarma', async () => {
+test('ambos datos de venta se conservan entre instalaciones y se limpian al retirar la última instalación', async () => {
   const { multiServicePatch } = await import('../src/domain/services/multi-service.mjs')
   const { applicableServiceExtras } = await import('../src/features/services/application/service-fields.mjs')
   const sale = { saleAgentId: '2', saleAgentName: 'Ana', saleResource: 'pignus_prospect' }
   const mixed = { ...sale, ...multiServicePatch(sale, ['2', '1'], catalog) }
   assert.equal(applicableServiceExtras(mixed, catalog[0]).saleAgentName, 'Ana')
   const cameras = { ...mixed, ...multiServicePatch(mixed, ['2'], catalog) }
-  assert.equal(cameras.saleResource, '')
+  assert.equal(cameras.saleResource, 'pignus_prospect')
   assert.equal(cameras.saleAgentId, '2')
   assert.equal(applicableServiceExtras(cameras, catalog[1]).saleAgentName, 'Ana')
+  const repair = multiServicePatch(cameras, ['3'], catalog)
+  assert.equal(repair.saleAgentId, '')
+  assert.equal(repair.saleAgentName, '')
+  assert.equal(repair.saleResource, '')
   assert.equal(Object.hasOwn(multiServicePatch({}, ['2'], catalog), 'saleAgentId'), false)
 })
 test('multiple types share one duration and preserve legacy single-type records', async () => {

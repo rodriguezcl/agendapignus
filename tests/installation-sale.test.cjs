@@ -37,27 +37,26 @@ test('una instalación mixta acepta el cierre por otro colaborador y sincroniza 
   snapshots(normalizeStateForSave(cleared, kept)).forEach(record => assert.deepEqual(saleFields(record), { saleAgentId: '', saleResource: 'agent_source' }))
   const changedType = structuredClone(saved)
   for (const record of snapshots(changedType)) delete record.serviceTypes
-  snapshots(normalizeStateForSave(changedType, saved)).forEach(record => assert.deepEqual(saleFields(record), { saleAgentId: 'two', saleAgentName: 'two Técnico' }))
+  snapshots(normalizeStateForSave(changedType, saved)).forEach(record => assert.deepEqual(saleFields(record), {}))
 })
 
-test('un servicio común admite agente, conserva el nombre histórico y excluye el recurso y los controles de vehículo', () => {
+test('solo las instalaciones admiten ambos datos de venta', () => {
   const { applyHistorySale } = require('../api/_lib/installation-sale.cjs')
   const prior = fixture(), input = structuredClone(prior)
   input.employees[1].canBeSalesAgent = true
   Object.assign(input.history[0], { ...source, saleAgentName: 'Nombre indicado por el navegador' })
   const saved = normalizeStateForSave(input, prior)
-  const seller = { saleAgentId: 'two', saleAgentName: 'two Técnico' }
   validateState(saved, prior)
-  for (const record of snapshots(saved)) assert.deepEqual(saleFields(record), seller)
-  saved.employees[1].canBeSalesAgent = false
-  const edited = applyHistorySale({ ...saved.history[0], saleAgentName: 'Otra persona', saleResource: 'agent_source' }, saved.history[0], saved)
-  assert.deepEqual(saleFields(edited), seller)
-  const internal = { ...edited, serviceId: 'vehicle-weekly-control', service: 'Control semanal de vehículo' }
-  assert.deepEqual(saleFields(applyHistorySale(internal, edited, saved)), {})
-  assert.throws(() => applyHistorySale({ ...edited, saleAgentId: 'one' }, saved.history[0], saved), { statusCode: 400 })
+  for (const record of snapshots(saved)) assert.deepEqual(saleFields(record), {})
+  for (const service of ['Instalación de cámaras', 'Instalación de cerco eléctrico', 'Reinstalación de alarma', 'Service de alarma']) {
+    const record = applyHistorySale({ service, ...source }, null, saved)
+    assert.deepEqual(saleFields(record), service.startsWith('Instalación de ') ? source : {})
+  }
+  const legacy = { ...saved.history[0], saleAgentId: 'two', saleAgentName: 'two Técnico', status: 'Completado' }
+  assert.deepEqual(saleFields(applyHistorySale({ ...legacy }, legacy, saved)), saleFields(legacy))
 })
 
-test('corregir la categoría de una instalación completada conserva el agente y archiva el recurso original', async () => {
+test('corregir una instalación completada a otro tipo archiva ambos datos de venta', async () => {
   const { prepareCategoryCorrection } = require('../api/_lib/category-correction.cjs')
   const { correctServiceCategory } = await import('../src/domain/history/category-correction.mjs')
   const state = installation()
@@ -65,9 +64,9 @@ test('corregir la categoría de una instalación completada conserva el agente y
   const { after, state: result } = await prepareCategoryCorrection(state, {
     recordId: 'work', base: state.history[0], serviceIds: ['s'], reason: 'Corrección del servicio realizado.'
   }, { id: 'admin', roleCode: 'administrator' }, correctServiceCategory)
-  for (const record of snapshots(result)) assert.deepEqual(saleFields(record), { saleAgentId: 'two', saleAgentName: 'two Técnico' })
-  assert.equal(after.categoryCorrections[0].before.saleResource, 'pignus_prospect')
-  assert.throws(() => assertCompletedServiceChange(after, { ...after, saleAgentId: '' }, { categoryCorrection: true }), { code: 'COMPLETED_SERVICE_LOCKED' })
+  for (const record of snapshots(result)) assert.deepEqual(saleFields(record), {})
+  assert.deepEqual(saleFields(after.categoryCorrections[0].before), source)
+  assert.throws(() => assertCompletedServiceChange(after, { ...after, saleAgentId: 'two' }, { categoryCorrection: true }), { code: 'COMPLETED_SERVICE_LOCKED' })
 })
 
 test('el servidor exige un agente activo habilitado y un recurso válido, detecta conflictos y protege informes cerrados', () => {

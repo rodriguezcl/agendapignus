@@ -4,14 +4,14 @@ import AlphabeticalSelect from '../../../presentation/components/forms/Alphabeti
 import './installation-sale-fields.css'
 
 export function InstallationSaleSummary({ record, services }) {
-  if (!sale.canAssignSaleAgent(record)) return null
+  if (!sale.isInstallationSale(record, services)) return null
   const [agent, resource] = sale.saleReportColumns(record)
   return <><div><b>Agente</b><span>{agent}</span></div>
-    {sale.isAlarmInstallationSale(record, services) && <div><b>Recurso</b><span>{resource}</span></div>}</>
+    <div><b>Recurso</b><span>{resource}</span></div></>
 }
 
 export default function InstallationSaleFields({ record, services, agents = [], installationReservation = false, disabled = false, onChange }) {
-  if (!installationReservation && !sale.canAssignSaleAgent(record)) return null
+  if (!installationReservation && !sale.isInstallationSale(record, services)) return null
   const agentId = String(record.saleAgentId ?? '')
   const currentAvailable = agents.some(agent => String(agent.id) === agentId)
   return <div className="installation-sale-fields">
@@ -28,11 +28,11 @@ export default function InstallationSaleFields({ record, services, agents = [], 
       </AlphabeticalSelect>
       {!agents.length && !disabled && <small>No hay colaboradores habilitados como agentes de ventas.</small>}
     </label>
-    {(installationReservation || sale.isAlarmInstallationSale(record, services)) && <label>Recurso
+    <label>Recurso
       <AlphabeticalSelect aria-label="Recurso" value={record.saleResource || ''} disabled={disabled} onChange={event => onChange({ saleResource: event.target.value })}>
         <option value="">Seleccionar origen de la venta</option>
         {Object.entries(sale.SALE_RESOURCES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </AlphabeticalSelect>
-    </label>}
+    </label>
   </div>
 }

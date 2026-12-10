@@ -1,9 +1,9 @@
-const { SALE_FIELDS, SALE_RESOURCES, canAssignSaleAgent, isAlarmInstallationSale } = require('../../shared/installation-sale.cjs')
+const { SALE_FIELDS, SALE_RESOURCES, hasInstallationSale, saleFields } = require('../../shared/installation-sale.cjs')
 const invalid = message => { throw Object.assign(new Error(message), { statusCode: 400 }) }
 
 // On a retry or an unrelated edit the previously recorded name stays with the
 // sale, even if the collaborator has since been renamed or left the company.
-function resolveSaleFields(input, previous, employees, withResource) {
+function resolveSaleFields(input, previous, employees) {
   const agentId = Object.hasOwn(input, 'saleAgentId') ? input.saleAgentId : previous?.saleAgentId
   const resource = Object.hasOwn(input, 'saleResource') ? input.saleResource : previous?.saleResource
   const result = {}
@@ -23,18 +23,18 @@ function resolveSaleFields(input, previous, employees, withResource) {
     // normalization against the same base must not restore a cleared seller.
     result.saleAgentId = ''
   }
-  if (withResource && resource != null && resource !== '') {
+  if (resource != null && resource !== '') {
     if (typeof resource !== 'string' || !Object.hasOwn(SALE_RESOURCES, resource)) invalid('Elegí un recurso válido para la venta de la instalación.')
     result.saleResource = resource
-  } else if (withResource && previous?.saleResource != null) result.saleResource = ''
+  } else if (previous?.saleResource != null) result.saleResource = ''
   return result
 }
 
 // History is listed first and identifies the service even for older cards
 // which have a taskId but lack their generated historyId.
 const hasSaleFields = item => item != null && (item.saleAgentId !== undefined || item.saleAgentName !== undefined || item.saleResource !== undefined)
-const includesSale = (record, services) => isAlarmInstallationSale(record, services) ||
-  record.workCompletion?.items?.length && isAlarmInstallationSale({ serviceTypes: record.workCompletion.items }, services)
+// Keep previously saved commercial data on non-installations during unrelated saves.
+const priorNonInstallationFields = (record, services) => hasInstallationSale(record, services) ? {} : saleFields(record)
 function setFields(copy, fields) {
   for (const field of SALE_FIELDS) {
     if (Object.hasOwn(fields, field)) copy[field] = fields[field]
@@ -45,7 +45,9 @@ function setFields(copy, fields) {
 
 function applyHistorySale(next, previous, state) {
   if (!hasSaleFields(next) && !hasSaleFields(previous)) return next
-  return setFields(next, canAssignSaleAgent(next) ? resolveSaleFields(next, previous, state.employees, includesSale(next, state.services)) : {})
+  return setFields(next, hasInstallationSale(next, state.services)
+    ? resolveSaleFields(next, previous, state.employees)
+    : priorNonInstallationFields(previous, state.services))
 }
 
 const planHasSale = plan => plan?.teams?.some(team => team.tasks?.some(hasSaleFields))
@@ -94,20 +96,19 @@ function applyInstallationSales(state, previous) {
     // including the saved name of an agent who is no longer selectable.
     const before = old.get(key)?.[0] || (record.serviceJourney && old.get('history:' + record.serviceJourney.id)?.[0])
     if (!before && !copies.some(hasSaleFields)) continue
-    let fields = {}
+    let fields = priorNonInstallationFields(before, previous?.services)
     // Partial technical completion can narrow serviceTypes to completed work;
     // the original sale still belongs to the alarm installation in the report.
-    if (canAssignSaleAgent(record)) {
+    if (hasInstallationSale(record, state.services)) {
       const edited = {}
-      const withResource = includesSale(record, state.services)
-      for (const field of withResource ? ['saleAgentId', 'saleResource'] : ['saleAgentId']) {
+      for (const field of ['saleAgentId', 'saleResource']) {
         const changes = copies.filter(copy => Object.hasOwn(copy, field) && (copy[field] ?? '') !== (before?.[field] ?? ''))
         if (!changes.length) continue
         const value = changes[0][field]
         if (changes.some(copy => copy[field] !== value)) throw Object.assign(new Error('Los datos de venta de la agenda y el historial difieren. Volvé a abrir el servicio.'), { statusCode: 409 })
         edited[field] = value
       }
-      fields = resolveSaleFields(edited, before, state.employees || [], withResource)
+      fields = resolveSaleFields(edited, before, state.employees || [])
     }
     // The caller supplies the detached proposal. Never mutate the prior state.
     for (const copy of copies) setFields(copy, fields)

@@ -27,6 +27,8 @@ export function correctServiceCategory(state, input, user, now = new Date().toIS
     before: { serviceId: before.serviceId ?? '', service: before.service ?? '', serviceTypes: serviceTypesFor(before), ...installationSale.saleFields(before) },
     after: { serviceId, service, serviceTypes }
   }] }
-  if (!installationSale.isAlarmInstallationSale(after, state.services)) delete after.saleResource
+  if (!installationSale.isInstallationSale(after, state.services)) {
+    for (const field of installationSale.SALE_FIELDS) delete after[field]
+  }
   return { before, after, state: { ...state, history: state.history.map(record => record === before ? after : record) } }
 }
