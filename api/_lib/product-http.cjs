@@ -15,6 +15,7 @@ async function productRequest({ connection, kind, method, route, user, query = {
   if (route === '/products' && method === 'GET') return { body: { overrides: await store.list(), canManage } }
   if (route === '/products' && method === 'POST') {
     if (input?.action === 'setActive') return { body: { products: await store.setActive(input, user.id) } }
+    if (input?.action === 'linkBarcode') return { body: { product: await store.linkBarcode(input, user.id) } }
     return { body: { product: await store.update(input, user.id) } }
   }
   if (route === '/products/photo' && method === 'GET') return { file: await store.photo(query.id) }

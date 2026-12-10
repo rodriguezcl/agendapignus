@@ -37,6 +37,9 @@ export function createCatalogStore(request = requestJson) {
         if (!confirmed) throw new Error('No se recibió la confirmación de todos los productos.')
       } else {
         if (!result.product?.id) throw new Error('No se recibió la confirmación del producto.')
+        if (command.action === 'linkBarcode' && (result.product.id !== command.id || result.product.barcode !== command.barcode.trim())) {
+          throw new Error('No se recibió la confirmación del código de barras para el producto elegido.')
+        }
         saved = [result.product]
       }
     } catch (error) {
@@ -48,18 +51,22 @@ export function createCatalogStore(request = requestJson) {
       throw error
     }
     // A read started before the write may still return the preceding version.
+    const needsRefresh = command.action !== 'linkBarcode' || pendingRead || snapshot.loading || snapshot.error
     generation++
     pendingRead = undefined
     for (const product of saved) {
       if ((overrides.get(product.id)?.version ?? 0) <= product.version) overrides.set(product.id, product)
     }
     update({ products: catalog.mergeCatalog([...overrides.values()]), error: '' })
-    void refresh()
+    if (needsRefresh) void refresh()
     return saved
   }
   async function saveProduct(command) {
     const [saved] = await write(command, false)
     return saved
+  }
+  function linkBarcode({ id, expectedVersion, barcode }) {
+    return saveProduct({ action: 'linkBarcode', id, expectedVersion, barcode })
   }
   function setProductsActive(items, active) {
     return write({ action: 'setActive', items, active }, true)
@@ -75,5 +82,5 @@ export function createCatalogStore(request = requestJson) {
       if (!listeners.size) window.removeEventListener('focus', refresh)
     }
   }
-  return { getSnapshot: () => snapshot, subscribe, refresh, saveProduct, setProductsActive }
+  return { getSnapshot: () => snapshot, subscribe, refresh, saveProduct, setProductsActive, linkBarcode }
 }

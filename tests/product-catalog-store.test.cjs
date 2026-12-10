@@ -171,6 +171,35 @@ test('un código de barras vinculado se conserva al guardar, recargar y buscar e
   assert.equal(store.getSnapshot().products.find(row => row.id === original.id).barcode, '')
 })
 
+test('la carga inicial guarda solo la referencia y el código y verifica qué vínculo confirmó el servidor', async () => {
+  const { createCatalogStore } = await import('../src/features/products/application/catalog-store.mjs')
+  const [first, second] = baseProducts
+  const barcode = '0022-aB'
+  const saved = { ...first, version: 1, barcode }
+  let reply = saved
+  let reads = 0
+  const commands = []
+  const store = createCatalogStore(async (url, options) => {
+    if (options.method === 'POST') {
+      commands.push(JSON.parse(options.body))
+      return { product: reply }
+    }
+    reads++
+    return { overrides: [], canManage: true }
+  })
+  await store.refresh()
+  const command = { id: first.id, expectedVersion: first.version, barcode }
+  assert.equal(await store.linkBarcode({ ...command, product: first }), saved)
+  assert.deepEqual(commands, [{ action: 'linkBarcode', ...command }])
+  assert.equal(store.getSnapshot().products.find(product => product.id === first.id), saved)
+  assert.equal(reads, 1, 'No es necesario volver a consultar todo el catálogo entre escaneos')
+  const secondCommand = { id: second.id, expectedVersion: second.version, barcode: '0003' }
+  for (reply of [{ ...saved, barcode: secondCommand.barcode }, { ...second, barcode }]) {
+    await assert.rejects(store.linkBarcode(secondCommand), /confirmación del código de barras/)
+  }
+  assert.equal(store.getSnapshot().products.find(product => product.id === second.id), second)
+})
+
 test('la selección cambia de estado en una sola solicitud y el catálogo comparte todos los cambios', async () => {
   const { createCatalogStore } = await import('../src/features/products/application/catalog-store.mjs')
   const originals = baseProducts.slice(0, 2)

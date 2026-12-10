@@ -30,7 +30,28 @@
   font: inherit;
   font-weight: 400;
 }
-.products-toolbar > button { min-height: 44px; }
+.products-catalog-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.products-catalog-actions > button { min-height: 44px; }
+.initial-barcode-entry { display: grid; gap: 16px; min-width: 0; }
+.initial-barcode-entry p { margin: 0; }
+.initial-barcode-value { padding: 12px; background: var(--ap-surface-alt); border-radius: 6px; overflow-wrap: anywhere; }
+.initial-barcode-value strong { margin-inline-start: 6px; }
+.initial-barcode-search { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.initial-barcode-search input {
+  padding: 10px 12px; min-height: 44px; min-width: 0; width: 100%; border: 1px solid var(--ap-border);
+  border-radius: 6px; background: var(--ap-surface); color: var(--ap-text); font: inherit; font-weight: 400;
+}
+.initial-barcode-choices { margin: 0; padding: 0; border: 0; min-width: 0; }
+.initial-barcode-choices legend { margin-bottom: 8px; font-size: 13px; font-weight: 600; }
+.initial-barcode-results { display: grid; max-height: min(34dvh, 280px); overflow-y: auto; border: 1px solid var(--ap-border); border-radius: 6px; }
+.initial-barcode-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+.initial-barcode-choice + .initial-barcode-choice { border-top: 1px solid var(--ap-border); }
+.initial-barcode-choice:has(:checked) { background: var(--ap-surface-alt); }
+.initial-barcode-choice span { display: grid; overflow-wrap: anywhere; }
+.initial-barcode-choice small { color: var(--ap-muted); }
+.initial-barcode-manual summary { cursor: pointer; }
+.initial-barcode-manual form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.initial-barcode-manual label { flex: 1 1 180px; }
 .products-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--ap-border);
@@ -167,5 +188,6 @@
 @media (max-width: 540px) {
   .products-form > fieldset, .products-details { grid-template-columns: 1fr; }
   .products-toolbar label:first-child { flex-basis: 100%; }
-  .products-toolbar > button { margin-left: auto; }
+  .products-catalog-actions { width: 100%; }
+  .products-catalog-actions > button { flex: 1 1 auto; }
 }

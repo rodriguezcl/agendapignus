@@ -62,6 +62,43 @@ async function setup(engine) {
 }
 
 for (const engine of ['sqlite', 'postgres']) {
+  test('Productos ' + engine + ': carga inicial de códigos sin reemplazar vínculos ni otros datos', async t => {
+    const api = await setup(engine)
+    t.after(api.close)
+    const custom = await api.update({ id: newId(), expectedVersion: 0, product: editable, photo: png })
+    const link = (item, barcode) => ({ action: 'linkBarcode', id: item.id, expectedVersion: item.version, barcode })
+    const barcode = '0001-aB.23'
+    const command = link(custom, ' ' + barcode + ' ')
+    for (const user of [tech, planner, supervisor, { ...admin, status: 'Inactivo' }]) {
+      await assert.rejects(api.update(command, user), { statusCode: 403 })
+    }
+    for (const invalid of [undefined, null, 123, ' ', 'a'.repeat(129)]) {
+      await assert.rejects(api.update(link(custom, invalid)), { statusCode: 400 })
+    }
+    await assert.rejects(api.update({ ...command, id: newId(), expectedVersion: 0 }), { code: 'PRODUCT_NOT_FOUND' })
+    await assert.rejects(api.update({ ...command, expectedVersion: 0 }), { code: 'PRODUCT_VERSION_CONFLICT' })
+    const saved = await api.update({ ...command, product: { active: false, description: 'otro valor' } })
+    assert.deepEqual(saved, { ...custom, barcode, version: custom.version + 1 })
+    assert.deepEqual(await api.update(command), saved)
+    assert.deepEqual(await api.update(link(saved, barcode)), saved)
+    assert.deepEqual((await api.photo(custom.id)).data, Buffer.from(png.contentBase64, 'base64'))
+    await assert.rejects(api.update(link(saved, 'otro')), { code: 'PRODUCT_BARCODE_ALREADY_LINKED' })
+    await api.setActive([{ id: saved.id, expectedVersion: saved.version }], false)
+    const [first, second, third] = baseProducts
+    await assert.rejects(api.update(link(first, barcode)), { code: 'PRODUCT_BARCODE_DUPLICATE' })
+    const [inactive] = await api.setActive([{ id: third.id, expectedVersion: third.version }], false)
+    await assert.rejects(api.update(link(inactive, 'otro')), { code: 'PRODUCT_INACTIVE' })
+
+    const racingCode = '0002-Z'
+    const results = await Promise.allSettled([
+      api.update(link(first, racingCode)),
+      api.update({ id: second.id, expectedVersion: second.version, product: { ...second, barcode: racingCode } }),
+    ])
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1)
+    assert.equal(results.find(result => result.status === 'rejected').reason.code, 'PRODUCT_BARCODE_DUPLICATE')
+    assert.equal((await api.serviceOverrides()).filter(row => row.barcode === racingCode).length, 1)
+  })
+
   test('Productos ' + engine + ': el código de barras se vincula a un solo artículo y se conserva al usar un cliente anterior', async t => {
     const api = await setup(engine)
     t.after(api.close)

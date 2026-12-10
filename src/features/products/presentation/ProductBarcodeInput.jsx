@@ -3,14 +3,14 @@ import Icon from '../../../components/ui/Icon.jsx'
 import { startProductBarcodeCamera } from '../../../infrastructure/media/product-barcode-camera.mjs'
 import './product-barcode.css'
 
-export default function ProductBarcodeInput({ onScan, disabled = false, autoFocus = false, single = false }) {
+export default function ProductBarcodeInput({ onScan, disabled = false, autoFocus = false, single = false, initiallyOpen = false }) {
   const video = useRef(null)
   const scan = useRef(onScan)
   scan.current = onScan
   const lastSeen = useRef('')
   const lastAccepted = useRef(null)
-  const [open, setOpen] = useState(false)
-  const [starting, setStarting] = useState(false)
+  const [open, setOpen] = useState(initiallyOpen && !disabled)
+  const [starting, setStarting] = useState(initiallyOpen && !disabled)
   const [feedback, setFeedback] = useState(null)
 
   useEffect(() => {

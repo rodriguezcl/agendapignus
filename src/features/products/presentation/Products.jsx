@@ -8,6 +8,7 @@ import { useProductCatalog } from '../application/useProductCatalog.mjs'
 import { productName, productType } from '../domain/product-name.mjs'
 import { indexProducts, productBrands, productFilterOptions, productSearchWords } from '../domain/product-search.mjs'
 import ProductForm, { ReferencePhoto } from './ProductForm.jsx'
+import InitialBarcodeEntry from './InitialBarcodeEntry.jsx'
 import './products.css'
 
 const { EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS } = schema
@@ -90,7 +91,7 @@ function ProductsPagination({ total, page, size, onPage, onSize }) {
 }
 
 export default function Products({ inventoryStock, stockError, catalogRef, onStockDetails, onCatalogChange }) {
-  const { products: catalog, loading, error, refresh, canManage, saveProduct, setProductsActive } = useProductCatalog()
+  const { products: catalog, loading, error, refresh, canManage, saveProduct, setProductsActive, linkBarcode } = useProductCatalog()
   const products = loading || error ? emptyProducts : catalog
   useImperativeHandle(catalogRef, () => ({ refresh }), [refresh])
   const [filters, setFilters] = useState(defaultFilters)
@@ -192,7 +193,12 @@ export default function Products({ inventoryStock, stockError, catalogRef, onSto
         {options.states.has('inactive') && <option value="inactive">De baja</option>}
         <option value="all">Todos</option>
       </AlphabeticalSelect></label>
-      {authorized && <button type="button" className="primary" disabled={loading} onClick={newProduct}><Icon name="plus" size={16} />Nuevo producto</button>}
+      {authorized && <div className="products-catalog-actions">
+        {onStockDetails && <button type="button" className="secondary" disabled={loading} onClick={() => openDialog('initial-barcodes')}>
+          <Icon name="camera" size={16} />Carga inicial de códigos
+        </button>}
+        <button type="button" className="primary" disabled={loading} onClick={newProduct}><Icon name="plus" size={16} />Nuevo producto</button>
+      </div>}
     </div>
     {error ? <div className="products-feedback"><p role="alert" className="products-error">{error.message || String(error)}</p>
       <button type="button" className="secondary" onClick={() => refresh()} disabled={loading}>Volver a intentar</button>
@@ -246,6 +252,8 @@ export default function Products({ inventoryStock, stockError, catalogRef, onSto
         onSize={number => { setSize(number); setPage(1) }} />}
     </>}
     {dialog?.action === 'view' && <ProductDetails product={dialog.product} onClose={close} />}
+    {canManage && dialog?.action === 'initial-barcodes' &&
+      <InitialBarcodeEntry index={index} catalogError={error} refresh={refresh} linkBarcode={linkBarcode} onClose={close} />}
     {canManage && (dialog?.action === 'edit' || dialog?.action === 'create') &&
       <ProductForm key={dialog.product.id} initial={dialog.product} isNew={dialog.action === 'create'} brands={productBrands(products)} onClose={close} onSave={save} />}
     {canManage && dialog?.action === 'status' && <StatusDialog products={dialog.targets} active={dialog.active} onSave={saveStatus} onClose={close} />}

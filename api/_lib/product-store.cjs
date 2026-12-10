@@ -41,6 +41,11 @@ function validateReference(id, expectedVersion) {
 function assertVersion(product, expectedVersion) {
   if (expectedVersion !== (product?.version ?? 0)) fail('El producto cambió desde otra sesión. Actualizá el catálogo para revisar los cambios.', 409, 'PRODUCT_VERSION_CONFLICT')
 }
+function assertBarcodeAvailable(overrides, id, barcode) {
+  if (!barcode) return
+  const owner = overrides.find(item => item.id !== id && item.barcode === barcode)
+  if (owner) fail('Este código de barras ya está vinculado al producto ' + owner.model + '.', 409, 'PRODUCT_BARCODE_DUPLICATE')
+}
 function prepare(input, actorId) {
   const { id, expectedVersion, product } = input || {}
   validateReference(id, expectedVersion)
@@ -86,10 +91,7 @@ function nextProduct(command, rows) {
   }
   // Older clients omit barcode when editing the rest of the product.
   const barcode = fields.barcode ?? current?.barcode ?? ''
-  if (barcode) {
-    const owner = overrides.find(item => item.id !== id && item.barcode === barcode)
-    if (owner) fail('Este código de barras ya está vinculado al producto ' + owner.model + '.', 409, 'PRODUCT_BARCODE_DUPLICATE')
-  }
+  assertBarcodeAvailable(overrides, id, barcode)
   const image = photo ? '/api/products/photo?id=' + encodeURIComponent(id) + '&v=' + photo.digest : current.image
   const product = { id, ...fields, barcode, image, caption: photo ? '' : current.caption, version: version + 1 }
   return { product, values: [id, JSON.stringify(product), hash, photo?.mimeType ?? null, photo?.data ?? null] }
@@ -185,11 +187,31 @@ function createProductStore({ db, sql }) {
     const [product] = await write(rows => [nextProduct(command, rows)])
     return product
   }
+  async function linkBarcode({ id, expectedVersion, barcode: inputCode }, actorId) {
+    validateReference(id, expectedVersion)
+    const barcode = field(inputCode, 'código de barras', MAX_BARCODE_LENGTH)
+    if (!barcode) fail('Ingresá el código de barras que querés vincular.')
+    const hash = createHash('sha256').update(JSON.stringify(['linkBarcode', actorId, id, expectedVersion, barcode])).digest('hex')
+    const [saved] = await write(rows => {
+      const overrides = parseMetadata(rows)
+      const current = mergeCatalog(overrides).find(product => product.id === id)
+      if (!current) fail('El producto de referencia no existe.', 404, 'PRODUCT_NOT_FOUND')
+      if (rows.find(row => row.id === id)?.last_request === hash) return [{ product: current }]
+      assertVersion(current, expectedVersion)
+      if (!current.active) fail('El producto está inactivo. Elegí un producto activo.', 409, 'PRODUCT_INACTIVE')
+      if (current.barcode === barcode) return [{ product: current }]
+      if (current.barcode) fail('El producto ya tiene otro código de barras vinculado.', 409, 'PRODUCT_BARCODE_ALREADY_LINKED')
+      assertBarcodeAvailable(overrides, id, barcode)
+      const product = { ...current, barcode, version: expectedVersion + 1 }
+      return [{ product, values: [id, JSON.stringify(product), hash, null, null] }]
+    })
+    return saved
+  }
   async function setActive(input, actorId) {
     const commands = prepareStatusChange(input, actorId)
     return write(rows => nextStatuses(commands, rows))
   }
-  return { list, photo, update, setActive }
+  return { list, photo, update, setActive, linkBarcode }
 }
 
 module.exports = { createProductStore, sqliteProductOverrides, postgresProductOverrides }
