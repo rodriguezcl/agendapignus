@@ -16,6 +16,7 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
   await store.syncLegacy(state)
   if (route === '/tickets/attachments' && method === 'GET') {
     const file = await store.attachment(user, state, { id: query.id, attachmentId: query.attachmentId })
+    if (query.preview === '1' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimeType)) file.inlinePreview = true
     return { file }
   }
   if (route === '/tickets/config') {
@@ -33,6 +34,6 @@ function ticketError(error) {
 }
 function attachmentHeaders(file) {
   const name = file.fileName || file.name || 'adjunto'
-  return { 'Content-Type': file.mimeType || file.mime || 'application/octet-stream', 'Content-Disposition': `attachment; filename="adjunto"; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g, '%27')}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }
+  return { 'Content-Type': file.mimeType || file.mime || 'application/octet-stream', 'Content-Disposition': `${file.inlinePreview ? 'inline' : 'attachment'}; filename="adjunto"; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g, '%27')}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }
 }
 module.exports = { ticketRequest, ticketError, attachmentHeaders, storeFor }

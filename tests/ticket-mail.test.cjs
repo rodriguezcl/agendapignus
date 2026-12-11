@@ -48,6 +48,30 @@ test('parser conserva texto seguro, referencias y formato Ticket# sin renderizar
   assert.deepEqual(parsed.references, ['<older@example.test>', '<original@example.test>'])
 })
 
+test('el ticket conserva tablas, colores e imágenes del correo sin cargar imágenes externas al abrirlo', async () => {
+  const html = '<table><tr><td bgcolor="#112233"><b>Informe</b></td></tr></table><img src="cid:foto@correo"><img src="https://images.example.com/logo.png"><img data-inline-image="0"><form>descartar</form>'
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a39sAAAAASUVORK5CYII='
+  const raw = source('formatted', { type: 'multipart/related; boundary="foto"', text: [
+    '--foto', 'Content-Type: text/html; charset=utf-8', '', html,
+    '--foto', 'Content-Type: image/png; name="foto.png"', 'Content-ID: <foto@correo>',
+    'Content-Disposition: inline; filename="foto.png"', 'Content-Transfer-Encoding: base64', '', png, '--foto--'
+  ].join('\r\n') })
+  const f = fixture()
+  try {
+    const { ticketId } = await f.ticketStore.ingestMail(await parseTicketMail(raw))
+    const messages = f.db.prepare('SELECT data FROM pignus_ticket_entries WHERE ticket_id=?').all(ticketId).map(row => JSON.parse(row.data))
+    const message = messages.find(entry => entry.formattedBody)
+    assert.match(message.body, /Informe/)
+    assert.match(message.formattedBody, /<table>/)
+    assert.match(message.formattedBody, /background-color:\s*#112233/)
+    assert.match(message.formattedBody, /data-remote-image="https:\/\/images.example.com\/logo.png"/)
+    assert.equal(message.formattedBody.match(/data-inline-image="0"/g)?.length, 1)
+    assert.doesNotMatch(message.formattedBody, /\ssrc=|<form|descartar/)
+    assert.equal(message.attachments[0].data, png)
+    assert.equal(message.byId, 'email')
+  } finally { f.db.close() }
+})
+
 test('el mensaje sin Message-ID recibe una huella estable y no un identificador aleatorio', async () => {
   const raw = Buffer.from('From: person@example.test\r\nTo: support@example.test\r\nSubject: Consulta\r\n\r\nTexto')
   assert.equal((await parseTicketMail(raw)).messageId, (await parseTicketMail(raw)).messageId)

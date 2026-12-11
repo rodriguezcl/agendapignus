@@ -25,12 +25,14 @@ function safeUrl(value, image = false) {
   } catch { return '' }
 }
 
-function sanitizeSignatureHtml(value) {
+function sanitizeMailHtml(value, inlineImages) {
+  const inbound = Boolean(inlineImages)
   return sanitizeHtml(value, {
-    allowedTags: ['p', 'div', 'span', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'hr', 'ul', 'ol', 'li', 'font'],
+    allowedTags: ['p', 'div', 'span', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'hr', 'ul', 'ol', 'li', 'font',
+      ...(inbound ? ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'caption', 'sub', 'sup'] : [])],
     nonTextTags: ['script', 'style', 'textarea', 'option', 'noscript', 'svg', 'math', 'iframe', 'object', 'embed', 'template', 'form'],
     allowedAttributes: {
-      '*': ['style'], a: ['href', 'title', 'rel', 'target'], img: ['src', 'alt', 'title', 'width', 'height'],
+      '*': ['style'], a: ['href', 'title', 'rel', 'target'], img: ['alt', 'title', 'width', 'height', ...(inbound ? ['data-inline-image', 'data-remote-image'] : ['src'])],
       table: ['cellpadding', 'cellspacing', 'border', 'width', 'align'], td: ['colspan', 'rowspan', 'width', 'align', 'valign'], th: ['colspan', 'rowspan', 'width', 'align', 'valign'],
       font: ['color', 'face', 'size']
     },
@@ -54,7 +56,19 @@ function sanitizeSignatureHtml(value) {
         if (href) { attribs.href = href; attribs.rel = 'noopener noreferrer'; attribs.target = '_blank' }
         else { delete attribs.href; delete attribs.target; delete attribs.rel }
       }
-      if (tagName === 'img') { const src = safeUrl(attribs.src, true); if (src) attribs.src = src; else delete attribs.src }
+      if (inbound && color.test(attribs.bgcolor || '')) attribs.style = `background-color:${attribs.bgcolor};${attribs.style || ''}`
+      if (tagName === 'img') {
+        const src = safeUrl(attribs.src, true)
+        if (inbound) {
+          delete attribs['data-inline-image']
+          delete attribs['data-remote-image']
+          const cid = /^cid:(.+)$/i.exec(attribs.src || '')?.[1]
+          if (cid && inlineImages.has(cid)) attribs['data-inline-image'] = String(inlineImages.get(cid))
+          else if (src) attribs['data-remote-image'] = src
+          delete attribs.src
+        } else if (src) attribs.src = src
+        else delete attribs.src
+      }
       for (const key of ['width', 'height', 'colspan', 'rowspan', 'cellpadding', 'cellspacing', 'border']) if (attribs[key] && !/^\d{1,4}%?$/.test(attribs[key])) delete attribs[key]
       if (attribs.align && !/^(left|center|right)$/i.test(attribs.align)) delete attribs.align
       if (attribs.valign && !/^(top|middle|bottom|baseline)$/i.test(attribs.valign)) delete attribs.valign
@@ -65,8 +79,24 @@ function sanitizeSignatureHtml(value) {
       }
       return { tagName, attribs }
     } },
-    exclusiveFilter: frame => frame.tag === 'img' && !frame.attribs.src
+    exclusiveFilter: frame => frame.tag === 'img' && !(inbound ? frame.attribs['data-inline-image'] || frame.attribs['data-remote-image'] : frame.attribs.src)
   }).trim()
+}
+
+const sanitizeSignatureHtml = value => sanitizeMailHtml(value)
+
+function inboundMailHtml(parsed) {
+  const limit = 256000
+  if (typeof parsed.html !== 'string' || parsed.html.length > limit || !parsed.html) return ''
+  const inlineImages = new Map()
+  for (const [index, file] of (parsed.attachments || []).entries()) {
+    const cid = (file.contentId || '').replace(/^<|>$/g, '')
+    if (cid && file.contentType.startsWith('image/')) inlineImages.set(cid, index)
+  }
+  try {
+    const html = sanitizeMailHtml(parsed.html, inlineImages)
+    return html.length <= limit && (/<img\b/.test(html) || html.replace(/<[^>]*>/g, '').trim()) ? html : ''
+  } catch { return '' }
 }
 
 function normalizeSignature(input) {
@@ -94,4 +124,4 @@ function appendSignature(replyText, input) {
   return { text: [replyText, signature.text].filter(Boolean).join('\n\n'), html: `<div>${escaped}</div><br><div>${signature.html}</div>` }
 }
 
-module.exports = { MAX_SIGNATURE_HTML, MAX_SIGNATURE_TEXT, emptySignature, normalizeSignature, sanitizeSignatureHtml, appendSignature }
+module.exports = { MAX_SIGNATURE_HTML, MAX_SIGNATURE_TEXT, emptySignature, normalizeSignature, sanitizeSignatureHtml, appendSignature, inboundMailHtml }

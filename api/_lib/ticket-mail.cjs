@@ -79,17 +79,19 @@ function normalizedMail(parsed, { source, ownAddress, now = new Date().toISOStri
       }))).map(file => ({ id: file.id, name: file.fileName, mime: file.mimeType, bytes: file.byteSize, data: Buffer.from(file.data, 'base64') }))
     } catch { throw error('Los adjuntos requieren revisión antes de incorporar el mensaje.', 'MAIL_ATTACHMENT_REVIEW') }
   }
-  // Mailparser genera texto desde HTML. Nunca almacenamos HTML activo ni cargamos recursos remotos.
-  const text = String(parsed.text || '').replace(/\x00/g, '').slice(0, MAX_TEXT_LENGTH).trim()
+  const formattedBody = !loop && !automated && !bounce && require('./ticket-mail-signature.cjs').inboundMailHtml(parsed)
+  const plainBody = parsed.text?.trim() || (formattedBody ? require('html-to-text').convert(formattedBody, { wordwrap: false }) : '')
+  const text = plainBody.replace(/\x00/g, '').slice(0, MAX_TEXT_LENGTH).trim()
   const date = new Date(parsed.date || now)
   return {
     messageId: messageIds(parsed.messageId)[0] || `<sha256-${createHash('sha256').update(source || JSON.stringify([sender, subject, text, now])).digest('hex')}@agentec.invalid>`,
     inReplyTo: messageIds(parsed.inReplyTo).at(-1) || '', references: messageIds(parsed.references),
     sender, recipients: [...new Set(recipients)], subject, text: text || '(Mensaje sin texto)',
+    ...(formattedBody ? { formattedBody } : {}),
     receivedAt: Number.isNaN(date.getTime()) ? now : date.toISOString(),
     headerTicketNumbers: [...new Set([...subject.matchAll(/\bTicket#\s*(\d{1,30})\b/gi)].map(match => match[1]))],
     attachments, rejectedAttachments: [], automated, bounce, loop,
-    textTruncated: String(parsed.text || '').length > MAX_TEXT_LENGTH
+    textTruncated: plainBody.length > MAX_TEXT_LENGTH
   }
 }
 
