@@ -767,6 +767,10 @@ body.dark .weekly-task-move {
   white-space: nowrap;
 }
 
+.subscriber-form-reminder {
+  color: var(--ap-danger);
+}
+
 .weekly-task-modal {
   width: min(660px, calc(100vw - 32px));
   max-height: min(84vh, 760px);
