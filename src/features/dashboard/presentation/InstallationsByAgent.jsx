@@ -23,7 +23,7 @@ export default function InstallationsByAgent({ model, periodLabel, showBilling =
       </div>}
     </header>
     {model.agents.length ? model.agents.map(agent => {
-      const showActions = agent.id === '' && onEdit && agent.rows.some(row => canEdit?.(row.id))
+      const showActions = onEdit && agent.rows.some(row => canEdit?.(row.id))
       return <details key={agent.id}>
         <summary>
           <span>{agent.name}</span>

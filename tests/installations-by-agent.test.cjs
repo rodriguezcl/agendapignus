@@ -98,12 +98,14 @@ test('el cuadro muestra la cantidad, el detalle y la facturación cuando corresp
 
   const withActions = installationsByAgent([
     record('editable'), record('fuera de alcance'),
-    record('asignada', { saleAgentId: 'ana', saleAgentName: 'Ana' })
+    record('asignada', { saleAgentId: 'ana', saleAgentName: 'Ana' }),
+    record('asignada fuera de alcance', { saleAgentId: 'ana', saleAgentName: 'Ana' })
   ], types, '2026-12', today)
   const editable = renderToStaticMarkup(React.createElement(bundle.exports.default, {
-    ...props, model: withActions, canEdit: id => id !== 'fuera de alcance', onEdit() {}
+    ...props, model: withActions, canEdit: id => ['editable', 'asignada'].includes(id), onEdit() {}
   }))
   assert.match(editable, /Acciones/)
   assert.match(editable, /aria-label="Editar datos comerciales de Cliente editable"/)
-  assert.doesNotMatch(editable, /Editar datos comerciales de Cliente (fuera de alcance|asignada)/)
+  assert.match(editable, /aria-label="Editar datos comerciales de Cliente asignada"/)
+  assert.doesNotMatch(editable, /Editar datos comerciales de Cliente (fuera de alcance|asignada fuera de alcance)/)
 })
