@@ -172,7 +172,8 @@ function visibleTechnicianStateForUser(state, user) {
     const service = { ...record, customerCctvRequirement }
     delete service.bringSubscriberForm
     const source = sourceRecords.get(String(record.id))
-    if (source?.technicianIds?.some(id => String(id) === String(sessionUser.id)) && normalizedServiceName(source.form).startsWith('incompleto') &&
+    const formStatus = normalizedServiceName(source?.form)
+    if (source?.technicianIds?.some(id => String(id) === String(sessionUser.id)) && (!formStatus || formStatus.startsWith('incompleto')) &&
         (installation(source) || [source.serviceId, ...(source.serviceTypes || []).map(type => type.id)].some(id => alarmTypeIds.has(String(id))))) {
       service.bringSubscriberForm = true
     }

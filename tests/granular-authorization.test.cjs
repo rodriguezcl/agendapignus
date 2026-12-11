@@ -270,13 +270,16 @@ test('Mis servicios indica qué formulario llevar sin permisos financieros y só
   const base = { service: 'Instalación de alarma', form: 'Incompleto (Abonado completa a mano)', formEmail: 'privado@example.test', amount: '100', status: 'Pendiente', technicianIds: [actor.id] }
   state.history = [
     { ...base, id: 'own' },
+    { ...base, id: 'empty', form: '' },
+    { ...base, id: 'legacy', form: undefined },
     { ...base, id: 'other', technicianIds: ['otro'] },
+    { ...base, id: 'other-empty', form: '', technicianIds: ['otro'] },
     { ...base, id: 'complete', form: 'Completo' },
-    { ...base, id: 'cameras', service: 'Instalación de cámaras' },
+    { ...base, id: 'cameras', service: 'Instalación de cámaras', form: '' },
     { ...base, id: 'combined', service: 'Instalación de cámaras', serviceTypes: [{ name: 'Instalación de cámaras' }, { name: 'Instalación de alarma' }] }
   ]
   const visible = visibleTechnicianStateForUser(state, actor).history
-  assert.deepEqual(visible.filter(record => record.bringSubscriberForm).map(record => record.id), ['own', 'combined'])
+  assert.deepEqual(visible.filter(record => record.bringSubscriberForm).map(record => record.id), ['own', 'empty', 'legacy', 'combined'])
   assert.ok(visible.every(record => !('form' in record) && !('formEmail' in record) && !('amount' in record)))
   assert.equal(recordBaseMatches(state.history[0], visible[0], actor), true)
   assert.equal(restoreHidden(visible[0], state.history[0], visible[0]).bringSubscriberForm, undefined)

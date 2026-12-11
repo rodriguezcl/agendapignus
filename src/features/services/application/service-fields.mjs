@@ -97,9 +97,10 @@ export function serviceTitleFormStatus(task, service, form = task?.form) {
   const alarmInstallation = serviceCode(service) === 'alarm-installation' ||
     serviceTypesFor(task).some(type => serviceCode(type) === 'alarm-installation')
   if (!name || !alarmInstallation) return { name, formMissing: false }
+  const formStatus = normalizeServiceName(form)
   return {
     name: name.replace(/(?:\s*\(FALTA FORMULARIO\))+\s*$/i, ''),
-    formMissing: normalizeFormValue(form) === FORM_OPTIONS[1]
+    formMissing: !formStatus || formStatus.startsWith('incompleto')
   }
 }
 

@@ -3,6 +3,16 @@ const assert = require('node:assert/strict')
 const types = [{ id: 4, name: 'Service de alarma' }, { id: 5, name: 'Service de cámaras' }, { id: 6, name: 'Otro service' }]
 const base = { serviceId: 4, service: types[0].name, serviceTypes: types.slice(0, 2), paymentMethod: 'Efectivo' }
 
+test('Agenda semanal muestra el aviso de formulario vacío o incompleto en instalaciones de alarma', async () => {
+  const { serviceTitleFormStatus } = await import('../src/features/services/application/service-fields.mjs')
+  const task = { client: 'Sofía', service: 'Instalación de alarma' }
+  for (const form of [undefined, null, '', '  ', 'Incompleto (Abonado completa a mano)']) {
+    assert.deepEqual(serviceTitleFormStatus({ ...task, form }), { name: 'Sofía', formMissing: true })
+  }
+  assert.equal(serviceTitleFormStatus({ ...task, form: 'Completo' }).formMissing, false)
+  assert.equal(serviceTitleFormStatus({ ...task, service: 'Instalación de cámaras' }).formMissing, false)
+})
+
 test('un adicional de alarma permite cobrar la ampliación por separado de una reparación', async () => {
   const { multiServicePatch, serviceChargePatch } = await import('../src/domain/services/multi-service.mjs')
   const { serviceExtraAvailability, weeklyTaskMissingFields, applicableServiceExtras, serviceColorClass } = await import('../src/features/services/application/service-fields.mjs')
