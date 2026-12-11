@@ -104,6 +104,13 @@ test('historial oculta contacto, finanzas, informes y fotografías independiente
   assert.doesNotMatch(html, /Dirección reservada|555-privado|12345|98765|privado@example|Informe privado|api\/photo\/secret|Monto a abonar|Forma de pago/)
 })
 
+test('Gestionar en Historial muestra las condiciones de pago únicamente con permiso financiero', () => {
+  const props = { record: { ...record, status: 'Completado', amount: '', paymentMethod: 'A confirmar' }, customers: [customer], services: [service], employees: [], close: noop }
+  const detail = (...permissions) => render('src/features/history/presentation/HistoryManagementDetail.jsx', 'HistoryManagementDetail', props, userWith('records.read', 'history.view', ...permissions))
+  assert.match(detail('records.financial'), /Monto a abonar<\/b><span>Sin registrar<\/span><\/div><div><b>Forma de pago<\/b><span>A confirmar/)
+  assert.doesNotMatch(detail(), /Monto a abonar|Forma de pago/)
+})
+
 test('historial permite completar sin editar y bloquea registros fuera del alcance de escritura', () => {
   const props = { record, customers: [customer], services: [service], employees: [], setHistory: noop, close: noop, persistHistoryRecord: noop, authUser: { id: 'viewer' } }
   const user = userWith('history.view', 'records.read', 'history.complete', 'scope.services.write.assigned')

@@ -59,6 +59,27 @@ test('corte fijo desde el 14/10, no incluye servicios anteriores ni reprogramado
   assert.deepEqual(collectionRecords([{ ...base, id: 'later', date: '2026-11-01' }, base]).map(record => record.id), ['payment', 'later'])
 })
 
+test('A confirmar aparece sin monto y permite definir las condiciones de un servicio completado antes de cobrarlo', async () => {
+  const { collectionRecords, collectionPending, manageCollection, collectionMoney } = await domain
+  for (const amount of [undefined, null, '', '0']) {
+    const state = fixture()
+    const initial = { amount, paymentMethod: 'A confirmar', technicalObservation: 'Trabajo realizado' }
+    Object.assign(state.history[0], initial)
+    Object.assign(state.agenda.teams[0].tasks[0], initial)
+    assert.deepEqual(collectionRecords(state.history), state.history)
+    if (amount !== '0') assert.equal(collectionMoney(amount), 'Sin registrar')
+    const result = manageCollection(state, await command(state, 'correct'), actor)
+    assert.equal(result.after.amount, '9500.5')
+    assert.equal(result.after.paymentMethod, 'Transferencia')
+    assert.equal(result.after.collection.original.amount, String(amount ?? ''))
+    assert.equal(result.after.collection.original.paymentMethod, 'A confirmar')
+    assert.equal(result.after.technicalObservation, initial.technicalObservation)
+    assert.equal(result.after.status, 'Completado')
+    assert.equal(collectionPending(result.after), true)
+    assert.equal(result.state.agenda.teams[0].tasks[0].paymentMethod, result.after.paymentMethod)
+  }
+})
+
 test('rectificación y confirmación explícitas conservan trazabilidad y sincronizan agenda sin reabrir el servicio', async () => {
   const { manageCollection, collectionConfirmed } = await domain
   const before = fixture(), snapshot = structuredClone(before)

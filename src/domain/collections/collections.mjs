@@ -8,7 +8,7 @@ export { COLLECTION_PAYMENT_METHODS } from '../services/payment-methods.mjs'
 // cutoff: an unpaid service must remain visible on subsequent days.
 export const COLLECTIONS_START_DATE = '2026-10-14'
 export const cashRecipients = employees => [...new Set((employees || []).filter(employee => employee.canReceiveCash === true && employee.status === 'Activo').map(employee => employee.name || `${employee.firstName || ''} ${employee.lastName || ''}`.trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'es'))
-export const collectionMoney = value => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(value) || 0)
+export const collectionMoney = value => String(value ?? '').trim() === '' ? 'Sin registrar' : new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(value) || 0)
 export const collectionConfirmed = record => record?.collection?.status === 'confirmed'
 export const collectionVoided = record => Boolean(record?.collectionCancellation)
 export const collectionNeedsReview = record => Boolean(record?.collectionReview)
@@ -58,6 +58,7 @@ export function hasCollection(record, history = [record], resolveService = item 
   if (!record?.id || record.vehicleControl || !/^\d{4}-\d{2}-\d{2}$/.test(record.date || '')) return false
   const originalDates = [record.date, record.rescheduledFrom, ...(record.reschedulingHistory || []).map(visit => visit.date)].filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date || ''))
   if (originalDates.some(date => date < COLLECTIONS_START_DATE)) return false
+  if (record.paymentMethod === 'A confirmar' && Number(record.amount ?? 0) === 0) return true
   return Number(record.amount) > 0 && Number.isFinite(Number(record.amount)) && Boolean(String(record.paymentMethod || '').trim()) && record.paymentMethod !== 'No aplica'
 }
 
@@ -121,7 +122,7 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
   const note = String(input.note || '').trim()
   if (note.length > 1000) fail('La observación no puede superar los 1000 caracteres.')
   const amount = String(Number(raw))
-  const previous = { ...(before.collection?.cashRecipient ? { cashRecipient: before.collection.cashRecipient } : {}), amount: String(before.amount), paymentMethod: before.paymentMethod, status: collectionConfirmed(before) ? 'confirmed' : 'pending' }
+  const previous = { ...(before.collection?.cashRecipient ? { cashRecipient: before.collection.cashRecipient } : {}), amount: String(before.amount ?? ''), paymentMethod: before.paymentMethod, status: collectionConfirmed(before) ? 'confirmed' : 'pending' }
   const next = { ...(cashRecipient ? { cashRecipient } : {}), amount, paymentMethod: input.paymentMethod, status: input.action === 'confirm' ? 'confirmed' : previous.status }
   if (input.action === 'confirm' && paymentRequiresReceipt(next.paymentMethod) && !receipt) fail('Adjuntá el comprobante del pago para confirmar esta cobranza.')
   if (input.action === 'correct' && collectionConfirmed(before) && next.paymentMethod !== previous.paymentMethod && paymentRequiresReceipt(next.paymentMethod) && !receiptUploaded) fail('Adjuntá un nuevo comprobante que respalde el cambio de medio de pago.')
