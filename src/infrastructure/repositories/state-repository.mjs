@@ -4,8 +4,8 @@ import { applyStateDelta } from '../../domain/shared/state-delta.mjs'
 
 const readOptions = { cache: 'no-store', credentials: 'same-origin' }
 export const STATE_WRITE_TIMEOUT_MS = 50_000
-const SERVICE_EDIT_TIMEOUT_MS = 15_000
-const SERVICE_CONFIRMATION_TIMEOUT_MS = 8_000
+const EDIT_TIMEOUT_MS = 15_000
+const SAVE_CONFIRMATION_TIMEOUT_MS = 8_000
 const TRANSIENT_RETRY_DELAY_MS = 1_000
 
 // Initial loading only reads the signed-in user's state. A transient read can
@@ -105,9 +105,9 @@ async function commit(operations, revision, { recoverSlowEdit = false } = {}) {
   const payload = await writeState({
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }, 'No se pudo guardar el servicio.', {
-    ...(recoverSlowEdit && { requestTimeout: SERVICE_EDIT_TIMEOUT_MS, recoverConfirmation: async () => {
-      const state = await requestJson('/api/state', readOptions, 'No se pudo comprobar el servicio.', globalThis.fetch, SERVICE_CONFIRMATION_TIMEOUT_MS).catch(() => null)
+  }, 'No se pudo guardar el cambio.', {
+    ...(recoverSlowEdit && { requestTimeout: EDIT_TIMEOUT_MS, recoverConfirmation: async () => {
+      const state = await requestJson('/api/state', readOptions, 'No se pudo comprobar el guardado.', globalThis.fetch, SAVE_CONFIRMATION_TIMEOUT_MS).catch(() => null)
       if (Number.isSafeInteger(state?.revision) && state.revision > revision &&
           state.sessionUser?.id === expectedActorId && stateOperationsConfirmed(state, operations)) {
         return { ok: true, revision: state.revision, state }

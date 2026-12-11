@@ -3,6 +3,18 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), Module = require('node:module')
 const { applyStateOperations } = require('../api/_lib/state-operations.cjs')
 
+test('una respuesta demorada se puede confirmar consultando la habilitación guardada', async () => {
+  const { employeeOperations } = await import('../src/features/state/application/employee-operations.mjs')
+  const { stateOperationsConfirmed } = await import('../src/features/state/application/state-operations.mjs')
+  const before = { id: 'agent', canBeSalesAgent: false }
+  const after = { ...before, canBeSalesAgent: true }
+  const operations = employeeOperations(before, { ...after, password: '' })
+  assert.equal(stateOperationsConfirmed({ employees: [before] }, operations), false)
+  assert.equal(stateOperationsConfirmed({ employees: [after] }, operations), true)
+  const passwordChange = employeeOperations(before, { ...after, password: 'NewPassword1' })
+  assert.equal(stateOperationsConfirmed({ employees: [after] }, passwordChange), false)
+})
+
 test('el alta de empleado no transporta agenda ni pierde cambios de otras sesiones', async () => {
   const { employeeOperations } = await import('../src/features/state/application/employee-operations.mjs')
   const current = { employees: [{ id: 'another', name: 'Editado por otro usuario' }], history: [{ id: 'service', detail: 'Cambio remoto' }], agenda: { weekly: {} } }

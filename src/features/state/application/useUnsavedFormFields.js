@@ -29,12 +29,12 @@ export function useUnsavedFormFields(fieldSelector = selector) {
       fields.current.clear()
     }
   }, [fieldSelector])
-  return ({ excludeScope } = {}) => {
+  return ({ excludeScopes = [] } = {}) => {
     let dirty = false
     for (const [field, before] of fields.current) {
       if (!field.isConnected) fields.current.delete(field)
       else if (before.edited && valueOf(field) !== before.value) {
-        if (excludeScope && field.closest('[data-draft-scope]')?.dataset.draftScope === excludeScope) continue
+        if (excludeScopes.includes(field.closest('[data-draft-scope]')?.dataset.draftScope)) continue
         dirty = true
       }
     }

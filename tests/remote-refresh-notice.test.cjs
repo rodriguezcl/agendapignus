@@ -64,7 +64,7 @@ test('remote refresh applies updates silently', async () => {
   assert.deepEqual(notices, [])
 })
 
-test('una revisión global permite seguir escribiendo en el ticket y protege los demás borradores', async () => {
+test('una revisión global conserva los borradores de Tickets y Colaboradores y protege los demás módulos', async () => {
   const { transformSync } = require('esbuild')
   const hook = fs.readFileSync(path.join(__dirname, '../src/features/state/application/useUnsavedFormFields.js'), 'utf8')
   const listeners = new Map()
@@ -91,6 +91,13 @@ test('una revisión global permite seguir escribiendo en el ticket y protege los
   assert.deepEqual(ticketOnly.applied, [ticketOnly.state])
   assert.equal(response.value, 'Resuelto por correo')
   assert.equal(hasUnsavedFormFields(), true, 'la recarga manual sigue reconociendo el borrador del ticket')
+
+  const employee = editTextarea('employee', 'Cambio de perfil')
+  const withEmployee = await refresh({ hasUnsavedFormFields })
+  assert.deepEqual(withEmployee.notices, [])
+  assert.deepEqual(withEmployee.applied, [withEmployee.state])
+  assert.equal(employee.value, 'Cambio de perfil')
+  assert.equal(hasUnsavedFormFields(), true)
 
   editTextarea(null, 'Observación sin guardar de la agenda')
   const withAgenda = await refresh({ hasUnsavedFormFields })

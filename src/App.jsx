@@ -938,7 +938,9 @@ export default function App() {
   const roleBaseline = id => structuredClone(lastServerSnapshotRef.current?.roles?.find(role => String(role.id) === String(id)))
   const persistRole = (before, after) => persistStateCommand(() => [{ path: ['roles', { key: 'id', id: String(after.id) }], before: before || null, after, existed: Boolean(before), exists: true }], { combinePendingState: true, independentService: true })
   const employeeBaseline = id => structuredClone(lastServerSnapshotRef.current?.employees?.find(employee => String(employee.id) === String(id)) || null)
-  const persistEmployee = (before, after) => persistStateCommand(() => employeeOperations(before, after), { combinePendingState: true, independentService: true })
+  const persistEmployee = (before, after) => persistStateCommand(() => employeeOperations(before, after), {
+    combinePendingState: true, independentService: true, recoverSlowEdit: Boolean(before && !after.password?.trim())
+  })
   const persistAgendaRecords = (before, records) => persistStateCommand(() => stateRepository.commit(stateOperations({ history: before }, { history: records }), stateRevisionRef.current))
   const persistCollection = command => persistStateCommand(() => collectionRepository.manage(command))
   const persistCctvRequirement = command => persistStateCommand(() => cctvRepository.saveRequirement(command))
@@ -1185,7 +1187,7 @@ export default function App() {
       if (confirmedSaveRef.current || loggingOutRef.current || refreshing || pendingStateSaves.current > 0 || document.visibilityState === 'hidden') return
       const canRefresh = remote => canRefreshRemote({
         saving: confirmedSaveRef.current || pendingStateSaves.current > 0,
-        draft: hasUnsavedFormFields({ excludeScope: 'ticket' }) || Boolean(weeklyNavigationGuard.current?.hasDraft?.()),
+        draft: hasUnsavedFormFields({ excludeScopes: ['ticket', 'employee'] }) || Boolean(weeklyNavigationGuard.current?.hasDraft?.()),
         current: isReadOnly ? lastPersistedSnapshotRef.current : currentSnapshotRef.current,
         baseline: lastPersistedSnapshotRef.current,
         remote

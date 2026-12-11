@@ -89,7 +89,7 @@ function EmployeeForm({ form, setForm, roles, save, cancel, editing, canEnableTe
   const restrictedRole = !granular && ['operator', 'supervisor'].includes(selectedRoleCode)
   const guardDate = guardEligibility.isCalendarDate(form.employmentStartDate) ? guardEligibility.guardEligibleFrom(form) : ''
   return <EditorModal active title={editing ? "Editar colaborador" : "Nuevo colaborador"} eyebrow={editing ? 'EDITAR REGISTRO' : 'ALTA DE COLABORADOR'} onClose={cancel} busy={saving} dirty={JSON.stringify(form) !== initialForm.current}>
-    {({ requestClose }) => <form className="employee-form employee-form-wide" onSubmit={save} aria-busy={saving}>
+    {({ requestClose }) => <form className="employee-form employee-form-wide" data-draft-scope="employee" onSubmit={save} aria-busy={saving}>
       <label><RequiredLabel>Nombre</RequiredLabel><input required autoComplete="given-name" disabled={!canEditContact} value={form.firstName || ''} onChange={set('firstName')} /></label>
       <label><RequiredLabel>Apellido</RequiredLabel><input required autoComplete="family-name" disabled={!canEditContact} value={form.lastName || ''} onChange={set('lastName')} /></label>
       <label>Teléfono<input type="tel" autoComplete="tel" disabled={!canEditContact} value={form.phone || ''} onChange={set('phone')} /></label>
