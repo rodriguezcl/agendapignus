@@ -1678,6 +1678,9 @@ module.exports = async function handler(req, res) {
       return send(res, 200, result)
     }
     if (req.method === 'POST' && route === '/history/contacted') return await handleSupervisorContact(req, res, sql, session.user)
+    if (req.method === 'POST' && route === '/history/sale-correction') {
+      return await handleCategoryCorrection(req, res, sql, session.user, false, true)
+    }
     if (req.method === 'PATCH' && route === '/history/bulk') return await handleHistoryRecordsBulkUpdate(req, res, sql, session.user)
     if (req.method === 'PATCH' && route.startsWith('/history/')) return await handleHistoryRecordUpdate(req, res, sql, session.user, decodeURIComponent(route.slice('/history/'.length)))
     if (req.method === 'DELETE' && route.startsWith('/history/')) return await handleHistoryRecordRemoval(req, res, sql, session.user, decodeURIComponent(route.slice('/history/'.length)))
@@ -1724,7 +1727,6 @@ module.exports = async function handler(req, res) {
     }
     if (route === '/tickets' || route.startsWith('/tickets/')) {
       const { ticketRequest, ticketError, attachmentHeaders } = require('./_lib/tickets-http.cjs')
-    if (req.method === 'POST' && route === '/history/sale-correction') return await handleCategoryCorrection(req, res, sql, session.user, false, true)
       try {
         const result = await ticketRequest({ connection: sql, kind: 'sql', user: session.user, state: () => readState(sql), method: req.method, route, query: req.query, input: requestBody(req), formState: {
           load: async tx => { await tx`select value from pignus_preferences where key = 'state_revision' for update`; return readState(tx) },
