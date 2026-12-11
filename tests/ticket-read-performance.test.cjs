@@ -45,6 +45,9 @@ for(const engine of ['sqlite','postgres']) test(`Tickets ${engine}: lecturas agr
     const plain = await env.store.query(admin,state,{status:'pending'})
     const { listOptions, ...withOptions } = await env.store.query(admin,state,{status:'pending',includeListOptions:'1'})
     assert.deepEqual(withOptions,plain)
+    const direct = await env.store.query(admin,state,{mode:'detail',id:items[0].id,includeListOptions:'1'})
+    assert.equal(direct.ticket.id,items[0].id)
+    assert.deepEqual(direct.listOptions,listOptions)
     const metadata = await env.store.query(admin,state,{mode:'metadata',includeMailStatus:'false'})
     assert.deepEqual(listOptions.assignees,metadata.assignees)
     assert.deepEqual(Object.keys(listOptions.config).sort(),['areas','categories','events'])
@@ -83,6 +86,14 @@ for(const engine of ['sqlite','postgres']) test(`Tickets ${engine}: lecturas agr
     await env.store.syncLegacy(state)
     assert.equal(env.statements.filter(sql=>sql.startsWith('SELECT id FROM pignus_tickets WHERE legacy_id=')).length,1)
     assert.equal((await env.q('SELECT id FROM pignus_tickets')).length,3)
+    const [principal,merged] = items
+    const source = JSON.parse((await env.q('SELECT data FROM pignus_tickets WHERE id=?',[merged.id]))[0].data)
+    await env.q('UPDATE pignus_tickets SET status=?, data=? WHERE id=?',['Fusionado',JSON.stringify({...source,status:'Fusionado',mergedIntoId:principal.id}),merged.id])
+    await env.q('INSERT INTO pignus_ticket_notifications (id,ticket_id,recipient_id,created_at,data) VALUES (?,?,?,?,?)',['another-user',merged.id,'other','2026-11-03T12:00:00.000Z','{}'])
+    reader.permissions['tickets.scope.all']=true
+    await env.store.run(reader,state,{action:'markNotificationsRead',id:principal.id})
+    assert.equal((await env.q('SELECT id FROM pignus_ticket_notifications WHERE recipient_id=? AND ticket_id IN (?,?) AND read_at IS NULL',[reader.id,principal.id,merged.id])).length,0)
+    assert.equal((await env.q('SELECT id FROM pignus_ticket_notifications WHERE id=? AND read_at IS NULL',['another-user'])).length,1)
     env.statements.length=0
     await env.store.syncLegacy(state)
     assert.equal(env.statements.length,1)

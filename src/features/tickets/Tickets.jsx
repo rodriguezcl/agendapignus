@@ -2,7 +2,7 @@ import AlphabeticalSelect from '../../presentation/components/forms/Alphabetical
 import { ticketAuthorColors } from './ticket-author-colors.mjs'
 import RegistrationFormPanel from './RegistrationFormPanel.jsx'
 import { sortOptionsAlphabetically } from '../../domain/shared/catalog-order.mjs'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { requestJson } from '../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../presentation/contexts/permissions-context.jsx'
 import useDiscardGuard from '../../components/ui/useDiscardGuard.jsx'
@@ -18,7 +18,7 @@ import { ticketCreateErrors } from './ticket-create-validation.mjs'
 import useTicketList from './useTicketList.mjs'
 import './tickets.css'
 
-const get = params => requestJson(`/api/tickets?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value !== undefined && value !== null))}`)
+const get = (params, options) => requestJson(`/api/tickets?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value !== undefined && value !== null))}`, options)
 const post = payload => requestJson('/api/tickets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
 const valueOf = item => String(item?.id ?? '')
 const active = items => sortOptionsAlphabetically((items || []).filter(item => item.active !== false))
@@ -205,7 +205,7 @@ export function TicketResolutionFields({ ticket, value, onChange, disabled = fal
   return <><label>Medio de resolución *<select value={value} onChange={event => onChange(event.target.value)} required disabled={disabled}><option value="" disabled>Seleccionar medio</option>{sortOptionsAlphabetically(Object.entries(TICKET_RESOLUTION_METHODS), item => item[1]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><small>Podés resolver el caso por llamada, chat o correo, sin coordinar una visita.</small></label>{pendingServices.length > 0 && <p className="tickets-feedback" role="status">Hay servicios programados pendientes. Cerrar el ticket no los cancela; si la visita ya no es necesaria, actualizá la agenda.</p>}</>
 }
 
-function TicketDetail({ id, metadata, onClose, onChanged, onCoordinateService, onRequestBudget }) {
+function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBudget }) {
   const { can } = usePermissions()
   const [ticket, setTicket] = useState(null), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [mode, setMode] = useState('comment'), [note, setNote] = useState(''), [visibility, setVisibility] = useState(can('tickets.internal') ? 'internal' : 'public'), [files, setFiles] = useState([])
@@ -214,8 +214,34 @@ function TicketDetail({ id, metadata, onClose, onChanged, onCoordinateService, o
   const [linkSearch, setLinkSearch] = useState(''), [linkCustomers, setLinkCustomers] = useState([]), [linkCustomer, setLinkCustomer] = useState(null), [services, setServices] = useState([]), [serviceId, setServiceId] = useState(''), [linkLoading, setLinkLoading] = useState(false)
   const command = useRef(null), lock = useRef(false), query = useDebounced(mergeSearch)
   const customerQuery = useDebounced(linkSearch)
-  const load = useCallback(async () => { setLoading(true); try { const data = await get({ id }); setTicket(data.ticket); setAssignee(data.ticket.assigneeId || ''); setArea(data.ticket.areaId || ''); setClassification({ categoryId: data.ticket.categoryId, subcategoryId: data.ticket.subcategoryId || '', priority: data.ticket.priority }); setError(''); post({ action: 'markNotificationsRead', id: data.ticket.id, commandId: newCommandId() }).then(() => window.dispatchEvent(new Event('tickets-changed'))).catch(() => {}) } catch (failure) { setError(failure.message) } finally { setLoading(false) } }, [id])
-  useEffect(() => { load() }, [load])
+  const [metadata, setMetadata] = useState(null), [revision, setRevision] = useState(0)
+  const load = () => setRevision(value => value + 1)
+  useEffect(() => {
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    setLoading(true)
+    async function open() {
+      try {
+        const { ticket: detail, listOptions } = await get({ id, includeListOptions: '1' }, options)
+        const choices = listOptions || await get({ view: 'metadata', includeMailStatus: 'false' }, options)
+        if (controller.signal.aborted) return
+        setMetadata(choices)
+        setTicket(detail)
+        setAssignee(detail.assigneeId || '')
+        setArea(detail.areaId || '')
+        setClassification({ categoryId: detail.categoryId, subcategoryId: detail.subcategoryId || '', priority: detail.priority })
+        setError('')
+        post({ action: 'markNotificationsRead', id: detail.id, commandId: newCommandId() })
+          .then(() => window.dispatchEvent(new Event('tickets-changed'))).catch(() => {})
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure.message)
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+    open()
+    return () => controller.abort()
+  }, [id, revision])
   useEffect(() => { if (mode !== 'merge' || query.trim().length < 2) { setTargets([]); return }; let cancelled = false; get({ view: 'list', search: query, status: 'open', pageSize: 10 }).then(data => { if (!cancelled) setTargets((data.items || data.tickets || []).filter(item => String(item.id) !== String(id))) }).catch(failure => { if (!cancelled) setError(failure.message) }); return () => { cancelled = true } }, [query, mode, id])
   useEffect(() => {
     if (mode !== 'linkCustomer' || customerQuery.trim().length < 2) { setLinkCustomers([]); return }
@@ -265,7 +291,7 @@ function TicketDetail({ id, metadata, onClose, onChanged, onCoordinateService, o
   }
   const modeOptions = [can('tickets.comment') && ['comment', 'Agregar observación'], can('tickets.reply') && ['reply', 'Responder al cliente'], can('tickets.assign') && ['assign', 'Asignar responsable'], can('tickets.classify') && ['classify', 'Clasificar / priorizar'], can('tickets.classify') && ['linkCustomer', 'Vincular cuenta de abonado o cliente'], can('tickets.linkService') && ['linkService', 'Vincular servicio existente'], can('tickets.assign') && ticket?.status !== 'Resuelto' && ['wait', 'Poner en espera'], can('tickets.assign') && ticket?.status === 'En espera' && ['resume', 'Retomar gestión'], can('tickets.resolve') && ticket?.status !== 'Resuelto' && ['resolve', 'Resolver y cerrar'], can('tickets.resolve') && ticket?.status !== 'Resuelto' && ['spam', 'Cerrar como spam'], can('tickets.reopen') && ticket?.status === 'Resuelto' && ['reopen', 'Reabrir'], can('tickets.merge') && ['merge', 'Fusionar con otro ticket']].filter(Boolean).filter(([key]) => !ticket?.registrationForm || !['linkCustomer','linkService'].includes(key)).filter(([key]) => ticket?.status !== 'Resuelto' || ['reopen', 'merge'].includes(key))
   const needsNote = ['comment', 'reply', 'classify', 'wait', 'resolve', 'reopen', 'merge', 'linkCustomer'].includes(mode)
-  const selectableAssignees = metadata.assignees || []
+  const selectableAssignees = metadata?.assignees || []
   const events = useMemo(() => [...(ticket?.messages || []).map(item => ({ ...item, timelineType: 'message' })), ...(ticket?.events || []).map(item => ({ ...item, timelineType: 'event' }))].sort((a, b) => String(a.at || a.createdAt || '').localeCompare(String(b.at || b.createdAt || ''))), [ticket])
   const authorColors = useMemo(() => ticketAuthorColors(events), [events])
   const labels = { create: 'Ticket creado', comment: 'Observación agregada', assign: 'Asignación', classify: 'Clasificación actualizada', wait: 'En espera', resume: 'Gestión retomada', resolve: 'Resuelto', reopen: 'Reabierto', merge: 'Tickets fusionados', reply: 'Respuesta por correo', linkService: 'Servicio vinculado', importFollowup: 'Seguimiento incorporado' }
@@ -316,21 +342,23 @@ export default function Tickets({ openRequest, onOpenRequestHandled, onChanged, 
   const [fallbackMetadata, setFallbackMetadata] = useState(null), [metadataError, setMetadataError] = useState(''), [notice, setNotice] = useState('')
   const [metadataRevision, setMetadataRevision] = useState(0)
   const [status, setStatus] = useState('pending'), [search, setSearch] = useState(''), [priority, setPriority] = useState(''), [origin, setOrigin] = useState(''), [assignee, setAssignee] = useState('')
-  const [creating, setCreating] = useState(false), [initial, setInitial] = useState(null), [selected, setSelected] = useState(null)
+  const requestedId = openRequest?.id || openRequest?.ticketId
+  const [creating, setCreating] = useState(false), [initial, setInitial] = useState(null), [selected, setSelected] = useState(() => requestedId ? String(requestedId) : null)
+  const [deferInbox, setDeferInbox] = useState(() => Boolean(requestedId))
   const query = useDebounced(search), lastRequest = useRef(null)
   const filterKey = JSON.stringify([status, query, priority, origin, assignee])
   const [pagination, setPagination] = useState({ key: filterKey, page: 1 })
   const page = pagination.key === filterKey ? pagination.page : 1
   const setPage = update => setPagination({ key: filterKey, page: typeof update === 'function' ? update(page) : update })
   const { data, listOptions, loading, refreshing, pending, accessDenied, error: listError, refresh, apply } = useTicketList({
-    accessKey, enabled, paused: creating || Boolean(selected),
+    accessKey, enabled: enabled && !deferInbox, paused: creating || Boolean(selected),
     params: { status, search: query, priority, origin, assigneeId: assignee, page, pageSize: 20 }
   })
   const metadata = !accessDenied && (listOptions || (fallbackMetadata?.accessKey === accessKey ? fallbackMetadata.value : null))
   const error = (!metadata && metadataError) || (data.items.length ? '' : listError)
   // A failed list can still leave the form available. Older API versions also
   // return the list without its options during a rolling deployment.
-  const loadFallback = enabled && !loading && !accessDenied && !metadata
+  const loadFallback = enabled && !deferInbox && !loading && !accessDenied && !metadata
   useEffect(() => {
     setMetadataError('')
     if (!loadFallback) return
@@ -352,6 +380,6 @@ export default function Tickets({ openRequest, onOpenRequestHandled, onChanged, 
     <section className="data-card tickets-results" aria-label="Listado de tickets" aria-busy={loading}>{loading ? <p className="empty-state" role="status">Cargando tickets…</p> : !data.items.length ? <p className="empty-state">No hay tickets para estos filtros.</p> : <><div className="tickets-table-wrapper"><table><thead><tr><th aria-sort="descending">Fecha de creación</th><th>Ticket y solicitud</th><th>Prioridad</th><th>Estado</th><th>Responsable</th><th>Última actividad</th><th><span className="tickets-sr-only">Acciones</span></th></tr></thead><tbody>{data.items.map(ticket => <tr key={ticket.id}><td>{ticketDate(ticket.createdAt)}</td><td><button title="Abrí el ticket para consultar su conversación, adjuntos y gestiones." className="tickets-ticket-link" type="button" onClick={() => setSelected(String(ticket.id))}>{ticketNumber(ticket)} · {ticket.title}</button>{ticket.origin === 'technical' ? <><small className="tickets-observation-preview">{ticket.description || 'Sin observación registrada'}</small><small>{['Informe técnico', ticket.createdByName || ticket.requesterName].filter(Boolean).join(' · ')}</small></> : <><small>{ticketCustomer(ticket)}</small><small>{TICKET_ORIGINS[ticket.origin] || ticket.origin}</small></>}</td><td><span className={`tickets-priority tickets-priority--${ticket.priority?.toLowerCase()}`}>{ticket.priority}</span><TicketSlaSummary summary={ticket.slaSummary} compact /></td><td>{ticketStatusLabel(ticket)}<TicketServiceSchedule ticket={ticket} compact /></td><td>{ticket.assigneeName || metadata?.assignees?.find(item => String(item.id) === String(ticket.assigneeId))?.name || 'Sin asignar'}</td><td>{ticketDate(ticket.updatedAt || ticket.createdAt)}</td><td><button title="Consultá el detalle del ticket y las acciones habilitadas para tu rol." type="button" className="secondary" onClick={() => setSelected(String(ticket.id))} aria-label={`Ver ${ticketNumber(ticket)}`}>Ver</button></td></tr>)}</tbody></table></div><footer className="tickets-pagination"><span>{data.total} ticket{data.total === 1 ? '' : 's'} · página {page} de {Math.max(1, Math.ceil(data.total / (data.pageSize || 20)))}</span><div className="tickets-actions"><button title="Mostrá la página anterior conservando los filtros de la bandeja." type="button" className="secondary" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Anterior</button><button title="Mostrá la página siguiente conservando los filtros de la bandeja." type="button" className="secondary" disabled={page * (data.pageSize || 20) >= data.total} onClick={() => setPage(value => value + 1)}>Siguiente</button></div></footer></>}
     </section>
     {creating && metadata && <NewTicket metadata={metadata} initial={initial} onClose={() => setCreating(false)} onSaved={(ticket, message) => { setCreating(false); setNotice(message); if (ticket?.id) setSelected(String(ticket.id)); changed() }} />}
-    {selected && metadata && <TicketDetail key={selected} id={selected} metadata={metadata} onClose={() => setSelected(null)} onChanged={changed} onCoordinateService={onCoordinateService} onRequestBudget={onRequestBudget} />}
+    {selected && <TicketDetail key={JSON.stringify([accessKey, selected])} id={selected} onClose={() => { setSelected(null); setDeferInbox(false) }} onChanged={changed} onCoordinateService={onCoordinateService} onRequestBudget={onRequestBudget} />}
   </div>
 }

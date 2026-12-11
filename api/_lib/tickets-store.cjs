@@ -244,6 +244,10 @@ function createTicketStore({ sql, db }) {
     const items = (await q(`SELECT data FROM pignus_tickets WHERE customer_id=? AND status IN ('Nuevo','En gestión','En espera') ORDER BY id${pg&&locked?' FOR UPDATE':''}`,[String(customerId)])).map(parse)
     return { candidates:items.map(t=>d.duplicatePreview(t)),duplicateToken:d.duplicatesToken(customerId,items) }
   }
+  function ticketOptions(config, state) {
+    const { areas, categories, events } = config
+    return { config: { areas, categories, events }, assignees: d.assignees(state, null, config) }
+  }
   async function query(user,state,params={}) {
     await ensure()
     await ensureBusinessDefaults()
@@ -288,7 +292,7 @@ function createTicketStore({ sql, db }) {
         if (d.can(user, 'reply') && d.OPEN_STATUSES.includes(item.status)) {
           detail.replyMail = await replyAvailability(item, detail)
         }
-        return { ticket: detail }
+        return { ticket: detail, ...(params.includeListOptions === '1' && { listOptions: ticketOptions(config, state) }) }
       }
       const field=key=>pg?`(data::jsonb ->> '${key}')`:`json_extract(data,'$.${key}')`
       let where=[],args=[]
@@ -353,8 +357,7 @@ function createTicketStore({ sql, db }) {
       const items=(await execute('SELECT data FROM pignus_tickets'+clause()+' ORDER BY '+field('createdAt')+' DESC,number DESC,id LIMIT ? OFFSET ?',[...args,pageSize,(page-1)*pageSize])).map(parse)
       const result = {items:items.map(t=>d.present(t,user,[],[],false,config)),total,page,pageSize,counts}
       if (mode === 'list' && params.includeListOptions === '1') {
-        const { areas, categories, events } = config
-        result.listOptions = { config: { areas, categories, events }, assignees: d.assignees(state, null, config) }
+        result.listOptions = ticketOptions(config, state)
       }
       return result
     })
@@ -362,7 +365,17 @@ function createTicketStore({ sql, db }) {
   async function run(user,state,input, formState) {
     if(input.action==='markNotificationsRead') {
       if(!d.can(user,'view'))d.fail('No tenés acceso a Tickets.',403)
-      return transaction(async q=>{const config=(await settings(q)).config,item=await principal(q,await ticket(q,input.id));d.assertVisible(item,user,state,config);const result=await communications.acknowledgeNotifications(q,user.id,{ticketId:item.id});for(const row of await q('SELECT id FROM pignus_tickets WHERE status=?',['Fusionado'])){const source=await ticket(q,row.id);if(source.mergedIntoId===item.id)await communications.acknowledgeNotifications(q,user.id,{ticketId:source.id})}return result})
+      return transaction(async q => {
+        const config = (await settings(q)).config
+        const item = await principal(q, await ticket(q, input.id))
+        d.assertVisible(item, user, state, config)
+        const result = await communications.acknowledgeNotifications(q, user.id, { ticketId: item.id })
+        const mergedInto = pg ? "data::jsonb ->> 'mergedIntoId'" : "json_extract(data,'$.mergedIntoId')"
+        await q(`UPDATE pignus_ticket_notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL
+          AND ticket_id IN (SELECT id FROM pignus_tickets WHERE status=? AND ${mergedInto}=?)`,
+          [new Date().toISOString(), String(user.id), 'Fusionado', String(item.id)])
+        return result
+      })
     }
     const commandId=d.text(input.commandId,100,'Identificador de operación',true)
     if(!/^[\w-]{8,100}$/.test(commandId))d.fail('Identificador de operación inválido.')
