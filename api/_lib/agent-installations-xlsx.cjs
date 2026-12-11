@@ -45,14 +45,11 @@ const styles = `<styleSheet xmlns="${spreadsheetNs}">
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`
 
-function agentInstallationsXlsx({ headers, rows, month, includeBilling }) {
-  const detail = rows.filter(row => row[0] === 'Instalación').map(row => row.slice(1))
-  const summary = rows.filter(row => row[0] !== 'Instalación').map(([section, agent, , , ...values]) => [section, agent, ...values])
-  const [section, agent, , , ...metrics] = headers
+function agentInstallationsXlsx({ summary, detail, month, includeBilling }) {
   const sheets = [
-    worksheet([headers.slice(1), ...detail], [25, 14, 44, 45, 33, 12, ...(includeBilling ? [19] : [])],
-      { filter: true, dateColumn: 1, moneyColumn: 6 }),
-    worksheet([['Instalaciones por agente'], ['Mes de análisis', month], [section, agent, ...metrics], ...summary],
+    worksheet([detail.headers, ...detail.rows], [25, 14, 44, 45, 18, 33, 12, ...(includeBilling ? [19] : [])],
+      { filter: true, dateColumn: 1, moneyColumn: 7 }),
+    worksheet([['Instalaciones por agente'], ['Mes de análisis', month], summary.headers, ...summary.rows],
       [38, 25, 45, 33, 12, ...(includeBilling ? [19] : [])], { headerRow: 3, moneyColumn: 5 })
   ]
   const files = {

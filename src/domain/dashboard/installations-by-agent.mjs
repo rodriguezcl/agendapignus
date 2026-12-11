@@ -8,6 +8,18 @@ const compareNames = (a, b) => a.localeCompare(b, 'es-AR', { sensitivity: 'base'
 const cancelled = record => record.status === 'Cancelado' || record.technicalStatus === 'Cancelado'
 const completed = record => record.status === 'Completado' && !cancelled(record)
 
+function installationLocation(record, owner, services) {
+  if (!sale.isAlarmInstallationSale(record, services)) return 'No aplica'
+  const zone = record.installationZone || owner?.installationZone
+  if (zone === 'docta') return 'Docta'
+  if (zone === 'nobu-town') return 'Nobu Town'
+  if (zone === 'residencial' || zone === 'no-monitoreada') return 'Residencial'
+  const address = `${record.address || owner?.address || ''} ${record.client || owner?.client || ''}`
+  if (/docta/i.test(address)) return 'Docta'
+  if (/nobu/i.test(address)) return 'Nobu Town'
+  return 'Residencial'
+}
+
 function closingDate(record) {
   const timestamp = Date.parse(record.journeyClosedAt || record.completedAt)
   return Number.isFinite(timestamp) ? localDate.format(timestamp) : String(record.date || '')
@@ -74,7 +86,7 @@ export function installationsByAgent(history, services, month, today, { includeB
     const agentName = String(attribution.saleAgentName || '').trim()
     const [, resource] = sale.saleReportColumns(owner?.saleResource ? owner : record)
     rows.push({
-      id: record.id, date, types, resource, client: record.client || 'Sin cliente',
+      id: record.id, date, types, location: installationLocation(record, owner, services), resource, client: record.client || 'Sin cliente',
       agentKey: agentId ? 'id:' + agentId : agentName ? 'name:' + agentName.toLocaleLowerCase('es-AR') : '',
       agentName,
       ...(includeBilling && { billedCents: installationBilling(owner, serviceTypes, installationTypes) })

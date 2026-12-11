@@ -41,10 +41,10 @@ export default function InstallationsByAgent({ model, periodLabel, showBilling =
           {showBilling && agent.missingAmountCount > 0 && <p>{agent.missingAmountCount} {agent.missingAmountCount === 1 ? 'instalación sin importe asignado' : 'instalaciones sin importe asignado'}.</p>}
           <div className="agent-installations-clients" role="region" tabIndex={0} aria-label={`Clientes · ${agent.name}`}>
             <table>
-              <thead><tr><th scope="col">Fecha de cierre</th><th scope="col">Cliente</th><th scope="col">Tipo de instalación</th><th scope="col">Recurso</th>{showBilling && <th scope="col" className="agent-installations-money">Facturación</th>}{showActions && <th scope="col" className="agent-installations-action">Acciones</th>}</tr></thead>
+              <thead><tr><th scope="col">Fecha de cierre</th><th scope="col">Cliente</th><th scope="col">Tipo de instalación</th><th scope="col">Ubicación</th><th scope="col">Recurso</th>{showBilling && <th scope="col" className="agent-installations-money">Facturación</th>}{showActions && <th scope="col" className="agent-installations-action">Acciones</th>}</tr></thead>
               <tbody>{agent.rows.map(row => <tr key={row.id}>
                 <td>{row.date.split('-').reverse().join('/')}</td>
-                <td>{row.client}</td><td>{row.types.join(' + ')}</td><td>{row.resource}</td>
+                <td>{row.client}</td><td>{row.types.join(' + ')}</td><td>{row.location}</td><td>{row.resource}</td>
                 {showBilling && <td className="agent-installations-money">{row.billedCents === null ? 'Sin asignar' : collectionMoney(row.billedCents / 100)}</td>}
                 {showActions && <td className="agent-installations-action">{canEdit(row.id) &&
                   <button type="button" className="secondary" aria-label={`Editar datos comerciales de ${row.client}`} onClick={() => onEdit(row.id)}>

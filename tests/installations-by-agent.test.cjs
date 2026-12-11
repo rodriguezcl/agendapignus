@@ -32,6 +32,22 @@ test('agrupa por agente y recurso y cuenta una instalación combinada una sola v
   assert.deepEqual(report.agents[0].types, [[cameras.name, 2], [alarm.name, 1]])
   assert.deepEqual(report.agents[0].resources, [['Fuente propia del agente', 1], ['Prospecto de Pignus', 1]])
   assert.deepEqual(report.agents[1].resources, [['Sin informar', 1]])
+  assert.deepEqual(report.agents[0].rows.map(row => row.location), ['Residencial', 'No aplica'])
+  assert.equal(report.agents[1].rows[0].location, 'Residencial')
+})
+
+test('la ubicación usa la zona de la instalación de alarma y recupera el dato de jornadas anteriores', async () => {
+  const { installationsByAgent } = await import('../src/domain/dashboard/installations-by-agent.mjs')
+  const history = [
+    record('docta', { installationZone: 'docta', address: 'Nobu Town' }),
+    record('nobu', { address: 'Nobu Town' }),
+    record('camaras-solamente', { serviceId: cameras.id, service: cameras.name, installationZone: 'docta' }),
+    record('inicio', { installationZone: 'nobu-town', status: 'Avance registrado', serviceJourney: { id: 'inicio', index: 1, total: 2 } }),
+    record('cierre', { serviceTypes: [alarm, cameras], serviceJourney: { id: 'inicio', index: 2, total: 2 } })
+  ]
+  const { agents: [group] } = installationsByAgent(history, types, '2026-12', today)
+  assert.deepEqual(Object.fromEntries(group.rows.map(({ id, location }) => [id, location])),
+    { docta: 'Docta', nobu: 'Nobu Town', 'camaras-solamente': 'No aplica', cierre: 'Nobu Town' })
 })
 
 test('usa una jornada final vigente y el mes de cierre en Buenos Aires', async () => {
@@ -89,6 +105,7 @@ test('el cuadro muestra la cantidad, el detalle y la facturación cuando corresp
   const html = renderToStaticMarkup(React.createElement(bundle.exports.default, props))
   assert.match(html, /<details><summary><span>Sin agente<\/span>.*<strong>1 instalación<\/strong>/)
   assert.match(html, /Por tipo de servicio.*Instalación de alarma.*Por recurso.*Sin informar.*Fecha de cierre.*Cliente de prueba/)
+  assert.match(html, /Tipo de instalación<\/th><th scope="col">Ubicación<\/th>.*<td>Residencial<\/td>/)
   assert.doesNotMatch(html, /Facturación|2\.000\.000/)
   const withBilling = renderToStaticMarkup(React.createElement(bundle.exports.default, { ...props, showBilling: true, onExport() {} }))
   assert.match(withBilling, /2\.000\.000,00 facturados.*Facturación.*Cliente de prueba.*2\.000\.000,00/)

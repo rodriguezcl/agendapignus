@@ -1635,13 +1635,13 @@ test('el agente y recurso guardados al gestionar una instalación llegan al repo
   }
 })
 
-test('exporta instalaciones por agente con total mensual, facturación y clientes en Excel y PDF', async () => {
+test('exporta instalaciones por agente con total mensual, facturación, clientes y ubicación en Excel y PDF', async () => {
   const [cookie, technician] = await Promise.all([login('qa-admin@pignus.test'), login('qa-tech@pignus.test')])
   const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
   const records = [
     { id: 'qa-agent-export', date: '2023-07-20', completedAt: '2023-08-02T13:00:00Z', status: 'Completado', service: 'Instalación de cámaras',
       client: 'CLIENTE CAMARA QA', saleAgentId: 'qa-vendor-export', saleAgentName: 'Agente Exportado', saleResource: 'agent_source', amount: '2000000' },
-    { id: 'qa-agent-export-unassigned', date: '2023-08-08', status: 'Completado', service: 'Instalación de alarma', client: 'CLIENTE SIN AGENTE QA' }
+    { id: 'qa-agent-export-unassigned', date: '2023-08-08', status: 'Completado', service: 'Instalación de alarma', installationZone: 'docta', client: 'CLIENTE SIN AGENTE QA' }
   ]
   try {
     for (const record of records) upsertJson(db, 'work_history', 'id', record)
@@ -1655,8 +1655,8 @@ test('exporta instalaciones por agente con total mensual, facturación y cliente
     const sheet = name => strFromU8(files[`xl/${name}.xml`])
     const detail = sheet('worksheets/sheet1'), summary = sheet('worksheets/sheet2')
     assert.match(sheet('workbook'), /name="Detalle".*name="Resumen"/)
-    assert.match(detail, /<autoFilter ref="A1:G3"\/>/)
-    assert.match(detail, /<row r="1">.*Agente.*Fecha.*Cliente.*Facturación.*<\/row>/)
+    assert.match(detail, /<autoFilter ref="A1:H3"\/>/)
+    assert.match(detail, /<row r="1">.*Agente.*Fecha.*Cliente.*Ubicación.*Facturación.*<\/row>/)
     for (const text of ['Agente Exportado', 'Sin agente', 'Fuente propia del agente', 'CLIENTE CAMARA QA', 'CLIENTE SIN AGENTE QA', 'Sin asignar']) assert.ok(detail.includes(text), text)
     for (const text of ['Total del mes', 'Total por agente', 'Por tipo', 'Por recurso', '2023-08']) {
       assert.ok(summary.includes(text), text)
@@ -1664,7 +1664,9 @@ test('exporta instalaciones por agente con total mensual, facturación y cliente
     }
     assert.doesNotMatch(summary, /CLIENTE CAMARA QA|autoFilter/)
     assert.match(detail, /<c r="B2" s="3"><v>45140<\/v><\/c>/)
-    assert.match(detail, /<c r="G2" s="2"><v>2000000<\/v><\/c>/)
+    assert.match(detail, /<c r="E2" t="inlineStr"><is><t xml:space="preserve">No aplica<\/t>/)
+    assert.match(detail, /<c r="E3" t="inlineStr"><is><t xml:space="preserve">Docta<\/t>/)
+    assert.match(detail, /<c r="H2" s="2"><v>2000000<\/v><\/c>/)
     assert.match(summary, /<c r="F4" s="2"><v>2000000<\/v><\/c>/)
     assert.match(sheet('styles'), /formatCode="&quot;\$&quot; #,##0\.00"/)
     const pdf = await api(url + '&format=pdf', cookie)
@@ -1684,6 +1686,7 @@ test('exporta instalaciones por agente con total mensual, facturación y cliente
     assert.match(text.slice(summaryStart, detailStart), /Total del mes.*Por tipo.*Por recurso/s)
     assert.doesNotMatch(text.slice(summaryStart, detailStart), /CLIENTE CAMARA QA/)
     assert.match(text.slice(detailStart), /FECHA.*CLIENTE.*CLIENTE CAMARA QA/s)
+    assert.match(text.slice(detailStart), /UBICACIÓN.*No aplica.*Docta/s)
     assert.doesNotMatch(text.slice(detailStart), /Total por agente|Por recurso/)
     assert.equal((await api(url, technician)).status, 403)
     assert.equal((await api('/api/history/export?category=installations-by-agent&month=2023-99', cookie)).status, 400)
