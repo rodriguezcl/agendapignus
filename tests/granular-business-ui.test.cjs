@@ -104,6 +104,18 @@ test('historial oculta contacto, finanzas, informes y fotografías independiente
   assert.doesNotMatch(html, /Dirección reservada|555-privado|12345|98765|privado@example|Informe privado|api\/photo\/secret|Monto a abonar|Forma de pago/)
 })
 
+test('Cobranzas ofrece No aplica en pagos pendientes a quienes pueden anularlos', () => {
+  function editor(payment, ...permissions) {
+    const props = { record: payment, currentRecord: payment, effectiveRecord: payment, customers: [], serviceDate: payment.date, canManage: true, onSave: noop, close: noop, onSaved: noop }
+    return render('src/components/Collections.jsx', 'CollectionEditor', props, userWith('collections.view', 'records.financial', ...permissions), 'export { CollectionEditor };')
+  }
+  const pending = { ...record, amount: '', paymentMethod: 'A confirmar' }
+  const option = /<option value="No aplica">No aplica<\/option>/
+  assert.match(editor(pending, 'collections.amount', 'collections.method'), option)
+  assert.doesNotMatch(editor(pending, 'collections.method'), option)
+  assert.doesNotMatch(editor({ ...record, collection: { status: 'confirmed' } }, 'collections.amount', 'collections.method'), option)
+})
+
 test('Gestionar en Historial muestra las condiciones de pago únicamente con permiso financiero', () => {
   const props = { record: { ...record, status: 'Completado', amount: '', paymentMethod: 'A confirmar' }, customers: [customer], services: [service], employees: [], close: noop }
   const detail = (...permissions) => render('src/features/history/presentation/HistoryManagementDetail.jsx', 'HistoryManagementDetail', props, userWith('records.read', 'history.view', ...permissions))

@@ -80,6 +80,27 @@ test('A confirmar aparece sin monto y permite definir las condiciones de un serv
   }
 })
 
+test('un servicio sin cargo queda fuera de los pendientes y se puede corregir uno que ya decía A confirmar', async () => {
+  const { collectionRecords, collectionPending, manageCollection } = await domain
+  const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')
+  const state = fixture()
+  const record = state.history[0]
+  Object.assign(record, { amount: '', paymentMethod: 'A confirmar' })
+  assert.equal(collectionRecords([{ ...record, paymentMethod: 'No aplica' }]).length, 0)
+  const pending = history => collectionRecords(history).filter(collectionPending)
+  const notices = history => selectDashboardNotifications({ history, today: record.date, isAdministrator: true, user: actor }).filter(item => item.target?.type === 'collection')
+  assert.equal(pending(state.history).length, 1)
+  assert.equal(notices(state.history).length, 1)
+  const input = await command(state, 'void', { amount: '', paymentMethod: record.paymentMethod, note: 'Visita cubierta por garantía' })
+  const result = manageCollection(state, input, actor)
+  assert.equal(pending(result.state.history).length, 0)
+  assert.equal(notices(result.state.history).length, 0)
+  assert.equal(result.after.collectionCancellation.reason, input.note)
+  assert.equal(result.after.status, 'Completado')
+  assert.equal(result.after.paymentMethod, 'No aplica')
+  assert.equal(result.state.agenda.teams[0].tasks[0].paymentMethod, 'No aplica')
+})
+
 test('rectificación y confirmación explícitas conservan trazabilidad y sincronizan agenda sin reabrir el servicio', async () => {
   const { manageCollection, collectionConfirmed } = await domain
   const before = fixture(), snapshot = structuredClone(before)

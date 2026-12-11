@@ -156,10 +156,17 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
   const assigning = canAssignResponsible && editingResponsible
   const responsible = collectionResponsible(record)
   const receiptDraft = Boolean(receipt) || preparingReceipt
-  const paymentDraft = amount !== initialAmount || method !== record.paymentMethod || cashRecipient !== (record.collection?.cashRecipient || '') || Boolean(note) || receiptDraft
+  const paymentDraft = voiding || amount !== initialAmount || method !== record.paymentMethod || cashRecipient !== (record.collection?.cashRecipient || '') || Boolean(note) || receiptDraft
   const responsibleChanged = assigning && Boolean(responsibleOptions) && responsibleId !== responsibleOptions.responsibleId
   const collectionEvents = [...(record.collectionAssignment?.events || []), ...(record.collection?.events || [])].reverse().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
   const confirmed = collectionConfirmed(record)
+  const canVoid = canAmount && canMethod && !confirmed && !voided
+  const changeMethod = event => {
+    const value = event.target.value
+    setError('')
+    setVoiding(canVoid && value === 'No aplica')
+    if (value !== 'No aplica') setMethod(value)
+  }
   const currentReceipt = record.collection?.receipt
   const receiptRequired = paymentRequiresReceipt(method)
   const needsNewReceipt = confirmed && method !== record.paymentMethod && receiptRequired
@@ -193,9 +200,9 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
   const save = async event => {
     event.preventDefault()
     if (saving.current || preparing.current || !canView || assigning) return
-    const action = event.nativeEvent.submitter?.value || (confirmed && receipt && !changed ? 'receipt' : 'correct')
+    const action = voiding ? 'void' : event.nativeEvent.submitter?.value || (confirmed && receipt && !changed ? 'receipt' : 'correct')
     if (action === 'void') {
-      if (!canAmount || !canMethod || confirmed || !note.trim() || receipt) { setError('Indicá el motivo de la anulación; no adjuntes un comprobante de pago.'); return }
+      if (!canVoid || !note.trim() || receipt) { setError('Indicá el motivo de la anulación y quitá cualquier comprobante pendiente.'); return }
       saving.current = true; setBusy(true); setError('')
       try { await onSave({ recordId: record.id, base: collectionBase(record), action: 'void', amount: record.amount, paymentMethod: record.paymentMethod, note }); onSaved('Cobranza anulada. Se conservó el antecedente y se retiró la deuda.') } catch (failure) { setError(failure.message) } finally { saving.current = false; setBusy(false) }
       return
@@ -251,14 +258,18 @@ function CollectionEditor({ employees, record, currentRecord, effectiveRecord, c
     {canManage ? <form onSubmit={save}><fieldset disabled={busy || assigning}>
       {needsReview && <p role="status" className="collections-help">{record.collectionReview.reason} {confirmed ? 'El dinero recibido conserva su confirmación. Revisá la imputación del pago y dejá constancia de la gestión.' : 'Esta suma no se considera deuda exigible. Rectificá únicamente lo realizado o anulá la cobranza si no corresponde cobrar.'}</p>}
       <div className="collection-fields">
-        <label>Monto {collectionConfirmed(record) ? 'cobrado' : 'a cobrar'} ($)<input disabled={!canAmount} required type="text" inputMode="decimal" value={amountFocused ? amount : displayCollectionAmount(amount)} onFocus={() => { setAmountFocused(true); if (normalizedAmount !== null) setAmount(normalizedAmount.replace('.', ',')) }} onChange={event => setAmount(event.target.value)} onBlur={() => setAmountFocused(false)} /></label>
-        <label>Forma de pago<select disabled={!canMethod} required value={method} onChange={event => setMethod(event.target.value)}>{!COLLECTION_PAYMENT_METHODS.includes(method) && <option value={method} disabled>{method || 'Seleccionar'}</option>}{COLLECTION_PAYMENT_METHODS.map(value => <option key={value}>{value}</option>)}</select></label>
-        {method === 'Efectivo' && <label>Recibe el efectivo<select disabled={!canMethod} value={cashRecipient} onChange={event => setCashRecipient(event.target.value)}><option value="">Seleccionar persona</option>{cashRecipient && !recipients.includes(cashRecipient) && <option value={cashRecipient} disabled>{cashRecipient} (registro anterior)</option>}{recipients.map(name => <option key={name} value={name}>{name}</option>)}</select></label>}
+        {!voiding && <label>Monto {confirmed ? 'cobrado' : 'a cobrar'} ($)<input disabled={!canAmount} required type="text" inputMode="decimal" value={amountFocused ? amount : displayCollectionAmount(amount)} onFocus={() => { setAmountFocused(true); if (normalizedAmount !== null) setAmount(normalizedAmount.replace('.', ',')) }} onChange={event => setAmount(event.target.value)} onBlur={() => setAmountFocused(false)} /></label>}
+        <label>Forma de pago<AlphabeticalSelect disabled={!canMethod} required value={voiding ? 'No aplica' : method} onChange={changeMethod}>
+          {!COLLECTION_PAYMENT_METHODS.includes(method) && !(canVoid && method === 'No aplica') && <option value={method} disabled>{method || 'Seleccionar'}</option>}
+          {COLLECTION_PAYMENT_METHODS.map(value => <option key={value} value={value}>{value}</option>)}
+          {canVoid && <option value="No aplica">No aplica</option>}
+        </AlphabeticalSelect></label>
+        {!voiding && method === 'Efectivo' && <label>Recibe el efectivo<select disabled={!canMethod} value={cashRecipient} onChange={event => setCashRecipient(event.target.value)}><option value="">Seleccionar persona</option>{cashRecipient && !recipients.includes(cashRecipient) && <option value={cashRecipient} disabled>{cashRecipient} (registro anterior)</option>}{recipients.map(name => <option key={name} value={name}>{name}</option>)}</select></label>}
       </div>
-      {receiptField}
+      {(!voiding || receiptDraft) && receiptField}
       {missingCorrectionReceipt && !canConfirm && <p className="collections-help" role="status">El cambio de forma de pago requiere un comprobante nuevo. Tu rol no permite adjuntarlo.</p>}
       <label>{voiding || needsReview ? 'Motivo de la gestión (obligatorio)' : 'Observación (opcional)'}<textarea required={voiding || needsReview} maxLength={1000} rows={2} value={note} onChange={event => setNote(event.target.value)} placeholder="Por ejemplo: transfirió en lugar de pagar en efectivo" /></label>
-      <p className="collections-help">{collectionConfirmed(record) ? 'La rectificación conserva el pago confirmado y registra los valores anteriores.' : 'Guardar una corrección mantiene el pago pendiente. Confirmá sólo después de verificar que se recibió el dinero.'}</p>
+      {!voiding && <p className="collections-help">{confirmed ? 'La rectificación conserva el pago confirmado y registra los valores anteriores.' : 'Guardar una corrección mantiene el pago pendiente. Confirmá sólo después de verificar que se recibió el dinero.'}</p>}
       {error && <p className="collection-error" role="alert">{error}</p>}
       <div className="collection-actions">{voiding ? <><p>Se retirará la deuda pendiente. El importe original y el motivo quedarán en el historial.</p><button type="button" className="secondary" disabled={busy} onClick={() => setVoiding(false)} title="Volvé a la gestión sin anular la cobranza.">Volver</button><button type="submit" value="void" formNoValidate className="danger-button" disabled={busy || !note.trim() || Boolean(receipt)} title="Anulá la deuda pendiente conservando su historial.">Confirmar anulación</button></> : <>{canAmount && canMethod && !confirmed && <button type="button" className="secondary" disabled={busy} onClick={() => setVoiding(true)} title="Anulá una deuda pendiente por trabajo no realizado o cobro que no corresponde.">Anular cobranza</button>}{canCorrect && <button title="Guardá la corrección del importe, medio de pago y observaciones." className="secondary" type="submit" value="correct" disabled={!changed || normalizedAmount === null || !COLLECTION_PAYMENT_METHODS.includes(method) || busy || preparingReceipt || missingCorrectionReceipt}>Guardar corrección</button>}{canConfirm && !confirmed && !needsReview && <button title={missingConfirmationReceipt ? 'Adjuntá el comprobante para habilitar la confirmación del pago.' : 'Confirmá el pago recibido y registrá la cobranza.'} className="primary" type="submit" value="confirm" disabled={busy || normalizedAmount === null || preparingReceipt || missingConfirmationReceipt || !COLLECTION_PAYMENT_METHODS.includes(method)}><Icon name="check" />{busy ? 'Guardando…' : 'Confirmar pago'}</button>}{canConfirm && confirmed && <button title="Guardá el comprobante conservando el importe, la forma de pago y la confirmación original." className="primary collection-receipt-submit" type="submit" value="receipt" disabled={busy || preparingReceipt || !receipt || changed}><Icon name="upload" size={16} />{busy ? 'Guardando…' : currentReceipt ? 'Reemplazar comprobante' : 'Adjuntar comprobante'}</button>}</>}</div>
     </fieldset></form> : <><p>{terms(record)}</p>{receiptField}</>}
