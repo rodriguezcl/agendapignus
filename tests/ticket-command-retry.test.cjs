@@ -1,6 +1,28 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
+test('asignar responsable recupera una confirmación perdida con el mismo comando', async () => {
+  const { saveTicketAssignment } = await import('../src/features/tickets/ticket-command-retry.mjs')
+  const command = { action: 'assign', id: 'ticket-1', commandId: 'assignment-1', version: 1, assigneeId: 'employee-1' }
+  const response = { ticket: { id: command.id, version: 2, assigneeId: command.assigneeId } }
+  let attempts = 0
+  const result = await saveTicketAssignment(command, async payload => {
+    assert.strictEqual(payload, command)
+    if (++attempts === 1) throw Object.assign(new Error('Respuesta perdida'), { status: 500 })
+    return response
+  })
+  assert.equal(attempts, 2)
+  assert.deepEqual(result, response)
+
+  const conflict = Object.assign(new Error('El ticket cambió'), { status: 409 })
+  attempts = 0
+  await assert.rejects(saveTicketAssignment(command, async () => {
+    attempts++
+    throw conflict
+  }), error => error === conflict)
+  assert.equal(attempts, 1)
+})
+
 test('reintentar un aporte tras perder la respuesta conserva el comando y la versión original', async () => {
   const { prepareTicketCommand } = await import('../src/features/tickets/ticket-command-retry.mjs')
   let version = 1, reads = 0, identifiers = 0

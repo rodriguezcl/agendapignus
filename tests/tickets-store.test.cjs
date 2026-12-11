@@ -145,7 +145,11 @@ for (const engine of ['sqlite', 'postgres']) {
         assert.equal(result.items.length, total)
       }
       const newTicket = (await env.store.query(administrator, state, { status: 'Nuevo' })).items[0]
-      const assigned = (await env.store.run(administrator, state, command('assign', { id: newTicket.id, version: newTicket.version, assigneeId: administrator.id }))).ticket
+      const assignment = command('assign', { id: newTicket.id, version: newTicket.version, assigneeId: administrator.id })
+      const assigned = (await env.store.run(administrator, state, assignment)).ticket
+      const retried = (await env.store.run(administrator, state, assignment)).ticket
+      assert.equal(retried.version, assigned.version)
+      assert.equal(retried.events.filter(event => event.action.startsWith('Asignación:')).length, 1)
       const fresh = (await env.store.run(administrator, state, createInput({ title: 'Sensor nuevo', customerId: 'customer-2' }))).ticket
       const pending = await env.store.query(administrator, state, { status: 'pending' })
       assert.equal(pending.total, 2)

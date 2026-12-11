@@ -14,7 +14,7 @@ import { submitModalFromEnter } from '../../infrastructure/browser/modal-submit.
 import { automaticTicketSubject, ticketLocalDateTime } from './ticket-ui.mjs'
 import TicketSlaSummary, { TicketServiceSchedule } from './TicketSlaSummary.jsx'
 import { TICKET_VIEWS, TICKET_PRIORITIES, TICKET_ORIGINS, TICKET_RESOLUTION_METHODS, ticketStatusLabel, ticketNumber, ticketDate, ticketCustomer, ticketAccount, ticketRule, newCommandId, validateTicketFiles, encodeTicketFiles } from './ticket-ui.mjs'
-import { prepareTicketCommand } from './ticket-command-retry.mjs'
+import { prepareTicketCommand, saveTicketAssignment } from './ticket-command-retry.mjs'
 import { ticketCreateErrors } from './ticket-create-validation.mjs'
 import useTicketList from './useTicketList.mjs'
 import './tickets.css'
@@ -285,8 +285,10 @@ function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBu
       }
       const fingerprint = JSON.stringify(payload)
       if (command.current?.fingerprint !== fingerprint) command.current = { fingerprint, id: newCommandId() }
-      await post({ ...payload, commandId: command.current.id })
-      onChanged?.(mode === 'reply' ? 'La respuesta quedó en cola de envío. Podés consultar su estado en la conversación del ticket.' : mode === 'spam' ? 'Ticket cerrado como spam.' : 'Gestión registrada.')
+      const request = { ...payload, commandId: command.current.id }
+      if (mode === 'assign') await saveTicketAssignment(request, post)
+      else await post(request)
+      onChanged?.(mode === 'reply' ? 'La respuesta quedó en cola de envío. Podés consultar su estado en la conversación del ticket.' : mode === 'spam' ? 'Ticket cerrado como spam.' : mode === 'assign' ? 'Asignación guardada.' : 'Gestión registrada.')
       onClose()
     } catch (failure) { setError(failure.message) } finally { lock.current = false; setBusy(false) }
   }
