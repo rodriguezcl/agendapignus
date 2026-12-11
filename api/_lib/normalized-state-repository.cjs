@@ -287,6 +287,19 @@ async function synchronizeCredentials(sql, employees) {
   return changedRows
 }
 
+// Evidence reconstructs history in array order. A single deletion shifts the
+// suffix by one; updating its positions in SQL avoids resending all its reports.
+function historyRemovalPosition(before, after) {
+  if (before.length !== after.length + 1) return null
+  const position = after.findIndex((row, index) => row.job_id !== before[index].job_id)
+  if (position < 0) return null // Removing the last service needs no shift.
+  for (let i = position; i < after.length; i++) {
+    if (after[i].job_id !== before[i + 1].job_id || after[i].source_position !== i ||
+        before[i + 1].source_position !== i + 1) return null
+  }
+  return position
+}
+
 function prepareTableChanges(previous, next) {
   return Object.entries(TABLE_KEYS).map(([table, keys]) => {
     const beforeRows = previous.tables[table] || [], nextRows = next.tables[table] || []
@@ -294,16 +307,23 @@ function prepareTableChanges(previous, next) {
     const positions = preparePositionChanges(table, beforeRows, nextRows, keys)
     const positionBucketKeys = POSITIONAL_UNIQUE_BUCKETS[table]
     const before = new Map(beforeRows.map(row => [rowKey(row, keys), row])), after = new Set()
+    const shift = table === 'history_evidence' ? historyRemovalPosition(beforeRows, nextRows) : null
+    let shiftedOnly = 0
     const changed = []
     for (const row of nextRows) {
       const identity = rowKey(row, keys), old = before.get(identity)
       after.add(identity)
+      if (shift !== null && row.source_position >= shift && old && equivalent({ ...old, source_position: row.source_position }, row)) {
+        shiftedOnly++
+        continue
+      }
       const positionVacated = positionBucketKeys && positions.changed.has(positionBucketKey(row, positionBucketKeys))
       if (!positionVacated && old && equivalent(old, row)) continue
       changed.push(row)
     }
     return {
       table, keys, changed,
+      ...(shift !== null ? { shift, shiftedOnly } : {}),
       removed: [...before].filter(([identity]) => !after.has(identity)).map(([, row]) => row),
       positionBuckets: positions.values,
       transferredOwnerIds: table === 'jobs' ? transferredJobTaskOwnerIds(beforeRows, nextRows, keys) : []
@@ -389,13 +409,17 @@ async function synchronizeNormalizedStateInTransaction(sql, previousState, nextS
     throw error
   }
   let changedRows = 0
-  const singleService = nextState.history?.length === previousState.history?.length + 1
+  const singleService = Math.abs(nextState.history?.length - previousState.history?.length) === 1
   const grouped = (singleService || membershipDay) && serviceUpsert(changes, membershipDay)
   // Release any occupied unique positions before inserting their new owners.
   // Other mutations retain their original dependency-ordered batches.
-  for (const { table, keys, changed, positionBuckets, transferredOwnerIds } of changes) {
+  for (const { table, keys, changed, positionBuckets, transferredOwnerIds, shift, shiftedOnly } of changes) {
     await vacateChangedPositions(sql, table, positionBuckets)
     if (table === 'jobs') await vacateTransferredJobTaskIds(sql, transferredOwnerIds)
+    if (shift !== undefined) {
+      await queryRows(sql, 'update normalized_shadow.history_evidence set source_position = source_position - 1 where source_position > $1', [shift])
+      changedRows += shiftedOnly
+    }
     if (!grouped) changedRows += await bulkUpsertRows(sql, table, keys, changed)
   }
   if (grouped) {

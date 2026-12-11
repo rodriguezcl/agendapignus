@@ -71,6 +71,54 @@ test('guardar un servicio independiente excluye borradores ajenos y respeta su e
   assert.equal(stored.history.some(item => item.id === 'a'), false)
 })
 
+test('la baja semanal envía solo la eliminación, conserva borradores ajenos y retoma su guardado si falla la red', async () => {
+  const { weeklyTaskRemovalOperations } = await import('../src/features/state/application/weekly-task-removal.mjs')
+  const { preserveLocalDraft } = await import('../src/features/state/application/save-activity.mjs')
+  const { applyStateOperations } = require('../api/_lib/state-operations.cjs')
+  const source = frontendSource()
+  const code = source.slice(source.indexOf('  const persistWeeklyService ='), source.indexOf('  const persistWeeklyConfiguration ='))
+  const day = '2099-01-07'
+  const task = { taskId: 'task', historyId: 'b', time: '10:00' }
+  const team = { teamId: 'team', tasks: [task] }
+  const base = { history: [{ id: 'a' }, { id: 'b', date: day }], agenda: { weekly: { [day]: { teams: [team] } } } }
+  const removal = { operation: 'task-remove', day, teamId: team.teamId, taskId: task.taskId, historyId: task.historyId }
+  const local = { ...base, history: [{ id: 'a', detail: 'Borrador de otro servicio' }, base.history[1]] }
+
+  for (const networkError of [false, true]) {
+    const { run, context, requests, applied } = await harness()
+    let resumed = 0
+    Object.assign(context, {
+      persistStateCommand: run, weeklyTaskRemovalOperations, setSaveHydrationVersion: () => resumed++,
+      stateOperations: () => assert.fail('Se recorrió todo el estado para eliminar un servicio guardado')
+    })
+    context.currentDisplaySnapshotRef.current = local
+    context.currentSnapshotRef.current = JSON.stringify(local)
+    context.lastPersistedSnapshotRef.current = JSON.stringify(base)
+    context.lastServerSnapshotRef.current = { ...base, revision: 1 }
+    const remove = vm.runInNewContext(code + '\npersistWeeklyService', context)
+    const pending = remove(removal)
+    await tick()
+    assert.equal(requests.length, 1)
+    assert.deepEqual(structuredClone(requests[0].ops), weeklyTaskRemovalOperations(base, removal))
+    if (networkError) {
+      requests[0].reject(new Error('sin conexión'))
+      await assert.rejects(pending, /sin conexión/)
+      assert.equal(applied.length, 0)
+      assert.equal(resumed, 1)
+      assert.deepEqual(context.currentDisplaySnapshotRef.current, local)
+    } else {
+      const stored = applyStateOperations(base, requests[0].ops)
+      requests[0].resolve({ state: { ...stored, revision: 2 } })
+      await pending
+      assert.equal(stored.history[0].detail, undefined)
+      const preserved = preserveLocalDraft(applied[0].options.preserveFrom, local, stored)
+      assert.equal(preserved.conflict, false)
+      assert.deepEqual(preserved.state.history, [local.history[0]])
+      assert.deepEqual(preserved.state.agenda.weekly[day].teams[0].tasks, [])
+    }
+  }
+})
+
 test('actual App command sends independent saves concurrently and hydrates newest response once', async () => {
   const { run, requests, applied, context, snapshot } = await harness()
   const a = run(command('a'), { combinePendingState: true })
@@ -86,6 +134,26 @@ test('actual App command sends independent saves concurrently and hydrates newes
   assert.equal(applied[0].state, newest)
   assert.equal(context.confirmedSaveRef.current, false)
   assert.equal(context.saveActivityRef.current.size, 0)
+})
+
+test('una baja que alcanza el borrador del mismo registro conserva el orden de las comprobaciones', async () => {
+  const { run, context, requests, snapshot } = await harness()
+  const changed = { id: 'b', detail: 'Datos locales del servicio solicitado' }
+  const local = { ...snapshot, history: [snapshot.history[0], changed] }
+  context.currentSnapshotRef.current = JSON.stringify(local)
+  context.currentDisplaySnapshotRef.current = local
+  const pending = run(current => [{
+    path: ['history', { key: 'id', id: 'b' }], before: current.history[1], after: null, existed: true, exists: false
+  }], { combinePendingState: true, separateUnrelatedDrafts: true, quickAction: true })
+  await tick()
+  const { ops } = requests[0]
+  assert.equal(ops.length, 2)
+  assert.deepEqual(structuredClone(ops[0].before), snapshot.history[1])
+  assert.deepEqual(ops[0].after, changed)
+  assert.deepEqual(ops[1].before, changed)
+  assert.equal(ops[1].exists, false)
+  requests[0].resolve({ state: { ...snapshot, history: [snapshot.history[0]], revision: 2 } })
+  await pending
 })
 
 test('actual App rejects duplicate service saves and releases failed requests', async () => {

@@ -15,6 +15,32 @@ function fixture() {
 
 const safeState = state => ({ ...state, employees: state.employees.map(({ password, passwordHash, ...employee }) => employee) })
 
+test('service removal shifts history positions without resending surviving reports and preserves concurrent edits in the same save', async () => {
+  const { PGlite } = await import('@electric-sql/pglite'), pg = await PGlite.create()
+  try {
+    const current = fixture()
+    const { followup, ...base } = current.history[0]
+    current.history = ['a', 'b', 'c', 'd', 'e'].map(id => ({ ...base, id, sourceTaskId: 'task-' + id, detail: 'Report ' + id }))
+    await pg.exec(fs.readFileSync(path.join(__dirname, '../supabase/proposals/normalized-shadow-v1.sql'), 'utf8'))
+    await insertShadowCandidate(pg, buildShadowCandidate(current))
+    const next = { ...current, revision: 2, history: current.history.filter(job => job.id !== 'b')
+      .map(job => job.id === 'd' ? { ...job, detail: 'Updated report' } : job) }
+    const prepared = prepareNormalizedStateWrite(current, next)
+    const evidence = prepared.changes.find(entry => entry.table === 'history_evidence')
+    assert.deepEqual(evidence.changed.map(row => row.job_id), ['d'])
+    assert.equal(evidence.shift, 1)
+    await synchronizeNormalizedState(pg, current, next)
+    assert.deepEqual((await readNormalizedState(pg)).history, next.history)
+    const positions = await pg.query('select job_id,source_position from normalized_shadow.history_evidence order by source_position')
+    assert.deepEqual(positions.rows.map(row => [row.job_id, row.source_position]), [['a', 0], ['c', 1], ['d', 2], ['e', 3]])
+
+    const reordered = { ...next, revision: 3, history: [next.history[3], next.history[0], next.history[2]] }
+    assert.equal(prepareNormalizedStateWrite(next, reordered).changes.find(entry => entry.table === 'history_evidence').shift, undefined)
+    await synchronizeNormalizedState(pg, next, reordered)
+    assert.deepEqual((await readNormalizedState(pg)).history, reordered.history)
+  } finally { await pg.close() }
+})
+
 async function applyAndVerify(pg, previous, mutate) {
   const next = structuredClone(previous)
   next.revision = previous.revision + 1

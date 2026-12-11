@@ -194,20 +194,30 @@ async function replaceCollections(sql, state, previous = null, { membershipDay }
   // remaining records keep their physical rows and concurrent metadata.
   if (!previous) await sql`delete from pignus_work_history`
   const historyDelta = recordChanges(previous?.history, state.history)
-  if (historyDelta.removed.length) await sql`delete from pignus_work_history where id in ${sql(historyDelta.removed)}`
+  if (historyDelta.removed.length) {
+    // A normal removal only owns these records. Scope photo cleanup to the
+    // same IDs, including older tables without a cascading foreign key.
+    const removed = historyDelta.removed
+    const [photos] = await sql`with removed_jobs as (
+      delete from pignus_work_history where id in ${sql(removed)}
+    ) select to_regclass('public.pignus_service_photos') is not null as service,
+             to_regclass('public.pignus_vehicle_control_photos') is not null as vehicle`
+    if (photos.service) await sql`delete from pignus_service_photos where record_id in ${sql(removed)}`
+    if (photos.vehicle) await sql`delete from pignus_vehicle_control_photos where record_id in ${sql(removed)}`
+  }
   if (historyDelta.changed.length) await sql`insert into pignus_work_history ${sql(historyDelta.changed.map(record => ({ id: String(record.id), work_date: record.date || null, status: record.status || 'Pendiente', service_id: record.serviceId == null ? null : String(record.serviceId), customer_id: record.customerId == null ? null : String(record.customerId), data: sql.json(record) })))} on conflict (id) do update set work_date = excluded.work_date, status = excluded.status, service_id = excluded.service_id, customer_id = excluded.customer_id, data = excluded.data`
-  if (!previous || historyDelta.removed.length) {
-  await sql`create table if not exists pignus_vehicle_control_photos (record_id text primary key, vehicle_id text not null, mime_type text not null, photo_data bytea not null, created_at timestamptz not null default now())`
-  await sql`alter table pignus_vehicle_control_photos enable row level security`
-  await sql`revoke all on table pignus_vehicle_control_photos from anon, authenticated`
-  await sql`create table if not exists pignus_service_photos (record_id text primary key references pignus_work_history(id) on delete cascade, mime_type text not null, photo_data bytea not null, created_at timestamptz not null default now(), uploaded_by_id text, uploaded_by_name text)`
-  await sql`alter table pignus_service_photos enable row level security`
-  await sql`revoke all on table pignus_service_photos from anon, authenticated`
-  await sql`delete from pignus_service_photos where not exists (select 1 from pignus_work_history where pignus_work_history.id = pignus_service_photos.record_id)`
-  await sql`delete from pignus_vehicle_control_photos where not exists (select 1 from pignus_work_history where pignus_work_history.id = pignus_vehicle_control_photos.record_id)`
-  await sql`create table if not exists pignus_vehicle_insurance_documents (vehicle_id text primary key, file_name text not null, pdf_data bytea not null, uploaded_at timestamptz not null default now())`
-  await sql`alter table pignus_vehicle_insurance_documents enable row level security`
-  await sql`revoke all on table pignus_vehicle_insurance_documents from anon, authenticated`
+  if (!previous) {
+    await sql`create table if not exists pignus_vehicle_control_photos (record_id text primary key, vehicle_id text not null, mime_type text not null, photo_data bytea not null, created_at timestamptz not null default now())`
+    await sql`alter table pignus_vehicle_control_photos enable row level security`
+    await sql`revoke all on table pignus_vehicle_control_photos from anon, authenticated`
+    await sql`create table if not exists pignus_service_photos (record_id text primary key references pignus_work_history(id) on delete cascade, mime_type text not null, photo_data bytea not null, created_at timestamptz not null default now(), uploaded_by_id text, uploaded_by_name text)`
+    await sql`alter table pignus_service_photos enable row level security`
+    await sql`revoke all on table pignus_service_photos from anon, authenticated`
+    await sql`delete from pignus_service_photos where not exists (select 1 from pignus_work_history where pignus_work_history.id = pignus_service_photos.record_id)`
+    await sql`delete from pignus_vehicle_control_photos where not exists (select 1 from pignus_work_history where pignus_work_history.id = pignus_vehicle_control_photos.record_id)`
+    await sql`create table if not exists pignus_vehicle_insurance_documents (vehicle_id text primary key, file_name text not null, pdf_data bytea not null, uploaded_at timestamptz not null default now())`
+    await sql`alter table pignus_vehicle_insurance_documents enable row level security`
+    await sql`revoke all on table pignus_vehicle_insurance_documents from anon, authenticated`
   }
 
   const reviewsDelta = recordChanges(previous?.reviews, state.reviews)

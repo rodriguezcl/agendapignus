@@ -111,7 +111,7 @@ export function weeklyServiceOperations(snapshot, { day, team, task, record, bas
     if (section === 'teams' && mirrorDaily && (agenda.date === day || (sourceDay && agenda.date === sourceDay))) scopedAgenda.teams = agenda.teams
     if (section === 'weekly' && agenda.weekly == null) scopedAgenda.weekly = agenda.weekly
     else if (section === 'weekly') {
-      const days = Object.keys(agenda.weekly).filter(key => key === day || key === sourceDay)
+      const days = [day, sourceDay].filter(key => key && Object.hasOwn(agenda.weekly, key))
       scopedAgenda.weekly = Object.fromEntries(days.map(key => [key, agenda.weekly[key]]))
     }
   }

@@ -41,7 +41,7 @@ export default function WeeklyTeamHeader({ day, team, teamIndex, canRemove, canA
     {(canRemove || canAssign) && <div className="weekly-team-actions">
       {canRemove && <button className="weekly-remove-team" disabled={Boolean(memberSelection)}
         title="Solicitá quitar este equipo y su asignación del día; revisá los servicios asociados antes de confirmar."
-        aria-label={`Quitar ${label}`} onClick={() => onRemove({ day, teamIndex, label })}><Icon name="trash" size={15} /></button>}
+        aria-label={`Quitar ${label}`} onClick={() => onRemove({ day, teamId: team.teamId, teamIndex, label })}><Icon name="trash" size={15} /></button>}
       {canAssign && <div className="weekly-technicians-picker">
         <button className="secondary small weekly-add-tech-button" aria-label="Agregar técnicos" aria-expanded={picker === key}
           title="Elegí los técnicos que integrarán este equipo en la fecha seleccionada."

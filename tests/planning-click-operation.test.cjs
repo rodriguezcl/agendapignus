@@ -13,6 +13,123 @@ async function builders() {
     ...await import('../src/features/state/application/state-operations.mjs')
   }
 }
+
+async function removalOperations(state, actor) {
+  const { weeklyTaskRemovalOperations } = await import('../src/features/state/application/weekly-task-removal.mjs')
+  return weeklyTaskRemovalOperations(visibleStateForUser(state, actor), { day, teamId: 'team', taskId: 'task', historyId: 'work' })
+}
+
+test('isolated service removal matches full validation, audit input and the complete authorized delta', async () => {
+  const { stateDelta, applyStateDelta } = await import('../src/domain/shared/state-delta.mjs')
+  const actor = { ...admin, permissions: toGranularPermissions(admin) }
+  const otherDate = '2099-02-06'
+  for (const user of [admin, actor]) {
+    const current = fixture()
+    current.customers.push({ customerId: 'c', name: 'OBJETIVO', account: 'CLI-1', kind: 'client', cctvService: true })
+    const record = current.history[0]
+    Object.assign(record, { customerId: 'c', frozenMonths: 0, createdBy: { name: 'Coordinación' } })
+    const neighbor = { ...record, id: 'another', sourceTaskId: 'another-task', time: '12:00' }
+    for (const team of [current.agenda.weekly[day].teams[0], current.agenda.teams[0]]) {
+      Object.assign(team.tasks[0], record)
+      team.tasks.push({ ...neighbor, taskId: neighbor.sourceTaskId, historyId: neighbor.id })
+    }
+    current.agenda.weekly[day].removedTaskIds = ['task:earlier']
+    current.agenda.weekly[otherDate] = { teams: [] }
+    const otherRecords = Array.from({ length: 610 }, (_, i) => ({ ...record, id: 'other-' + i, sourceTaskId: 'task-' + i, date: otherDate }))
+    current.history = [otherRecords[0], record, neighbor, ...otherRecords.slice(1)]
+    const saved = structuredClone(current)
+    const ops = await removalOperations(current, user)
+    const fast = preparePlanningClick(current, ops, user, { canonical: true })
+    assert.equal(fast?.kind, 'service_removal')
+    const next = general(current, ops, user)
+    assert.deepEqual(fast.state, next)
+    assert.deepEqual(fast.changedHistory, [{ before: record, after: null }])
+    const before = visibleStateForUser(current, user), after = visibleStateForUser({ ...next, revision: 2 }, user)
+    const delta = stateDelta(...fast.deltaInputs(2))
+    assert.deepEqual(delta, stateDelta(before, after))
+    assert.deepEqual(delta.changes.history, { id: 'id', upsert: [], removed: ['work'] })
+    assert.deepEqual(applyStateDelta(before, delta), after)
+    assert.equal(fast.state.history[0], otherRecords[0])
+    assert.equal(fast.state.agenda.weekly[otherDate], current.agenda.weekly[otherDate])
+    assert.deepEqual(current, saved)
+    assert.equal(preparePlanningClick(fast.state, ops, user, { canonical: true }), null)
+    assert.deepEqual(general(fast.state, ops, user), next)
+  }
+})
+
+test('removal uses atomic comparison and falls back for restricted, ambiguous or protected work', async () => {
+  const actor = { ...admin, permissions: toGranularPermissions(admin) }
+  const current = fixture(), ops = await removalOperations(current, actor)
+  const run = (state, operations, user = actor) => preparePlanningClick(state, operations, user, { canonical: true })
+  assert.equal(preparePlanningClick(current, ops, actor), null, 'legacy snapshots use complete normalization')
+  assert.equal(run(current, ops, { ...actor, permissions: { ...actor.permissions, 'scope.services.write.assigned': true } }), null)
+  const planner = { ...actor, roleCode: 'user', permissions: { ...actor.permissions, 'history.delete': false } }
+  assert.equal(run(current, ops, planner), null)
+  assert.throws(() => general(current, ops, planner), { code: 'PERMISSION_DENIED' })
+  const revoked = structuredClone(current)
+  revoked.employees.push({ ...revoked.employees[0], id: actor.id, status: 'Inactivo' })
+  assert.equal(run(revoked, ops), null)
+  const stale = structuredClone(current)
+  stale.history[0].detail = 'modificado por otro usuario'
+  assert.throws(() => run(stale, ops), { code: 'RECORD_WRITE_CONFLICT' })
+  for (const patch of [
+    { technicalStatus: 'Reprogramar' }, { startedAt: '2099-01-05T12:30Z' }, { sourceTicketId: 't' },
+    { vehicleControl: true }, { collection: { status: 'confirmed' } }, { serviceJourney: { id: 'work', index: 1, total: 2 } },
+    { workCompletion: {} }, { subscriberReservation: true }, { materials: [{ productId: 'p', quantity: 1 }] }
+  ]) {
+    const special = structuredClone(current)
+    Object.assign(special.history[0], patch)
+    assert.equal(run(special, ops), null, Object.keys(patch)[0])
+  }
+  const extraCopy = structuredClone(current)
+  extraCopy.agenda.weekly['2099-01-06'] = structuredClone(current.agenda.weekly[day])
+  assert.equal(run(extraCopy, ops), null)
+  const monthlyCopy = structuredClone(current)
+  monthlyCopy.agenda.weekly._monthlyTeams = { '2099-01': structuredClone(current.agenda.weekly[day]) }
+  assert.equal(run(monthlyCopy, ops), null, 'monthly tasks whose visibility depends on this record need the complete projection')
+  assert.equal(run(current, ops.slice(0, 3)), null, 'the authoritative daily card must also be removed')
+  const mixed = [...ops, { path: ['preferences', 'theme'], before: 'light', after: 'dark', existed: true, exists: true }]
+  assert.equal(run(current, mixed), null)
+  const badMarkers = structuredClone(ops)
+  badMarkers[1].after.push('task:another')
+  assert.equal(run(current, badMarkers), null)
+
+  const weeklyOnly = fixture()
+  weeklyOnly.agenda.date = '2099-01-06'
+  weeklyOnly.agenda.teams = []
+  const weeklyOps = await removalOperations(weeklyOnly, actor)
+  assert.equal(weeklyOps.length, 3)
+  assert.deepEqual(run(weeklyOnly, weeklyOps).state, general(weeklyOnly, weeklyOps, actor))
+})
+
+test('weekly creations with a manual slot, customer, trace and empty optional service fields qualify', async () => {
+  const { blankTask, stampServiceRecord, serviceTrace } = await import('../src/features/agenda/application/agenda-model.mjs')
+  const { applicableServiceExtras } = await import('../src/features/services/application/service-fields.mjs')
+  const state = fixture(), actor = { ...admin, permissions: toGranularPermissions(admin) }
+  state.customers = [{ account: 'CLI-1', customerId: 'c', kind: 'client', name: 'OBJETIVO', status: 'Activo', cctvService: true }]
+  const service = state.services.find(row => row.id === 's')
+  const fields = { taskId: 'task', time: '09:00', estimatedMinutes: 60, estimatedMinutesCustomized: false, manualSlot: true, order: 1,
+    serviceTypes: [{ id: 's', name: service.name, code: service.code }], serviceId: 's', service: service.name, client: 'CLI-1 OBJETIVO',
+    clientNameAtService: 'OBJETIVO', clientAccount: 'CLI-1', customerId: 'c', installationZone: 'docta', address: 'Calle 100',
+    phone: '1234', detail: 'Revisar la instalación', internalNote: '', internalChecklist: [], materials: [] }
+  const draft = { ...blankTask(), ...fields }
+  const extras = applicableServiceExtras(draft, service)
+  const traced = stampServiceRecord({ ...draft, ...extras }, admin)
+  const card = { ...traced, historyId: 'work', status: 'Pendiente' }
+  state.history[0] = { ...state.history[0], ...fields, ...serviceTrace(traced), ...extras, scheduledTime: traced.time,
+    awaitingConfirmation: false, newAddress: '', servicePhotoAttached: false, servicePhotoUrl: '', servicePhotoAttachedAt: '' }
+  for (const team of [state.agenda.teams[0], state.agenda.weekly[day].teams[0]]) team.tasks = [{ ...card }]
+  state.agenda.weekly._monthlyTeams = { '2099-01': { teams: [{ ...state.agenda.teams[0], tasks: [] }] } }
+  const current = JSON.parse(JSON.stringify(normalizeStateForSave(state, state)))
+  const ops = await removalOperations(current, actor)
+  const fast = preparePlanningClick(current, ops, actor, { canonical: true })
+  assert.equal(fast?.kind, 'service_removal')
+  const next = general(current, ops, actor)
+  const json = value => JSON.parse(JSON.stringify(value))
+  assert.deepEqual(json(fast.state), json(next))
+  const { stateDelta } = await import('../src/domain/shared/state-delta.mjs')
+  assert.deepEqual(stateDelta(...fast.deltaInputs(2)), stateDelta(visibleStateForUser(current, actor), visibleStateForUser({ ...next, revision: 2 }, actor)))
+})
 function general(current, operations, user = admin) {
   // Compare persistent state with the optimized helper. sessionUser belongs to
   // the final HTTP projection, whose full/delta behavior has integration tests.
@@ -24,6 +141,66 @@ function general(current, operations, user = admin) {
 function withoutStamp(value) {
   return JSON.parse(JSON.stringify(value, (key, item) => key === 'at' ? undefined : item))
 }
+
+test('quitar el servicio cancelado conserva su informe y el pendiente del mismo horario', async () => {
+  const { prepareNormalizedStateWrite } = require('../api/_lib/normalized-state-repository.cjs')
+  const { stateOperationsConfirmed } = await import('../src/features/state/application/state-operations.mjs')
+  const actor = { ...admin, permissions: toGranularPermissions(admin) }
+  for (const mirror of [true, false]) {
+    const current = fixture()
+    const cancelled = current.history[0]
+    const replacement = { ...cancelled, id: 'replacement', sourceTaskId: 'new', client: 'Otro cliente' }
+    Object.assign(cancelled, { status: 'Cancelado', technicalStatus: 'Cancelado', technicalReport: 'Constancia de la visita' })
+    current.history.push(replacement)
+    for (const team of [current.agenda.weekly[day].teams[0], current.agenda.teams[0]]) {
+      team.tasks[0].status = 'Cancelado'
+      team.tasks.push({ ...replacement, taskId: 'new', historyId: replacement.id })
+    }
+    if (!mirror) current.agenda.teams[0].tasks.shift()
+    const ops = await removalOperations(current, actor)
+    assert.equal(ops.some(op => op.path[0] === 'history'), false)
+    const result = preparePlanningClick(current, ops, actor, { canonical: true })
+    assert.equal(result?.kind, 'cancelled_card_removal')
+    assert.deepEqual(result.state, general(current, ops, actor))
+    assert.equal(result.state.history, current.history)
+    assert.deepEqual(result.state.agenda.weekly[day].teams[0].tasks.map(task => task.historyId), [replacement.id])
+    const next = { ...result.state, revision: 2 }
+    assert.deepEqual(prepareNormalizedStateWrite(current, next, null, day).changes, prepareNormalizedStateWrite(current, next).changes)
+    assert.equal(stateOperationsConfirmed(current, ops), false)
+    assert.equal(stateOperationsConfirmed(next, ops), true)
+    assert.deepEqual(general(next, ops, actor), next)
+    const reopened = structuredClone(current)
+    Object.assign(reopened.history[0], { status: 'Pendiente', technicalStatus: '' })
+    assert.equal(preparePlanningClick(reopened, ops, actor, { canonical: true }), null)
+  }
+})
+
+test('removing a newly created empty team validates and persists the affected day', async () => {
+  const { weeklyTeamRemovalOperations } = await import('../src/features/state/application/weekly-team-removal.mjs')
+  const { prepareNormalizedStateWrite } = require('../api/_lib/normalized-state-repository.cjs')
+  const actor = { ...admin, permissions: toGranularPermissions(admin) }
+  for (const dailyMirror of [false, true]) {
+    const current = fixture()
+    const target = { label: 'Equipo 2', teamId: 'new', memberIds: [], members: [], tasks: [] }
+    current.agenda.weekly[day].teams.push(target)
+    if (dailyMirror) current.agenda.teams.push(structuredClone(target))
+    current.agenda.weekly['2099-01-06'] = { teams: [structuredClone(target)] }
+    const operations = weeklyTeamRemovalOperations(visibleStateForUser(current, actor), { day, teamId: target.teamId })
+    const prepare = state => preparePlanningClick(state, operations, actor, { canonical: true })
+    const result = prepare(current)
+    assert.equal(result?.kind, 'empty_team_removal')
+    assert.deepEqual(result.state, general(current, operations, actor))
+    assert.equal(result.state.history, current.history)
+    const next = { ...result.state, revision: 2 }
+    assert.deepEqual(prepareNormalizedStateWrite(current, next, null, day).changes, prepareNormalizedStateWrite(current, next).changes)
+    const concurrent = structuredClone(current)
+    concurrent.history.push({ ...current.history[0], id: 'concurrent', teamId: target.teamId })
+    assert.equal(prepare(concurrent), null)
+    assert.throws(() => general(concurrent, operations, actor), { code: 'TEAM_HAS_SERVICES' })
+    assert.equal(prepare(result.state), null)
+    assert.deepEqual(general(result.state, operations, actor), result.state)
+  }
+})
 
 test('ready click matches general policy and keeps unrelated collections by reference', async () => {
   const { servicePreparationOperations } = await builders()

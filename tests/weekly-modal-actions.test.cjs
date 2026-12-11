@@ -16,7 +16,7 @@ test('weekly cards keep service identity and reports without management shortcut
 
 test('service actions are above the weekly editor form and not duplicated in its footer', () => {
   const modal = source.slice(source.indexOf('className="modal weekly-task-modal"'))
-  const form = modal.indexOf('<div className="weekly-task-form">')
+  const form = modal.indexOf('<div className="weekly-task-form"')
   assert.ok(form > 0 && modal.slice(0, form).includes('weeklyModalActions(taskEditor)'))
   assert.doesNotMatch(source, /className="modal-actions"><ServiceConfirmationButton task=\{task\} day=\{day\}/)
   const toolbar = source.slice(source.indexOf('const weeklyModalActions'), source.indexOf('const openWeeklyTaskMove'))

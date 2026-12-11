@@ -60,6 +60,15 @@ test('other users drafts do not block navigation', () => {
   h.run(() => { continued = true })
   assert.equal(continued, true)
 })
+test('leaving the planner only opens current or future days to check for unsaved work', () => {
+  const visits = []
+  const h = harness({ weekly: { '2026-09-15': {}, '2026-09-16': {}, '2026-09-17': {} },
+    dayHasFinished: day => day < '2026-09-17',
+    dayPlan: day => { visits.push(day); return { teams: [{ tasks: [{ client: 'Actual', createdBy: { id: 'me' } }] }] } } })
+  h.run(() => assert.fail('must preserve the active draft'))
+  assert.deepEqual(visits, ['2026-09-17'])
+  assert.equal(h.opened.length, 1)
+})
 test('local editor changes prevent navigation and unsuccessful saves never resume it', () => {
   const h = harness({ taskEditor: { draft: { client: 'Nuevo' }, baseTask: { client: 'Anterior' }, baseRecord: { id: 'saved' } } })
   let continued = false

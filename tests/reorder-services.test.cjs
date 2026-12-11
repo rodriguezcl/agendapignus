@@ -7,8 +7,12 @@ const fixture = () => {
 test('reordena ambos servicios y sincroniza historial y agenda sin perder datos', async () => {
   const { reorderServices } = await import('../src/domain/agenda/reorder-services.mjs')
   const state = fixture()
+  state.customers = [{ customerId: 'unrelated' }]
+  state.history.push({ id: 'unrelated' })
   const next = reorderServices(state, { day: '2026-10-07', teamId: 't', baseline: state.agenda.weekly['2026-10-07'].teams[0].tasks, changes: [{ taskId: 'b', time: '12:00' }, { taskId: 'a', time: '13:30' }], validate: team => assert.equal(team.tasks[0].time, '13:30') })
   assert.equal(state.history[0].time, '11:00')
+  assert.equal(next.customers, state.customers)
+  assert.equal(next.history[2], state.history[2])
   assert.equal(next.history[0].time, '13:30')
   assert.equal(next.history[1].estimatedMinutes, 90)
   assert.equal(next.agenda.teams[0].tasks[0].taskId, 'b')

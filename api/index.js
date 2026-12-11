@@ -542,9 +542,15 @@ async function handleSaveState(req, res, sql, user) {
       }
       const individual = req.method === 'PATCH'
       const employeeCommand = individual && employeeOnly(incoming.operations)
-      const planningClick = individual && !employeeCommand && require('./_lib/planning-click-operation.cjs').preparePlanningClick(current, incoming.operations, user)
-      const operationState = individual && !planningClick ? stateForOperationComparison(current) : current
-      let next = planningClick ? planningClick.state : employeeCommand ? applyEmployeeOperation(current, incoming.operations, user) : authorizeIncomingState(individual ? applyStateOperations(visibleStateForUser(operationState, user), incoming.operations) : incoming, current, user)
+      const planningClick = individual && !employeeCommand && require('./_lib/planning-click-operation.cjs').preparePlanningClick(current, incoming.operations, user, { canonical: normalizedSnapshot })
+      const operationState = individual && !planningClick && !employeeCommand ? stateForOperationComparison(current) : null
+      const visibleOperations = operationState && visibleStateForUser(operationState, user)
+      // The browser compares migrated legacy durations. Reuse its authorized
+      // baseline for the delta only when that migration changed no data.
+      const deltaBase = visibleOperations && operationState.history === current.history &&
+        operationState.agenda.teams === current.agenda?.teams && operationState.agenda.weekly === current.agenda?.weekly
+        ? visibleOperations : null
+      let next = planningClick ? planningClick.state : employeeCommand ? applyEmployeeOperation(current, incoming.operations, user) : authorizeIncomingState(individual ? applyStateOperations(visibleOperations, incoming.operations) : incoming, current, user)
       const base = incoming.base && typeof incoming.base === 'object' ? incoming.base : null
       const merged = Boolean(base && concurrentStateChanged(base, current))
       if (!individual && base) next = mergeConcurrentState(base, current, next)
@@ -569,7 +575,12 @@ async function handleSaveState(req, res, sql, user) {
         await verifyRevision()
         return { revision: currentRevision, state: current, previous: current, merged, normalized: normalizedSnapshot }
       }
-      const changedHistory = planningClick ? current.history.flatMap((before, index) => before === next.history[index] ? [] : [{ before, after: next.history[index] }]) : null
+      // Membership and preparation only edit records in place. A removal
+      // supplies the deleted record explicitly so a shifted row is never
+      // audited as an edit of its former neighbour.
+      const changedHistory = planningClick?.changedHistory ?? (planningClick
+        ? current.history.flatMap((before, index) => before === next.history[index] ? [] : [{ before, after: next.history[index] }])
+        : null)
       const entries = [
         ...(!planningClick ? [
         ...auditChanges(current.roles, next.roles, 'id', 'Rol', user),
@@ -579,10 +590,10 @@ async function handleSaveState(req, res, sql, user) {
         ...auditChanges(current.customers, next.customers, 'customerId', 'Abonado / Cliente', user),
         ...auditChanges(current.reviews, next.reviews, 'id', 'Reseña', user)
         ] : []),
-        ...auditChanges(changedHistory ? changedHistory.map(change => change.before) : current.history, changedHistory ? changedHistory.map(change => change.after) : next.history, 'id', 'Servicio / historial', user),
+        ...auditChanges(changedHistory ? changedHistory.map(change => change.before) : current.history, changedHistory ? changedHistory.map(change => change.after).filter(Boolean) : next.history, 'id', 'Servicio / historial', user),
       ]
       const agendaChanged = planningClick ? current.agenda !== next.agenda : JSON.stringify(current.agenda) !== JSON.stringify(next.agenda)
-      const membershipDay = planningClick?.kind === 'team_membership' ? planningClick.day : undefined
+      const membershipDay = ['team_membership', 'empty_team_removal', 'cancelled_card_removal'].includes(planningClick?.kind) ? planningClick.day : undefined
       if (agendaChanged) {
         const snapshots = membershipDay ? membershipAgendaAudit(current.agenda, next.agenda, membershipDay) : [current.agenda, next.agenda]
         entries.push(auditEntry(user, 'Modificó', 'Agenda técnica', 'agenda-actual', ...snapshots))
@@ -605,7 +616,7 @@ async function handleSaveState(req, res, sql, user) {
       if (current.customers !== next.customers && JSON.stringify(current.customers) !== JSON.stringify(next.customers)) await setAuxiliaryPreference(transaction, CUSTOMER_IMPORT_BACKUP_KEY, null)
       await appendAudit(transaction, entries, { shadowPrepared: Boolean(prepared) })
       timing.mark('audit')
-      return { revision: nextRevision, state: { ...next, revision: nextRevision }, previous: current, merged, deltaInputs: planningClick?.deltaInputs, normalized: require('./_lib/storage-router.cjs').preparedSnapshots.has(current) }
+      return { revision: nextRevision, state: { ...next, revision: nextRevision }, previous: current, merged, deltaBase, deltaInputs: planningClick?.deltaInputs, normalized: normalizedSnapshot }
     }))
     if (result.merged) logStateConcurrencyEvent('state_write_merged', {
       actorRole: user.roleCode,
@@ -619,7 +630,7 @@ async function handleSaveState(req, res, sql, user) {
       const { stateDelta } = await import('../src/domain/shared/state-delta.mjs')
       if (result.state === result.previous) response.delta = { baseRevision: result.revision, revision: result.revision, changes: {} }
       else if (result.deltaInputs) response.delta = stateDelta(...result.deltaInputs(result.revision))
-      else response.delta = stateDelta(visibleStateForUser(result.previous, user), visibleStateForUser(result.state, user))
+      else response.delta = stateDelta(result.deltaBase || visibleStateForUser(result.previous, user), visibleStateForUser(result.state, user))
     } else response.state = visibleStateForUser(result.state, user)
     timing.mark('response_projection')
     timing.finish(res, 'success')
@@ -1077,13 +1088,14 @@ async function handleHistoryRecordRemoval(req, res, sql, user, recordId) {
   if (!base || String(base.id || '') !== String(recordId)) return send(res, 400, { error: 'El servicio solicitado no es válido.' })
   try {
     const result = await sql.begin(async transaction => {
-      await transaction`set local lock_timeout = '5s'`
-      await transaction`set local statement_timeout = '15s'`
-      await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
+      await transaction`with settings as (
+        select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '15s', true)
+      ) insert into pignus_preferences (key, value)
+        select 'state_revision', '0' from settings on conflict (key) do nothing`
       const revisionRows = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
       const currentRevision = Number(revisionRows[0]?.value || 0)
-      await transaction`select data from pignus_work_history where id = ${String(recordId)} for update`
-      await transaction`select data from pignus_agendas where id = 'current' for update`
+      await transaction`select id from pignus_work_history where id = ${String(recordId)} for update`
+      await transaction`select id from pignus_agendas where id = 'current' for update`
       const currentState = await readState(transaction)
       const current = (currentState.history || []).find(record => String(record.id) === String(recordId))
       if (!current) return { revision: currentRevision, state: currentState, deleted: null }
@@ -1095,10 +1107,9 @@ async function handleHistoryRecordRemoval(req, res, sql, user, recordId) {
         const error = new Error('Este servicio cambió desde otra sesión. Recargá la página y revisá su versión actual.'); error.statusCode = 409; error.code = 'HISTORY_RECORD_CONFLICT'; throw error
       }
       const removed = removeHistoryRecord(currentState, recordId)
-      await persistStateCollections(transaction, currentState, removed.state, currentRevision + 1)
-      await appendAudit(transaction, [auditEntry(user, 'Eliminó', 'Servicio / historial', String(recordId), current, null)])
-      const state = await readState(transaction)
-      return { revision: currentRevision + 1, state, deleted: current }
+      const persisted = await persistStateCollections(transaction, currentState, removed.state, currentRevision + 1)
+      await appendAudit(transaction, [auditEntry(user, 'Eliminó', 'Servicio / historial', String(recordId), current, null)], { shadowPrepared: persisted.shadowWritten })
+      return { revision: currentRevision + 1, state: removed.state, deleted: current }
     })
     return send(res, 200, { ok: true, revision: result.revision, state: visibleStateForUser({ ...result.state, revision: result.revision }, user), deleted: Boolean(result.deleted) })
   } catch (error) {
@@ -1597,7 +1608,7 @@ module.exports = async function handler(req, res) {
       const technical = !isGranular(session.user) && session.user.roleCode === 'technician'
       const read = technical
         ? () => readApplicationTechnicianState(sql, session.user.id, new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()))
-        : () => readState(sql)
+        : () => saveSnapshots.read(sql)
       const snapshot = read()
       const maintenance = processExpiredMonthlyMeetings(sql, async () => {
         const state = await snapshot

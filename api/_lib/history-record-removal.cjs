@@ -20,6 +20,22 @@ const removalAliases = (record, matchedTasks = []) => [...new Set([
   ])
 ].filter(Boolean))]
 
+function removeFromTeams(teams, record, matchedTasks) {
+  let changed = false
+  const updated = teams.map(team => {
+    const tasks = team.tasks || []
+    const remaining = tasks.filter(task => {
+      if (!recordTaskMatch(task, record)) return true
+      matchedTasks?.push(task)
+      return false
+    })
+    if (remaining.length === tasks.length) return team
+    changed = true
+    return { ...team, tasks: remaining }
+  })
+  return changed ? updated : teams
+}
+
 function removeHistoryRecord(state, recordId) {
   const current = (state?.history || []).find(record => sameId(record.id, recordId))
   if (!current) return { state, record: null, changed: false }
@@ -28,32 +44,23 @@ function removeHistoryRecord(state, recordId) {
   require('./collection-policy.cjs').assertCollectionChange(current, null)
   if (current.serviceJourney) throw new Error('No se puede eliminar una jornada vinculada. Cancelala para conservar el historial del servicio.')
 
-  const next = structuredClone(state)
-  const weekly = next.agenda?.weekly || {}
+  const next = { ...state, history: state.history.filter(record => !sameId(record.id, recordId)) }
+  const weekly = state.agenda?.weekly || {}
   const day = String(current.date || '')
   const plan = weekly[day]
   const matchedTasks = []
 
   if (plan?.teams) {
-    plan.teams = plan.teams.map(team => ({
-      ...team,
-      tasks: (team.tasks || []).filter(task => {
-        const matches = recordTaskMatch(task, current)
-        if (matches) matchedTasks.push(task)
-        return !matches
-      })
-    }))
-    plan.removedTaskIds = [...new Set([...(plan.removedTaskIds || []), ...removalAliases(current, matchedTasks)])]
+    const teams = removeFromTeams(plan.teams, current, matchedTasks)
+    const removedTaskIds = [...new Set([...(plan.removedTaskIds || []), ...removalAliases(current, matchedTasks)])]
+    next.agenda = { ...state.agenda, weekly: { ...weekly, [day]: { ...plan, teams, removedTaskIds } } }
   }
 
   if (next.agenda && String(next.agenda.date || '') === day) {
-    next.agenda.teams = (next.agenda.teams || []).map(team => ({
-      ...team,
-      tasks: (team.tasks || []).filter(task => !recordTaskMatch(task, current))
-    }))
+    const teams = removeFromTeams(next.agenda.teams || [], current)
+    if (teams !== next.agenda.teams) next.agenda = { ...next.agenda, teams }
   }
 
-  next.history = (next.history || []).filter(record => !sameId(record.id, recordId))
   return { state: next, record: current, changed: true }
 }
 

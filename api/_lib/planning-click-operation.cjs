@@ -1,6 +1,6 @@
 const { isDeepStrictEqual: equal } = require('node:util')
 const { applyStateOperations } = require('./state-operations.cjs')
-const { authorizeIncomingState, stateSessionUser, visibleStateForUser } = require('./core.cjs')
+const { authorizeIncomingState, normalizeStateForSave, stateSessionUser, validateState, visibleStateForUser } = require('./core.cjs')
 const { synchronizeTeamServiceAssignments } = require('./team-service-assignments.cjs')
 const { synchronizeVehicleControlAssignments } = require('./vehicle-control-assignment.cjs')
 const { validateChangedAgendaSchedules } = require('./scheduling-validation.cjs')
@@ -25,11 +25,92 @@ function preparationOperation(operations) {
 }
 
 const stringList = value => Array.isArray(value) && value.every(item => typeof item === 'string')
+// Only fields of an ordinary, unstarted service qualify. Populated workflow
+// fields (reports, collections, journeys, tickets, etc.) need full validation.
+const schedulingFields = new Set((
+  'id taskId sourceTaskId historyId date scheduledDate time scheduledTime order manualSlot teamId team technicianIds technicians ' +
+  'serviceId service serviceTypes status estimatedMinutes estimatedMinutesCustomized customerId client clientAccount ' +
+  'clientNameAtService address phone detail internalNote internalChecklist paymentMethod amount monthlyFee form formEmail installationZone ' +
+  'createdAt createdBy createdById createdByName createdByRole updatedAt updatedBy updatedById updatedByName updatedByRole'
+).split(' '))
+const ordinaryService = row => plain(row) && (!row.status || row.status === 'Pendiente') && !needsDurationRepair(row) &&
+  (!row.serviceTypes || Array.isArray(row.serviceTypes) && row.serviceTypes.length <= 1) &&
+  Object.entries(row).every(([key, value]) => schedulingFields.has(key) || value == null || value === '' || value === false ||
+    (key === 'frozenMonths' && value === 0) || (key === 'materials' && Array.isArray(value) && !value.length))
+
+function simpleRemoval(current, operations) {
+  if (operations.length < 2 || operations.length > 4) return null
+  const [card, marker, third, fourth] = operations
+  const history = third?.path?.[0] === 'history' ? third : null
+  const mirror = history ? fourth : third
+  if (!history && fourth) return null
+  const deletion = op => op?.existed === true && op.exists === false && op.after === null && plain(op.before)
+  if (!deletion(card) || (history && !deletion(history)) || (mirror && !deletion(mirror))) return null
+  const path = card.path, team = path?.[4], task = path?.[6], day = path?.[2]
+  if (!Array.isArray(path) || !selector(team) || !team.id || task?.key !== 'taskId' || typeof task.id !== 'string' || !task.id ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(day) || !equal(path, ['agenda', 'weekly', day, 'teams', team, 'tasks', task])) return null
+  const historyKey = history ? history.path?.[1] : { key: 'id', id: card.before.historyId }
+  if (historyKey?.key !== 'id' || typeof historyKey.id !== 'string' || !historyKey.id || (history && !equal(history.path, ['history', historyKey]))) return null
+  if (mirror && (current.agenda?.date !== day || !equal(mirror.path, ['agenda', 'teams', team, 'tasks', task]))) return null
+  const plan = current.agenda?.weekly?.[day]
+  if (!plan || !marker || marker.exists !== true || !equal(marker.path, ['agenda', 'weekly', day, 'removedTaskIds'])) return null
+  const previous = plan.removedTaskIds ?? []
+  const aliases = [`task:${task.id}`, `history:${historyKey.id}`]
+  if (!stringList(previous) || aliases.some(alias => previous.includes(alias)) || !equal(marker.after, [...previous, ...aliases])) return null
+
+  const matchesTask = row => [row.taskId, row.sourceTaskId].includes(task.id) || [row.historyId, row.sourceHistoryId].includes(historyKey.id)
+  const matchesRecord = row => row.id === historyKey.id || [row.taskId, row.sourceTaskId].includes(task.id)
+  const records = current.history.filter(matchesRecord)
+  const record = records[0]
+  if (records.length !== 1 || record.id !== historyKey.id || record.sourceTaskId !== task.id || (record.taskId && record.taskId !== task.id) || record.date !== day ||
+      (record.teamId && record.teamId !== team.id)) return null
+  if (history ? record.status !== 'Pendiente' || !ordinaryService(record)
+    : record.status !== 'Cancelado' && record.technicalStatus !== 'Cancelado') return null
+  if (!history && (record.vehicleControl || record.vehicleId || record.serviceJourney)) return null
+  const exactCopy = (teams, expected) => {
+    const copies = (teams || []).flatMap(item => (item.tasks || []).filter(matchesTask).map(row => ({ row, teamId: item.teamId })))
+    if (!expected) return copies.length === 0
+    if (copies.length !== 1 || copies[0].teamId !== team.id) return false
+    const copy = copies[0].row
+    return copy.taskId === task.id && copy.historyId === historyKey.id && (!copy.sourceTaskId || copy.sourceTaskId === task.id) &&
+      (!copy.date || copy.date === day) && (!copy.teamId || copy.teamId === team.id) &&
+      (history ? ordinaryService(copy) : !copy.vehicleControl && !copy.vehicleId && !copy.serviceJourney)
+  }
+  if (!exactCopy(plan.teams, true) || !exactCopy(current.agenda.teams, Boolean(mirror))) return null
+  if (Object.values(current.agenda.weekly?._monthlyTeams || {}).some(month => month.teams?.some(item => item.tasks?.some(matchesTask)))) return null
+  return { day, memberIds: [], members: [], record, keepHistory: !history, taskId: task.id, teamId: team.id, marker: marker.after, mirror: Boolean(mirror) }
+}
+
 const emptyTeamFields = new Set(['teamId', 'label', 'memberIds', 'members', 'tasks', 'monthlyStaffingOverride', 'guardOverride'])
 function emptyStaffingTeam(team) {
   return plain(team) && typeof team.teamId === 'string' && team.teamId && typeof team.label === 'string' &&
     Object.keys(team).every(key => emptyTeamFields.has(key)) && stringList(team.memberIds) && stringList(team.members) &&
     Array.isArray(team.tasks) && !team.tasks.length && ['monthlyStaffingOverride', 'guardOverride'].every(key => !Object.hasOwn(team, key) || team[key] === true)
+}
+
+// The most common undo after "Agregar otro equipo" removes the last empty
+// team. Anything involving renumbering, monthly crews or services goes
+// through the general save with all of its dependencies.
+function emptyTeamRemoval(current, operations) {
+  const [drop, markers, slots, mirror] = operations
+  const day = drop?.path?.[2], key = drop?.path?.[4]
+  if (![3, 4].includes(operations.length) || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !selector(key) ||
+      !equal(drop.path, ['agenda', 'weekly', day, 'teams', key])) return null
+  const plan = current.agenda.weekly?.[day], team = plan?.teams?.at(-1)
+  const emptyUnassigned = row => emptyStaffingTeam(row) && !row.memberIds.length && !row.members.length
+  const deletes = op => op?.existed === true && op.exists === false && op.after === null
+  if (!emptyUnassigned(team) || team.teamId !== key.id || !deletes(drop) ||
+      !/^Equipo [1-9]\d*$/.test(team.label) ||
+      current.history.some(row => row.date === day && String(row.teamId) === key.id) ||
+      current.agenda.weekly._monthlyTeams?.[day.slice(0, 7)]?.teams?.some(row => row.teamId === key.id)) return null
+  const daily = current.agenda.date === day && current.agenda.teams?.find(row => row.teamId === key.id)
+  if (daily ? !emptyUnassigned(daily) || !deletes(mirror) || !equal(mirror.path, ['agenda', 'teams', key]) : mirror) return null
+  const marker = { id: 'team:' + key.id, teamId: key.id, teamNumber: Number(team.label.slice(7)) }
+  const previous = plan.removedTeams || []
+  if (previous.some(item => item.id === marker.id) || markers?.exists !== true || slots?.exists !== true ||
+      !equal(markers.path, ['agenda', 'weekly', day, 'removedTeams']) || !equal(markers.after, [...previous, marker]) ||
+      !equal(slots.path, ['agenda', 'weekly', day, 'removedTaskIds']) || !equal(slots.after, plan.removedTaskIds || [])) return null
+  return { day, memberIds: [], members: [] }
 }
 
 function membershipChange(current, operations) {
@@ -81,7 +162,7 @@ function restoreUnchanged(before, after) {
 // This recognizes a closed set of field changes, not a client supplied command
 // label. Changes carrying service data besides preparation, and unknown
 // structures, use the complete pipeline.
-function preparePlanningClick(current, operations, user) {
+function preparePlanningClick(current, operations, user, { canonical = false } = {}) {
   if (!Array.isArray(operations) || !operations.length || operations.length > 32) return null
   const granular = permissions.isGranular(user)
   const preparation = preparationOperation(operations)
@@ -105,11 +186,18 @@ function preparePlanningClick(current, operations, user) {
       state: { ...current, history: updated === record ? current.history : current.history.map(item => item === record ? updated : item), agenda: restoreUnchanged(current.agenda, authorized.agenda) }
     }
   }
-  const change = membershipChange(current, operations)
+  const removal = canonical && simpleRemoval(current, operations)
+  const teamRemoval = canonical && emptyTeamRemoval(current, operations)
+  const change = removal || teamRemoval || membershipChange(current, operations)
   if (!change) return null
   const { day, memberIds, members } = change
   const actor = permissions.permissionSnapshot(stateSessionUser(current, user))
   if (permissions.isGranular(actor) !== granular) return null
+  if (teamRemoval && (permissions.roleCode(actor) !== 'administrator' || permissions.roleCode(user) !== 'administrator' ||
+      !['weekly.view', 'planning.teams.delete'].every(key => permissions.can(actor, key)))) return null
+  if (removal && (!user.id || permissions.roleCode(user) !== 'administrator' || permissions.roleCode(actor) !== 'administrator' ||
+      !['weekly.view', 'records.read', 'planning.remove'].every(key => permissions.can(actor, key)) ||
+      (!removal.keepHistory && !permissions.can(actor, 'history.delete')))) return null
   // Related-account permissions and technician agenda gates need history across
   // multiple dates. Keep the complete projection for those restricted scopes.
   if (granular && (permissions.roleCode(actor) === 'technician' ||
@@ -130,6 +218,7 @@ function preparePlanningClick(current, operations, user) {
     else if (historyAliases.has(String(record.id)) || record.taskId && taskAliases.has(String(record.taskId)) ||
         record.sourceTaskId && taskAliases.has(String(record.sourceTaskId))) return null
   }
+  if (removal && [...history, ...dayTasks].some(row => row.serviceJourney || (!removal.keepHistory && (row.vehicleControl || row.vehicleId)))) return null
   // A report can live on an earlier agenda copy even when the history row
   // is on this day. The general synchronizer protects the original crew.
   const dayRecordIds = new Set(history.map(record => String(record.id)))
@@ -148,13 +237,65 @@ function preparePlanningClick(current, operations, user) {
     const inactiveNames = new Set(inactiveEmployees.map(employee => nameKey(employee.name || [employee.firstName, employee.lastName].filter(Boolean).join(' '))))
     if (memberIds.some(id => inactiveIds.has(id)) || members.some(name => inactiveNames.has(nameKey(name)))) return null
   }
-  const customers = granular ? [...new Set([...history, ...dayTasks].map(record => customerForRecord(record, current)).filter(Boolean))] : []
-  const scope = { ...empty, roles: current.roles, customers, employees: current.employees, services: current.services, history, agenda: scopedAgenda }
+  const customers = granular || removal || teamRemoval ? [...new Set([...history, ...dayTasks].map(record => customerForRecord(record, current)).filter(Boolean))] : []
+  const scope = { ...empty, roles: current.roles, customers, employees: current.employees, services: current.services, history, agenda: scopedAgenda,
+    ...((teamRemoval || removal?.keepHistory) && { vehicles: current.vehicles }) }
   const visible = visibleStateForUser(scope, actor)
-  const edited = applyStateOperations({ agenda: visible.agenda }, operations)
+  const edited = applyStateOperations(removal ? { history: visible.history, agenda: visible.agenda } : { agenda: visible.agenda }, operations)
   // Granular authorization restores private fields against the same raw day.
   // Send its visible projection, exactly as a normal save would.
+  if (removal) {
+    // Other journeys/vehicles may change what the actor sees on other dates.
+    // Normalize and validate only when all resulting changes can be reconciled
+    // to this single day and the expected history (retained for cancellations).
+    let next
+    try {
+      const authorized = authorizeIncomingState({ ...visible, ...edited }, scope, actor)
+      next = normalizeStateForSave(authorized, scope)
+      validateState(next, scope)
+    } catch { return null } // Let the complete validator decide with all dependencies present.
+    const survivors = removal.keepHistory ? history : history.filter(row => row !== removal.record)
+    if (restoreUnchanged(survivors, next.history) !== survivors) return null
+    // In particular, removing the last Friday task may trigger wider team or
+    // guard reconciliation. Only accept the exact card and marker edits here.
+    const dropCard = teams => teams.map(team => team.teamId === removal.teamId
+      ? { ...team, tasks: team.tasks.filter(task => task.taskId !== removal.taskId) } : team)
+    const nextPlan = { ...weekly[day], teams: dropCard(weekly[day].teams), removedTaskIds: removal.marker }
+    const nextTeams = removal.mirror ? dropCard(scopedAgenda.teams) : scopedAgenda.teams
+    const expectedAgenda = { ...scopedAgenda, teams: nextTeams, weekly: { ...weekly, [day]: nextPlan } }
+    if (restoreUnchanged(expectedAgenda, next.agenda) !== expectedAgenda) return null
+    const nextAgenda = { ...agenda, weekly: { ...agenda.weekly, [day]: nextPlan },
+      ...(removal.mirror ? { teams: nextTeams } : {}) }
+    if (removal.keepHistory) return {
+      kind: 'cancelled_card_removal', day, state: { ...current, agenda: nextAgenda }, changedHistory: []
+    }
+    const project = (agenda, history, revision) => {
+      const visible = visibleStateForUser({ ...scope, history, agenda: { ...agenda, weekly: { [day]: agenda.weekly[day] } } }, actor)
+      return { revision, history: visible.history, agenda: visible.agenda }
+    }
+    return {
+      kind: 'service_removal',
+      state: { ...current, agenda: nextAgenda, history: current.history.filter(row => row !== removal.record) },
+      changedHistory: [{ before: removal.record, after: null }],
+      deltaInputs: revision => [project(scopedAgenda, history, current.revision), project(next.agenda, survivors, revision)]
+    }
+  }
   const authorized = authorizeIncomingState({ ...(granular ? visible : scope), agenda: edited.agenda }, scope, actor)
+  if (teamRemoval) {
+    // Check normal scheduling rules on the complete day. Only take the
+    // shortcut if normalization produced precisely the requested deletion.
+    const expected = applyStateOperations({ agenda: scopedAgenda }, operations).agenda
+    let normalized
+    try {
+      normalized = normalizeStateForSave(authorized, scope)
+      validateState(normalized, scope)
+    } catch { return null }
+    if (restoreUnchanged(history, normalized.history) !== history ||
+        restoreUnchanged(expected, normalized.agenda) !== expected) return null
+    const nextAgenda = { ...agenda, weekly: { ...agenda.weekly, [day]: expected.weekly[day] } }
+    if (operations.length === 4) nextAgenda.teams = expected.teams
+    return { kind: 'empty_team_removal', day, changedHistory: [], state: { ...current, agenda: nextAgenda } }
+  }
   const employees = new Set(current.employees.map(employee => String(employee.id)))
   if (memberIds.some(id => !employees.has(id))) throw new Error('El equipo contiene un técnico inexistente.')
   let next = synchronizeTeamServiceAssignments(authorized, scope)

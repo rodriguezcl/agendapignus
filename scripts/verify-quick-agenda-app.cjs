@@ -83,6 +83,9 @@ async function feedback(locator, label, kind, expected) {
       page.setDefaultTimeout(15000)
       const errors = [], unexpectedWrites = [], commands = [], timings = []
       const delays = [], failures = []
+      let releaseSecondPreparation, releaseFirstTeamChange
+      const secondPreparation = new Promise(resolve => { releaseSecondPreparation = resolve })
+      const firstTeamChange = new Promise(resolve => { releaseFirstTeamChange = resolve })
       let server = structuredClone(fixture.state)
       page.on('pageerror', error => errors.push(error.message))
       await page.clock.setFixedTime(new Date('2026-10-13T12:00:00-03:00'))
@@ -99,6 +102,8 @@ async function feedback(locator, label, kind, expected) {
           const command = { index, requestRevision:body.revision, requestedMode:body.responseMode, started:Date.now(), operations:body.operations, finished:null }
           commands.push(command)
           await new Promise(resolve => setTimeout(resolve, delays[index] || 1200))
+          if (index === 1) await secondPreparation
+          if (index === 3) await firstTeamChange
           try {
             if (failures[index]) throw Object.assign(new Error('Fallo de conexión simulado'), { statusCode: 422 })
             const previous = server
@@ -132,6 +137,8 @@ async function feedback(locator, label, kind, expected) {
         if (request.method() !== 'GET') { unexpectedWrites.push(`${request.method()} ${url.pathname}`); return route.abort() }
         if (url.pathname === '/api/auth/session') return route.fulfill({ json: { user:fixture.user, state:visibleStateForUser(server, fixture.user) } })
         if (url.pathname === '/api/state') return route.fulfill({ json: visibleStateForUser(server, fixture.user) })
+        if (url.pathname === '/api/customers/alarm-zone-profile' && url.searchParams.get('view') === 'notifications') return route.fulfill({ json: { notifications: [] } })
+        if (['/api/registration/forms', '/api/customers/experience-mail'].includes(url.pathname) && url.searchParams.get('notices') === '1') return route.fulfill({ json: { items: [] } })
         if (url.pathname.includes('revision')) return route.fulfill({ json: { revision:server.revision } })
         if (url.pathname.startsWith('/api/')) return route.fulfill({ json: { holidays:[], days:[], attachments:[], records:[], requests:[] } })
         return route.abort()
@@ -166,6 +173,7 @@ async function feedback(locator, label, kind, expected) {
       assert.equal(commands[1].finished, null)
       assert.equal(await preparation.nth(0).getAttribute('aria-pressed'), 'true')
       assert.equal(await preparation.nth(0).getAttribute('aria-busy'), 'true', 'Early ACK must remain pending until App publishes the batch')
+      releaseSecondPreparation()
       await waitUntil(() => commands[1]?.finished)
       await page.waitForFunction(() => [...document.querySelectorAll('[data-day="2026-10-14"] .service-preparation-button')].every(node => node.getAttribute('aria-busy') === 'false'))
       assert.deepEqual(commands.slice(0, 2).map(command => command.responseMode), ['delta-v1', 'state'])
@@ -193,6 +201,7 @@ async function feedback(locator, label, kind, expected) {
       timings.push(await feedback(checkbox(1, 'Mariano Ejemplo'), `independent-team-${width}`, 'checked', true))
       await waitUntil(() => commands[4]?.finished)
       assert.equal(commands[3].finished, null, 'Independent team responses must arrive out of order')
+      releaseFirstTeamChange()
       assert.equal(await checkbox(1, 'Mariano Ejemplo').isChecked(), true)
       await waitUntil(() => commands[5]?.finished)
       await page.waitForFunction(() => !document.querySelector('.confirmed-save-status, .weekly-tech-popover[aria-busy="true"]'))

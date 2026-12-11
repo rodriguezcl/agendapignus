@@ -806,7 +806,7 @@ export default function App() {
   const refreshRemoteState = async () => {
     applyRemoteState(await stateRepository.load())
   }
-  const persistStateCommand = async (buildOperations, { combinePendingState = false, rebaseOnRecordConflict = false, isolatedMove = false, alignDisplayBaselines = false, independentService = false, quickAction = false, creationAttempt = null, recoverSlowEdit = false } = {}) => {
+  const persistStateCommand = async (buildOperations, { combinePendingState = false, rebaseOnRecordConflict = false, isolatedMove = false, alignDisplayBaselines = false, independentService = false, separateUnrelatedDrafts = false, quickAction = false, creationAttempt = null, recoverSlowEdit = false } = {}) => {
     const saveEpoch = saveSessionEpochRef.current
     let release = !combinePendingState || isolatedMove ? saveActivityRef.current.acquire() : null
     if (!pendingConfirmedSavesRef.current) saveBatchRef.current = { baseline: quickAction ? currentDisplaySnapshotRef.current : JSON.parse(currentSnapshotRef.current), baselineSerialized: currentSnapshotRef.current, latest: null }
@@ -840,10 +840,6 @@ export default function App() {
       }
       const base = quickAction ? quickCommandBaseRef.current.value : JSON.parse(lastPersistedSnapshotRef.current || 'null')
       if (!base) throw new Error('Esperá a que termine de cargar la agenda.')
-      if (independentService && !saveBatchRef.current.latest) {
-        saveBatchRef.current.baseline = base
-        saveBatchRef.current.baselineSerialized = lastPersistedSnapshotRef.current
-      }
       if (isolatedMove) {
         if (serialized !== lastPersistedSnapshotRef.current) throw new Error('Guardá los cambios pendientes de la agenda antes de reasignar el servicio.')
         const serverSnapshot = moveSnapshot
@@ -854,13 +850,31 @@ export default function App() {
       }
       let snapshot = local
       if (combinePendingState) {
-        const pendingOperations = !independentService && serialized !== lastPersistedSnapshotRef.current ? stateOperations(base, local) : []
         // Keep the exact first create, including its original checks, when a
         // manual retry follows a lost acknowledgement and a state refresh.
         let batch = creationAttempt?.batch
         if (batch && batch.session !== saveEpoch) throw new Error('La sesión cambió antes del guardado.')
+        const commandOperations = batch ? batch.operations : await buildOperations(local)
+        const hasDrafts = serialized !== lastPersistedSnapshotRef.current
+        // A deletion can also originate from a locally edited card. Combine its
+        // drafts only if the persisted card produces a different removal.
+        let independent = independentService || (separateUnrelatedDrafts && !hasDrafts)
+        if (separateUnrelatedDrafts && hasDrafts && commandOperations.length) {
+          try {
+            const persistedRemoval = await buildOperations(base)
+            independent = JSON.stringify(commandOperations) === JSON.stringify(persistedRemoval)
+          } catch {
+            // If an earlier local change made the removal possible, send both together.
+            independent = false
+          }
+        }
+        if (saveEpoch !== saveSessionEpochRef.current) throw new Error('La sesión cambió antes del guardado.')
+        if (independent && !saveBatchRef.current.latest) {
+          saveBatchRef.current.baseline = base
+          saveBatchRef.current.baselineSerialized = lastPersistedSnapshotRef.current
+        }
+        const pendingOperations = !independent && hasDrafts ? stateOperations(base, local) : []
         if (!batch) {
-          const commandOperations = await buildOperations(local)
           const operations = alignDisplayBaselines && Number(lastServerSnapshotRef.current?.revision) === Number(stateRevisionRef.current)
             ? alignOperationBaselines([...pendingOperations, ...commandOperations], base, lastServerSnapshotRef.current)
             : [...pendingOperations, ...commandOperations]
@@ -908,6 +922,10 @@ export default function App() {
           // Only reconcile drafts when the visible data changed relative to the
           // batch baseline. Most confirmed actions only edited a modal.
           applyRemoteState(batch.latest, { preserveFrom: batch.baselineSerialized === currentSnapshotRef.current ? null : batch.baseline })
+        } else if (currentSnapshotRef.current !== lastPersistedSnapshotRef.current) {
+          // The failed command stopped the automatic save timer. Resume it for
+          // other pending edits even if the user does not type anything else.
+          setSaveHydrationVersion(value => value + 1)
         }
       }
       }
@@ -933,7 +951,12 @@ export default function App() {
         : !command.baseRecord && !command.sourceDay
           ? weeklyServiceCreationOperations(lastServerSnapshotRef.current, stateRevisionRef.current, command)
           : weeklyServiceOperations(snapshot, command)
-  ), { combinePendingState: true, alignDisplayBaselines: true, independentService: !command.sourceDay && (!command.operation || ['service-preparation', 'team-members'].includes(command.operation)), quickAction: true, creationAttempt: command.creationAttempt, recoverSlowEdit: Boolean(command.baseRecord && !command.operation && !command.sourceDay && !command.dailyDraft), isolatedMove: Boolean(command.sourceDay && (command.task?.vehicleControl || command.advanceToFriday)) })
+  ), { combinePendingState: true, alignDisplayBaselines: true,
+    independentService: !command.sourceDay && (!command.operation || ['service-preparation', 'team-members'].includes(command.operation)),
+    separateUnrelatedDrafts: ['task-remove', 'team-remove'].includes(command.operation),
+    quickAction: true, creationAttempt: command.creationAttempt,
+    recoverSlowEdit: ['task-remove', 'team-remove'].includes(command.operation) || Boolean(command.baseRecord && !command.operation && !command.sourceDay && !command.dailyDraft),
+    isolatedMove: Boolean(command.sourceDay && (command.task?.vehicleControl || command.advanceToFriday)) })
   const persistWeeklyConfiguration = buildNext => persistStateCommand(snapshot => stateOperations(snapshot, buildNext(snapshot)), { combinePendingState: true, rebaseOnRecordConflict: true })
   const roleBaseline = id => structuredClone(lastServerSnapshotRef.current?.roles?.find(role => String(role.id) === String(id)))
   const persistRole = (before, after) => persistStateCommand(() => [{ path: ['roles', { key: 'id', id: String(after.id) }], before: before || null, after, existed: Boolean(before), exists: true }], { combinePendingState: true, independentService: true })
@@ -1120,14 +1143,12 @@ export default function App() {
     // bloquea la recarga periódica para que no restaure la versión anterior.
     pendingStateSaves.current += 1
     const saveGeneration = stateSaveGenerationRef.current
-    let saveStarted = false
     const timer = setTimeout(() => {
       stateSaveTimerRef.current = null
       if (loggingOutRef.current) {
         pendingStateSaves.current = Math.max(0, pendingStateSaves.current - 1)
         return
       }
-      saveStarted = true
       const snapshot = stateSnapshot
       stateSaveQueue.current = stateSaveQueue.current.catch(() => {}).then(async () => {
         if (saveGeneration !== stateSaveGenerationRef.current) return
@@ -1169,8 +1190,10 @@ export default function App() {
     stateSaveTimerRef.current = timer
     return () => {
       clearTimeout(timer)
-      if (stateSaveTimerRef.current === timer) stateSaveTimerRef.current = null
-      if (!saveStarted) pendingStateSaves.current = Math.max(0, pendingStateSaves.current - 1)
+      if (stateSaveTimerRef.current === timer) {
+        stateSaveTimerRef.current = null
+        pendingStateSaves.current = Math.max(0, pendingStateSaves.current - 1)
+      }
     }
   }, [databaseReady, authUser, isReadOnly, serializedStateSnapshot, saveHydrationVersion])
   useEffect(() => {

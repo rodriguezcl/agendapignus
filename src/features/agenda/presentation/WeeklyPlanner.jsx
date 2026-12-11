@@ -486,13 +486,13 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
       (!taskEditor.baseRecord && taskHasContent(taskEditor.draft)) || taskEditor.photoData || taskEditor.photoRemoved
     )
     if (dirtyEditor) { setLeaveRequest({ action }); return }
-    for (const day of Object.keys(weekly).filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key)).sort()) {
+    for (const day of Object.keys(weekly).filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key) && !dayHasFinished(key)).sort()) {
       const plan = dayPlan(day)
       for (let teamIndex = 0; teamIndex < plan.teams.length; teamIndex++) {
         const taskIndex = plan.teams[teamIndex].tasks.findIndex(task => taskHasContent(task) && !task.vehicleControl &&
           String(task.createdBy?.id || '') === String(authUser?.id || '') && authUser?.id &&
           !historyRecordForTask(task, day, operationalHistory))
-        if (taskIndex >= 0 && !dayHasFinished(day)) {
+        if (taskIndex >= 0) {
           openTaskEditor(day, teamIndex, taskIndex)
           setLeaveRequest({ action })
           return
@@ -554,7 +554,7 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
       {!readOnly && can('weekly.reorder') && day >= today && canReorderService({ ...persistedTask, ...record }) && <button title="Reordená este servicio intercambiando su horario con otro del equipo." type="button" className="secondary" disabled={taskEditorSaving} onClick={() => leaveFor(() => setReorder({ day, teamId: team.teamId, sourceId: persistedTask.taskId, baseline: structuredClone(team.tasks), tasks: team.tasks.filter(item => canReorderService({ ...item, ...historyRecordForTask(item, day, operationalHistory) })).map(item => taskWithServiceEstimate(item, serviceForWeeklyTask(item))) }))}>Reordenar</button>}
       {!readOnly && !linkedJourney && <ServiceJourneys record={record} toolbar disabled={Boolean(dirty || taskEditorSaving)} />}
       {!readOnly && can('weekly.advanceGuard') && isSaturday(day) && !persistedTask.vehicleControl && taskHasContent(persistedTask) && !taskIsResolvedForPlanning(persistedTask, day, operationalHistory) && <button title="Trasladá este servicio al viernes anterior entre las 16 y las 20, conservando el técnico y los datos." type="button" className="secondary" disabled={taskEditorSaving} onClick={() => leaveFor(() => openFridayAdvance(day, teamIndex, taskIndex))}>Adelantar al viernes</button>}
-      {canWriteTask(persistedTask, day) && (persistedTask.vehicleControl ? allowOmit : can('planning.remove')) && <button title={persistedTask.vehicleControl ? 'Solicitá omitir este control vehicular semanal; el técnico no tendrá que realizarlo.' : linkedJourney ? 'Quitá únicamente esta jornada y liberá el horario, conservando las otras jornadas y sus informes.' : 'Solicitá eliminar este servicio de la agenda; revisá el cliente antes de confirmar.'} type="button" className="secondary weekly-service-delete" disabled={taskEditorSaving} onClick={() => leaveFor(() => setTaskRemoval({ day, teamId: team.teamId, teamIndex, taskIndex, taskId: persistedTask.taskId, historyId: persistedTask.historyId, time: persistedTask.time || persistedTask.scheduledTime || '', wasPlaceholder: !taskHasContent(persistedTask), journey: Boolean(persistedTask.serviceJourney || record?.serviceJourney), vehicleControl: Boolean(persistedTask.vehicleControl), label: team.label || `Equipo ${teamIndex + 1}` }))}><Icon name="trash" size={16} />{persistedTask.vehicleControl ? 'Omitir control vehicular' : linkedJourney ? 'Quitar jornada' : 'Eliminar servicio'}</button>}
+      {canWriteTask(persistedTask, day) && (persistedTask.vehicleControl ? allowOmit : can('planning.remove')) && <button title={persistedTask.vehicleControl ? 'Solicitá omitir este control vehicular semanal; el técnico no tendrá que realizarlo.' : linkedJourney ? 'Quitá únicamente esta jornada y liberá el horario, conservando las otras jornadas y sus informes.' : 'Solicitá eliminar este servicio de la agenda; revisá el cliente antes de confirmar.'} type="button" className="secondary weekly-service-delete" disabled={taskEditorSaving} onClick={() => leaveFor(() => setTaskRemoval({ day, teamId: team.teamId, teamIndex, taskIndex, taskId: persistedTask.taskId, historyId: persistedTask.historyId, client: persistedTask.client || record?.client, time: persistedTask.time || persistedTask.scheduledTime || '', wasPlaceholder: !taskHasContent(persistedTask), journey: Boolean(persistedTask.serviceJourney || record?.serviceJourney), vehicleControl: Boolean(persistedTask.vehicleControl), label: team.label || `Equipo ${teamIndex + 1}` }))}><Icon name="trash" size={16} />{persistedTask.vehicleControl ? 'Omitir control vehicular' : linkedJourney ? 'Quitar jornada' : 'Eliminar servicio'}</button>}
     </div>
   }
   const openWeeklyTaskMove = (event, day, teamIndex, taskIndex, teamId, taskId) => {
@@ -823,17 +823,22 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
       }
     })
   }
-  const removeWeeklyTeam = async (day, teamIndex) => {
+  const removeWeeklyTeam = async ({ day, teamId, teamIndex: originalIndex }) => {
     if (!requirePermission('planning.teams.delete')) return
-    const removedTeam = dayPlan(day).teams[teamIndex]
-    if (!removedTeam) return
+    const plan = dayPlan(day)
+    const teamIndex = teamId ? plan.teams.findIndex(team => team.teamId === teamId) : originalIndex
+    const removedTeam = plan.teams[teamIndex]
+    if (!removedTeam) {
+      setNotice('El equipo ya no figura en la planificación del día.')
+      return
+    }
     if ((removedTeam.tasks || []).some(task => task.vehicleControl) && !allowOmit) {
       setTeamRemoval(null)
       setNotice('Sólo el rol Administrador puede eliminar un equipo que contiene un control vehicular.')
       return
     }
     try {
-      await persistWeeklyService({ operation: 'team-remove', day, teamId: removedTeam.teamId, teamIndex, fallbackPlan: dayPlan(day) })
+      await persistWeeklyService({ operation: 'team-remove', day, teamId: removedTeam.teamId, teamIndex, fallbackPlan: plan })
       setTeamRemoval(null)
       setTechPicker(null)
       setNotice('El equipo y su asignación fueron eliminados; sus controles vehiculares pendientes, si los había, fueron omitidos.')
@@ -936,12 +941,20 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
     }
   }
   const removeWeeklyTask = async ({ day, teamId, teamIndex, taskId, historyId, taskIndex, time, wasPlaceholder }) => {
-    const selectedTeam = dayPlan(day).teams.find((team, index) => (teamId && String(team.teamId || '') === String(teamId)) || index === teamIndex)
-    const selectedTask = selectedTeam?.tasks?.find((task, index) => (taskId && String(task.taskId || '') === String(taskId)) || (historyId && String(task.historyId || '') === String(historyId)) || index === taskIndex)
+    const plan = dayPlan(day)
+    const selectedTeam = teamId ? plan.teams.find(team => String(team.teamId) === String(teamId)) : plan.teams[teamIndex]
+    const selectedTask = taskId || historyId ? selectedTeam?.tasks?.find(task =>
+      (taskId && String(task.taskId) === String(taskId)) || (historyId && String(task.historyId) === String(historyId))
+    ) : selectedTeam?.tasks?.[taskIndex]
+    if (!selectedTask || (!taskId && !historyId && time && (selectedTask.time || selectedTask.scheduledTime) !== time)) {
+      setTaskRemoval(null)
+      setNotice('El servicio ya no figura en ese horario del equipo. Revisá la agenda actualizada.')
+      return
+    }
     if (!selectedTask?.vehicleControl && !requirePermission('planning.remove')) return
     if (selectedTask?.vehicleControl && !allowOmit) { setNotice('Sólo el rol Administrador puede omitir un control vehicular.'); setTaskRemoval(null); return }
     try {
-      await persistWeeklyService({ operation: 'task-remove', day, teamId, teamIndex, taskId, historyId, taskIndex, time, wasPlaceholder, fallbackPlan: dayPlan(day) })
+      await persistWeeklyService({ operation: 'task-remove', day, teamId, teamIndex, taskId, historyId, taskIndex, time, wasPlaceholder, fallbackPlan: plan })
       setTaskRemoval(null)
       setNotice(selectedTask?.vehicleControl ? 'El control vehicular fue omitido para esta semana y ya no se mostrará al técnico.' : (selectedTask?.serviceJourney || historyRecordForTask(selectedTask, day, operationalHistory)?.serviceJourney) ? 'La jornada se quitó de la agenda. Se conservan los informes y la numeración refleja las jornadas activas.' : 'El servicio fue eliminado de la planificación semanal.')
     } catch (error) {
@@ -1049,8 +1062,8 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
       return <TicketServiceSchedule selection={ticketSchedule} suggestedService={suggestedServiceForTicket(ticketSchedule.ticket, services)} today={today} gaps={gaps} unavailable={unavailable} onChange={patch => setTicketSchedule(previous => ({ ...previous, ...patch }))} onClose={() => setTicketSchedule(null)} onContinue={() => addTask(day, teamIndex, ticketSchedule.startTime, ticketSchedule.ticket)} />
     })()}
     {techPicker && <button title="Cerrá el selector de técnicos y volvé a la agenda." className="picker-backdrop" aria-label="Cerrar selector de técnicos" onClick={() => setTechPicker(null)} />}
-    {teamRemoval && <Confirm title="Quitar equipo" detail={`¿Querés quitar ${teamRemoval.label} de la planificación del ${prettyDate(teamRemoval.day)}? Se quitará el equipo y su asignación de técnicos de ese día. Si sólo tiene controles vehiculares pendientes, un administrador también los omitirá porque esos vehículos no se utilizarán. Otros servicios o controles completados impiden eliminarlo.`} destructive action={() => removeWeeklyTeam(teamRemoval.day, teamRemoval.teamIndex)} close={() => setTeamRemoval(null)} />}
-    {taskRemoval && <Confirm title={taskRemoval.vehicleControl ? 'Omitir control vehicular' : taskRemoval.journey ? 'Quitar jornada' : 'Eliminar servicio'} confirmLabel={taskRemoval.journey ? 'Sí, quitar jornada' : undefined} detail={taskRemoval.vehicleControl ? `¿Querés omitir este control para el ${prettyDate(taskRemoval.day)}? El técnico no tendrá que realizarlo y no se volverá a generar al guardar la configuración mensual.` : taskRemoval.journey ? `¿Querés quitar esta jornada de ${taskRemoval.label} para el ${prettyDate(taskRemoval.day)}? Si está pendiente, quedará cancelada en el historial y su horario se liberará para otro servicio. La numeración reflejará las jornadas que continúen activas. Se conservan los informes y las demás jornadas.` : `¿Querés eliminar el Servicio ${taskRemoval.taskIndex + 1} de ${taskRemoval.label} para el ${prettyDate(taskRemoval.day)}?${taskRemoval.historyId ? ' También se quitará el registro pendiente vinculado.' : ''}`} destructive action={() => removeWeeklyTask(taskRemoval)} close={() => setTaskRemoval(null)} />}
+    {teamRemoval && <Confirm title="Quitar equipo" detail={`¿Querés quitar ${teamRemoval.label} de la planificación del ${prettyDate(teamRemoval.day)}? Se quitará el equipo y su asignación de técnicos de ese día. Si sólo tiene controles vehiculares pendientes, un administrador también los omitirá porque esos vehículos no se utilizarán. Otros servicios o controles completados impiden eliminarlo.`} destructive action={() => removeWeeklyTeam(teamRemoval)} close={() => setTeamRemoval(null)} />}
+    {taskRemoval && <Confirm title={taskRemoval.vehicleControl ? 'Omitir control vehicular' : taskRemoval.journey ? 'Quitar jornada' : 'Eliminar servicio'} confirmLabel={taskRemoval.journey ? 'Sí, quitar jornada' : undefined} detail={taskRemoval.vehicleControl ? `¿Querés omitir este control para el ${prettyDate(taskRemoval.day)}? El técnico no tendrá que realizarlo y no se volverá a generar al guardar la configuración mensual.` : taskRemoval.journey ? `¿Querés quitar esta jornada de ${taskRemoval.label} para el ${prettyDate(taskRemoval.day)}? Si está pendiente, quedará cancelada en el historial y su horario se liberará para otro servicio. La numeración reflejará las jornadas que continúen activas. Se conservan los informes y las demás jornadas.` : `¿Querés quitar ${taskRemoval.client || `el Servicio ${taskRemoval.taskIndex + 1}`} de ${taskRemoval.label} para el ${prettyDate(taskRemoval.day)}${taskRemoval.time ? ` a las ${taskRemoval.time}` : ''}? Los registros cerrados se conservan en Historial. Si hay un registro pendiente vinculado a este servicio, también se quitará.`} destructive action={() => removeWeeklyTask(taskRemoval)} close={() => setTaskRemoval(null)} />}
     {reorder && <ReorderServicesModal {...reorder} onClose={() => setReorder(null)} onSave={async changes => {
       if (readOnly || !can('weekly.reorder') || reorder.day < localToday()) throw new Error('La jornada ya finalizó o no tenés permiso para editarla.')
       if (holidayCalendar.loading || holidayCalendar.error || holidayStateForDay(reorder.day).blocked || advancedGuardForDay(reorder.day)) throw new Error('La jornada no está habilitada para cambios.')

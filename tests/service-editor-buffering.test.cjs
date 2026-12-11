@@ -69,8 +69,8 @@ test('Enter publica el último valor de hora, contacto e importe antes de guarda
   }
 })
 
-test('weekly manual fields use local buffering, including internal notes and amounts', () => {
-  const start = source.lastIndexOf('return <div className="modal-backdrop weekly-editor-backdrop"')
+test('weekly manual fields use local buffering, including the service detail and extra fields', () => {
+  const start = source.indexOf('className="modal weekly-task-modal"')
   assert.ok(start >= 0, 'weekly service editor exists')
   const modal = source.slice(start, source.indexOf('\n  return ', start + 1))
   assert.match(modal, /BufferedInput[^>]+value=\{task.client\}/)
@@ -78,5 +78,5 @@ test('weekly manual fields use local buffering, including internal notes and amo
   assert.match(modal, /BufferedInput[^>]+value=\{task.phone\}/)
   assert.match(modal, /BufferedInput[^>]+value=\{task.time\}/)
   assert.match(modal, /ServiceExtraFields[^>]+buffered onChange=\{updateTaskDraft\}/)
-  assert.match(source, /BufferedInput[^>]+maxLength=\{500\} value=\{item.text\}/)
+  assert.match(modal, /BufferedTextarea[^>]+value=\{task.detail\}/)
 })

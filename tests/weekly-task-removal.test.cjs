@@ -11,6 +11,32 @@ const team = tasks => ({
   tasks
 })
 
+test('la confirmación consulta el plan una vez y respeta la identidad aunque cambien las posiciones', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm')
+  const source = fs.readFileSync(path.join(__dirname, '../src/features/agenda/presentation/WeeklyPlanner.jsx'), 'utf8')
+  const code = source.slice(source.indexOf('  const removeWeeklyTask ='), source.indexOf('  const weeklyHistoryRecord ='))
+  const control = { taskId: 'control', vehicleControl: true }, visit = { taskId: 'visit' }
+  const plan = { teams: [{ teamId: 'new', tasks: [control] }, { teamId: 'original', tasks: [control, visit] }] }
+  const calls = [], notices = []
+  let reads = 0
+  const remove = vm.runInNewContext(code + '\nremoveWeeklyTask', {
+    dayPlan: () => { reads++; return plan }, allowOmit: false, requirePermission: permission => permission === 'planning.remove',
+    setNotice: text => notices.push(text), setTaskRemoval() {}, persistWeeklyService: command => calls.push(command), historyRecordForTask: () => null
+  })
+  const command = { day: '2099-01-07', teamId: 'original', teamIndex: 0, taskId: 'visit', taskIndex: 0 }
+  await remove(command)
+  assert.equal(reads, 1)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].fallbackPlan, plan)
+  assert.equal(calls[0].taskId, visit.taskId)
+  await remove({ ...command, taskId: 'replaced' })
+  assert.equal(calls.length, 1)
+  assert.match(notices.at(-1), /ya no figura/)
+  await remove({ ...command, taskId: control.taskId })
+  assert.equal(calls.length, 1)
+  assert.match(notices.at(-1), /Administrador/)
+})
+
 test('reintentar una baja no elimina al nuevo cliente que ocupa el mismo horario', async () => {
   const { weeklyTaskRemovalOperations } = await import('../src/features/state/application/weekly-task-removal.mjs')
   const day = '2099-01-06'
