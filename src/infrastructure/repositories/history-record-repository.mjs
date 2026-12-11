@@ -41,6 +41,10 @@ export const historyRecordRepository = {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ recordId: base.id, base, ...correction })
   }, 'No se pudo corregir la categoría.'),
+  correctSale: (base, { saleAgentId, saleResource }) => writeHistoryRequest('/api/history/sale-correction', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recordId: base.id, base, saleAgentId, saleResource })
+  }, 'No se pudieron guardar los datos comerciales.'),
   update: (base, record) => writeHistoryRequest(`/api/history/${encodeURIComponent(String(record.id))}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

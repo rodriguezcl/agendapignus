@@ -56,6 +56,34 @@ test('solo las instalaciones admiten ambos datos de venta', () => {
   assert.deepEqual(saleFields(applyHistorySale({ ...legacy }, legacy, saved)), saleFields(legacy))
 })
 
+test('corregir Agente y Recurso desde el cierre actualiza toda la instalación y una sola fila del reporte', async () => {
+  const { prepareHistorySaleCorrection } = require('../api/_lib/installation-sale.cjs')
+  const { installationsByAgent } = await import('../src/domain/dashboard/installations-by-agent.mjs')
+  const state = installation()
+  const root = state.history[0]
+  Object.assign(root, { serviceJourney: { id: root.id, index: 1, total: 2 }, status: 'Avance registrado', technicalObservation: 'Primer informe', amount: '5000' })
+  const last = { ...root, id: 'last', sourceTaskId: 'last-task', status: 'Completado',
+    completedAt: `${day}T18:00:00Z`, technicalObservation: 'Informe final', serviceJourney: { ...root.serviceJourney, index: 2 } }
+  state.history.push(last)
+  const admin = { id: 'admin', roleCode: 'administrator' }
+  const command = { recordId: last.id, base: { ...last }, saleAgentId: 'two', saleResource: 'pignus_prospect' }
+  const result = prepareHistorySaleCorrection(state, command, admin)
+  for (const [index, record] of result.state.history.entries()) assert.deepEqual(record, { ...state.history[index], ...source })
+  assert.deepEqual(saleFields(state.history[0]), {})
+  assert.deepEqual(saleFields(result.state.agenda.weekly[day].teams[0].tasks[0]), source)
+  assert.deepEqual(saleFields(result.state.agenda.teams[0].tasks[0]), source)
+  const report = next => installationsByAgent(next.history, next.services, day.slice(0, 7), day)
+  assert.equal(report(result.state).total, 1)
+  assert.equal(report(result.state).agents[0].name, 'two Técnico')
+  assert.equal(report(result.state).agents[0].rows[0].resource, 'Prospecto de Pignus')
+  assert.throws(() => prepareHistorySaleCorrection(state, { ...command, saleAgentId: 'one' }, admin), { statusCode: 400 })
+  assert.throws(() => prepareHistorySaleCorrection(state, command, { id: 'tech', roleCode: 'technician' }), { statusCode: 403 })
+  assert.throws(() => prepareHistorySaleCorrection(result.state, command, admin), { statusCode: 409 })
+  const cleared = prepareHistorySaleCorrection(result.state, { ...command, base: result.after, saleAgentId: '', saleResource: '' }, admin)
+  assert.equal(report(cleared.state).agents[0].name, 'Sin agente')
+  assert.equal(report(cleared.state).agents[0].rows[0].resource, 'Sin informar')
+})
+
 test('corregir una instalación completada a otro tipo archiva ambos datos de venta', async () => {
   const { prepareCategoryCorrection } = require('../api/_lib/category-correction.cjs')
   const { correctServiceCategory } = await import('../src/domain/history/category-correction.mjs')

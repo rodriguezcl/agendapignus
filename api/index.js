@@ -65,11 +65,13 @@ function prepareServiceJourneys(next, current) {
 async function persistStateCollections(transaction, current, next, nextRevision, prepared, policyOptions) {
   require('./_lib/completed-service-policy.cjs').assertCompletedServices(next, current, policyOptions)
   if (!policyOptions?.unchangedJourneys) prepareServiceJourneys(next, current)
-  const ticketStore = require('./_lib/tickets-http.cjs').storeFor(transaction, 'sql')
-  const [ticketSchema] = await transaction`select to_regclass('public.pignus_ticket_notifications') as relation`
-  if (!ticketSchema?.relation) await ticketStore.ensure()
-  if (policyOptions?.ticketReportRecordId) await ticketStore.syncLegacy({ ...next, history: next.history.filter(record => String(record.id) === String(policyOptions.ticketReportRecordId)) }, { connection: transaction })
-  await require('./_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, next, { connection: transaction, user: policyOptions?.ticketActor, reportRecordId: policyOptions?.ticketReportRecordId, staffingOnly: policyOptions?.staffingOnly }, 'sql')
+  if (!policyOptions?.saleCorrectionIds?.length) {
+    const ticketStore = require('./_lib/tickets-http.cjs').storeFor(transaction, 'sql')
+    const [ticketSchema] = await transaction`select to_regclass('public.pignus_ticket_notifications') as relation`
+    if (!ticketSchema?.relation) await ticketStore.ensure()
+    if (policyOptions?.ticketReportRecordId) await ticketStore.syncLegacy({ ...next, history: next.history.filter(record => String(record.id) === String(policyOptions.ticketReportRecordId)) }, { connection: transaction })
+    await require('./_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, next, { connection: transaction, user: policyOptions?.ticketActor, reportRecordId: policyOptions?.ticketReportRecordId, staffingOnly: policyOptions?.staffingOnly }, 'sql')
+  }
   const versionedNext = { ...next, revision: Number(nextRevision) }
   return coordinateStateWrite(transaction, current, versionedNext, {
     mode: 'controlled',
@@ -930,8 +932,9 @@ function managedHistoryRecord(current, proposed, user, now, accessState) {
   return require('./_lib/installation-sale.cjs').applyHistorySale(next, current, accessState)
 }
 
-async function handleCategoryCorrection(req, res, sql, user, completing = false) {
-  if (!isGranular(user) && (user.roleCode !== 'administrator' || !userCan(user, 'historyManage'))) return send(res, 403, { error: 'Sólo Administración puede corregir categorías.' })
+async function handleCategoryCorrection(req, res, sql, user, completing = false, correctingSale = false) {
+  const kind = correctingSale ? 'sale' : completing ? 'completion' : 'category'
+  if (!isGranular(user) && (user.roleCode !== 'administrator' || !userCan(user, 'historyManage'))) return send(res, 403, { error: 'Sólo Administración puede realizar esta corrección.' })
   try {
     const result = await sql.begin(async transaction => {
       await transaction`set local lock_timeout = '5s'`
@@ -940,11 +943,13 @@ async function handleCategoryCorrection(req, res, sql, user, completing = false)
       const locked = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
       const revision = Number(locked[0]?.value || 0) + 1
       const current = await readState(transaction)
-      const { correctServiceCategory } = await import('../src/domain/history/category-correction.mjs')
-      const correction = completing ? require('./_lib/completion-correction.cjs').prepareCompletionCorrection(current, requestBody(req), user) : require('./_lib/category-correction.cjs').prepareCategoryCorrection(current, requestBody(req), user, correctServiceCategory)
-      endpointPolicy.assertServiceAccess(user, correction.before, current, { write: true, permission: completing ? 'history.complete' : 'history.category' })
+      const input = requestBody(req)
+      const correction = kind === 'sale' ? require('./_lib/installation-sale.cjs').prepareHistorySaleCorrection(current, input, user)
+        : kind === 'completion' ? require('./_lib/completion-correction.cjs').prepareCompletionCorrection(current, input, user)
+        : require('./_lib/category-correction.cjs').prepareCategoryCorrection(current, input, user, (await import('../src/domain/history/category-correction.mjs')).correctServiceCategory)
+      endpointPolicy.assertServiceAccess(user, correction.before, current, { write: true, permission: { sale: 'history.edit', completion: 'history.complete', category: 'history.category' }[kind] })
       await persistStateCollections(transaction, current, correction.state, revision, undefined, correction.policyOptions)
-      await appendAudit(transaction, [auditEntry(user, completing ? 'Corrigió resultado técnico' : 'Corrigió categoría', 'Servicio / historial', String(correction.before.id), correction.before, correction.after), ...correction.conversions.map(({ before, after }) => auditEntry(user, after.kind === 'subscriber' ? 'Restituyó abonado al corregir retiro' : 'Convirtió abonado en cliente por baja', 'Abonado / Cliente', String(after.customerId), before, after))])
+      await appendAudit(transaction, [auditEntry(user, { sale: 'Actualizó datos comerciales', completion: 'Corrigió resultado técnico', category: 'Corrigió categoría' }[kind], 'Servicio / historial', String(correction.before.id), correction.before, correction.after), ...correction.conversions.map(({ before, after }) => auditEntry(user, after.kind === 'subscriber' ? 'Restituyó abonado al corregir retiro' : 'Convirtió abonado en cliente por baja', 'Abonado / Cliente', String(after.customerId), before, after))])
       return { revision, state: correction.state }
     })
     return send(res, 200, { ok: true, revision: result.revision, state: visibleStateForUser({ ...result.state, revision: result.revision }, user) })
@@ -1719,6 +1724,7 @@ module.exports = async function handler(req, res) {
     }
     if (route === '/tickets' || route.startsWith('/tickets/')) {
       const { ticketRequest, ticketError, attachmentHeaders } = require('./_lib/tickets-http.cjs')
+    if (req.method === 'POST' && route === '/history/sale-correction') return await handleCategoryCorrection(req, res, sql, session.user, false, true)
       try {
         const result = await ticketRequest({ connection: sql, kind: 'sql', user: session.user, state: () => readState(sql), method: req.method, route, query: req.query, input: requestBody(req), formState: {
           load: async tx => { await tx`select value from pignus_preferences where key = 'state_revision' for update`; return readState(tx) },

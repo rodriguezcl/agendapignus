@@ -51,6 +51,7 @@ function assertEndpointPermission(user, method, route) {
   if (route === '/history/work-continuation' && method === 'POST') return require('planning.journeys')
   if (route === '/history/completion-correction') return require('history.complete')
   if (route === '/history/category-correction') return require('history.category')
+  if (route === '/history/sale-correction') { require('history.edit'); return require('planning.commercial') }
   if (route === '/history/reschedule-assignment') return require('planning.reschedule')
   if (route === '/history/bulk') return require('history.bulk')
   if (route === '/history/work-completion') return write.requirePermission(user, 'history.edit')

@@ -35,6 +35,7 @@ import Icon from "../../../components/ui/Icon.jsx";
 import { prettyDate, currentLocalDate } from "../../../presentation/formatting.mjs";
 import { historyStatusLabel } from "../../../domain/dashboard/dashboard-metrics.mjs";
 import { CustomerAutocomplete, ServiceEstimatedDurationField, ServiceConfirmationButton } from "../../agenda/presentation/AgendaFields.jsx";
+import HistorySaleCorrection from './HistorySaleCorrection.jsx'
 import ServiceTypesField from "../../../components/ServiceTypesField.jsx";
 import { serviceTypesLabel } from "../../../domain/services/multi-service.mjs";
 import { durationLabel } from "../../../domain/agenda/duration-label.mjs";
@@ -54,6 +55,10 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
   const canCorrectCompletion = Boolean(record.workCompletion || record.technicalStatus || record.technicianRequest || record.serviceTypes?.length > 1) && authUser?.roleCode === 'administrator' && can('history.complete') && !record.vehicleControl && !record.serviceJourney && !record.awaitingConfirmation && ['Pendiente', 'Requiere revisión', 'En proceso'].includes(record.status) && record.technicalStatus !== 'Completado' && Boolean(persistHistoryRecord)
   const [correctingCategory, setCorrectingCategory] = useState(false)
   const completedRecord = record.status === 'Completado' || record.technicalStatus === 'Completado'
+  const [editingSale, setEditingSale] = useState(false)
+  const canEditSale = completedRecord && record.status !== 'Cancelado' && record.technicalStatus !== 'Cancelado' &&
+    !record.subscriberReservation && sale.isInstallationSale(record, services) && Boolean(persistHistoryRecord) &&
+    can('history.edit', authUser?.roleCode === 'administrator') && can('planning.commercial', authUser?.roleCode === 'administrator')
   const canCorrectCategory = completedRecord && can('history.category', authUser?.roleCode === 'administrator') && !record.subscriberReservation && !record.vehicleControl && !record.serviceJourney && Boolean(persistHistoryRecord)
   const [linkingVisits, setLinkingVisits] = useState(false)
   const canLinkVisits = authUser?.roleCode === 'administrator' && can('history.edit') && can('planning.journeys') &&
@@ -241,6 +246,8 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
     const confirm = document.createElement('button'); confirm.title = "Confirmá el cambio de estado del servicio indicado en este aviso."; confirm.type = 'button'; confirm.className = pendingAction.destructive ? 'danger-button' : 'primary'; confirm.textContent = pendingAction.confirmLabel
     cancel.onclick = () => setPendingAction(null)
     confirm.onclick = () => { const patch = pendingAction.patch; setPendingAction(null); update(patch) }
+  if (editingSale && canEditSale) return <HistorySaleCorrection record={record} history={journeyHistory} services={services}
+    agents={saleAgents} onSave={persistHistoryRecord} onClose={() => setEditingSale(false)} onSaved={close} />
     actions.append(cancel, confirm); modal.append(icon, title, detail, actions); layer.append(modal)
     layer.onclick = event => { if (event.target === layer) setPendingAction(null) }
     document.body.append(layer)
@@ -252,6 +259,8 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
     if (!actions || editing) return undefined
     const intercept = event => {
       const button = event.target.closest('button')
+      {canEditSale && <button type="button" className="secondary" disabled={interactionBlocked} onClick={() => setEditingSale(true)}>
+        <Icon name="edit" size={15} />Editar datos comerciales</button>}
       if (!button || button.classList.contains('delete-history')) return
       const text = button.textContent.trim().toLowerCase()
       let action = null

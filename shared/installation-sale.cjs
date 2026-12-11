@@ -40,4 +40,15 @@ function saleReportColumns(item) {
   return [item.saleAgentName || 'Sin informar', Object.hasOwn(SALE_RESOURCES, item.saleResource) ? SALE_RESOURCES[item.saleResource] : 'Sin informar']
 }
 
-module.exports = { SALE_RESOURCES, SALE_FIELDS, isInstallationSale, hasInstallationSale, isAlarmInstallationSale, saleFields, saleReportColumns }
+function installationSaleContext(record, history) {
+  const journeyId = record.serviceJourney?.id
+  const visits = journeyId == null ? [record] : history.filter(visit => String(visit.serviceJourney?.id) === String(journeyId))
+  const owner = journeyId == null ? record : visits.find(visit => String(visit.id) === String(journeyId))
+  const finalVisit = visits.reduce((latest, visit) =>
+    visit.status === 'Cancelado' || visit.technicalStatus === 'Cancelado' ||
+    (latest && latest.serviceJourney?.index >= visit.serviceJourney?.index) ? latest : visit, null) || record
+  const agent = owner?.saleAgentId || owner?.saleAgentName ? owner : finalVisit
+  return { visits, fields: { ...saleFields(agent), saleResource: owner?.saleResource || finalVisit.saleResource || '' } }
+}
+
+module.exports = { SALE_RESOURCES, SALE_FIELDS, isInstallationSale, hasInstallationSale, isAlarmInstallationSale, saleFields, saleReportColumns, installationSaleContext }

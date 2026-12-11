@@ -1,4 +1,4 @@
-const { SALE_FIELDS, SALE_RESOURCES, hasInstallationSale, saleFields } = require('../../shared/installation-sale.cjs')
+const { SALE_FIELDS, SALE_RESOURCES, hasInstallationSale, isInstallationSale, saleFields, installationSaleContext } = require('../../shared/installation-sale.cjs')
 const invalid = message => { throw Object.assign(new Error(message), { statusCode: 400 }) }
 
 // On a retry or an unrelated edit the previously recorded name stays with the
@@ -116,4 +116,44 @@ function applyInstallationSales(state, previous) {
   return state
 }
 
-module.exports = { applyInstallationSales, applyHistorySale, resolveSaleFields }
+function prepareHistorySaleCorrection(current, input, user) {
+  const permissions = require('./permission-catalog.cjs')
+  const { userCan } = require('./core.cjs')
+  const policy = require('./endpoint-policy.cjs')
+  const completed = require('./completed-service-policy.cjs')
+  const denied = () => { throw Object.assign(new Error('No tenés permiso para corregir los datos comerciales.'), { statusCode: 403 }) }
+  if (permissions.isGranular(user) ? !permissions.can(user, 'history.edit') || !permissions.can(user, 'planning.commercial')
+    : user.roleCode !== 'administrator' || !userCan(user, 'historyManage')) denied()
+
+  const before = current.history.find(record => String(record.id) === String(input.recordId))
+  if (!before) throw Object.assign(new Error('La instalación ya no está disponible.'), { statusCode: 404 })
+  policy.assertServiceAccess(user, before, current, { write: true, permission: 'history.edit' })
+  if (!completed.isCompleted(before) || before.status === 'Cancelado' || before.technicalStatus === 'Cancelado' ||
+      before.subscriberReservation || !isInstallationSale(before, current.services)) invalid('Seleccioná una instalación completada.')
+  if (!input.base || !policy.recordBaseMatches(before, input.base, user)) {
+    throw Object.assign(new Error('El servicio cambió desde otra sesión. Volvé a abrir el detalle.'), { statusCode: 409 })
+  }
+  if (typeof input.saleAgentId !== 'string' || typeof input.saleResource !== 'string') invalid('Revisá el agente y el recurso de la instalación.')
+
+  const { visits, fields: previousSale } = installationSaleContext(before, current.history)
+  for (const visit of visits) policy.assertServiceAccess(user, visit, current, { write: true, permission: 'history.edit' })
+  const fields = resolveSaleFields({ saleAgentId: input.saleAgentId, saleResource: input.saleResource }, previousSale, current.employees || [])
+  if (!input.saleAgentId && !previousSale.saleAgentId && previousSale.saleAgentName) fields.saleAgentName = previousSale.saleAgentName
+  const ids = new Set(visits.map(visit => String(visit.id)))
+  const history = current.history.map(visit => ids.has(String(visit.id)) ? setFields({ ...visit }, fields) : visit)
+  const { historyRecordMatchesTask } = require('./history-record-operation.cjs')
+  const syncTeams = (teams, day) => teams.map(team => ({ ...team, tasks: (team.tasks || []).map(task => {
+    const linked = task.historyId ? ids.has(String(task.historyId))
+      : visits.some(visit => visit.date === day && historyRecordMatchesTask(task, visit))
+    return linked ? setFields({ ...task }, fields) : task
+  }) }))
+  const agenda = current.agenda || {}
+  const weekly = Object.fromEntries(Object.entries(agenda.weekly || {}).map(([day, plan]) =>
+    [day, day.startsWith('_') || !Array.isArray(plan?.teams) ? plan : { ...plan, teams: syncTeams(plan.teams, day) }]))
+  const state = { ...current, history, agenda: { ...agenda, weekly, ...(agenda.teams && { teams: syncTeams(agenda.teams, agenda.date) }) } }
+  const policyOptions = { saleCorrectionIds: [...ids], unchangedJourneys: true }
+  completed.assertCompletedServices(state, current, policyOptions)
+  return { state, before, after: history.find(visit => visit.id === before.id), conversions: [], policyOptions }
+}
+
+module.exports = { applyInstallationSales, applyHistorySale, resolveSaleFields, prepareHistorySaleCorrection }

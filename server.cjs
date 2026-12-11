@@ -2146,11 +2146,12 @@ const server = http.createServer((req, res) => {
       } catch(error) { db.exec('ROLLBACK'); throw error }
     }).catch(error => send(res, error.statusCode || 400, { error: error.message || 'No se pudo guardar la gestión.' }))
   }
-  if (req.method === 'POST' && ['/api/history/category-correction', '/api/history/completion-correction'].includes(url.pathname)) {
+  if (req.method === 'POST' && ['/api/history/category-correction', '/api/history/completion-correction', '/api/history/sale-correction'].includes(url.pathname)) {
     const completing = url.pathname === '/api/history/completion-correction'
+    const correctingSale = url.pathname === '/api/history/sale-correction'
     const user = requireSession(req, res)
     if (!user) return
-    if (!isGranular(user) && (user.roleCode !== 'administrator' || !userCan(user, 'historyManage'))) return send(res, 403, { error: 'Sólo Administración puede corregir categorías.' })
+    if (!isGranular(user) && (user.roleCode !== 'administrator' || !userCan(user, 'historyManage'))) return send(res, 403, { error: 'Sólo Administración puede realizar esta corrección.' })
     return readJson(req, 500_000).then(async input => {
       // Load the module before opening the synchronous SQLite transaction.
       const { correctServiceCategory } = await import('./src/domain/history/category-correction.mjs')
@@ -2159,24 +2160,28 @@ const server = http.createServer((req, res) => {
       db.exec('BEGIN IMMEDIATE')
       try {
         const current = readState()
-        const correction = completing ? require('./api/_lib/completion-correction.cjs').prepareCompletionCorrection(current, input, user) : require('./api/_lib/category-correction.cjs').prepareCategoryCorrection(current, input, user, correctServiceCategory)
-        endpointPolicy.assertServiceAccess(user, correction.before, current, { write: true, permission: completing ? 'history.complete' : 'history.category' })
+        const correction = correctingSale ? require('./api/_lib/installation-sale.cjs').prepareHistorySaleCorrection(current, input, user)
+          : completing ? require('./api/_lib/completion-correction.cjs').prepareCompletionCorrection(current, input, user)
+          : require('./api/_lib/category-correction.cjs').prepareCategoryCorrection(current, input, user, correctServiceCategory)
+        endpointPolicy.assertServiceAccess(user, correction.before, current, { write: true, permission: correctingSale ? 'history.edit' : completing ? 'history.complete' : 'history.category' })
         if (completing) await require('./api/_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, correction.state, { connection: db, user, now: correction.after.completedAt, reportRecordId: correction.before.id }, 'db')
-        for (const record of correction.state.history) db.prepare('UPDATE work_history SET data = ? WHERE id = ?').run(JSON.stringify(record), String(record.id))
+        for (const record of correction.state.history) {
+          if (!correctingSale || correction.policyOptions.saleCorrectionIds.includes(String(record.id))) db.prepare('UPDATE work_history SET data = ? WHERE id = ?').run(JSON.stringify(record), String(record.id))
+        }
         for (const { before, after } of correction.conversions) {
           db.prepare('DELETE FROM customers WHERE account = ?').run(String(before.account))
           db.prepare('INSERT INTO customers (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data').run(after.account, JSON.stringify(after))
           writeAudit(user, after.kind === 'subscriber' ? 'Restituyó abonado al corregir retiro' : 'Convirtió abonado en cliente por baja', 'Abonado / Cliente', String(after.customerId), before, after)
         }
-        for (const review of correction.state.reviews || []) db.prepare('UPDATE reviews SET data = ? WHERE id = ?').run(JSON.stringify(review), String(review.id))
+        if (!correctingSale) for (const review of correction.state.reviews || []) db.prepare('UPDATE reviews SET data = ? WHERE id = ?').run(JSON.stringify(review), String(review.id))
         db.prepare('INSERT OR REPLACE INTO agendas (id, data) VALUES (?, ?)').run('current', JSON.stringify(correction.state.agenda))
-        writeAudit(user, completing ? 'Corrigió resultado técnico' : 'Corrigió categoría', 'Servicio / historial', String(correction.before.id), correction.before, correction.after)
+        writeAudit(user, correctingSale ? 'Actualizó datos comerciales' : completing ? 'Corrigió resultado técnico' : 'Corrigió categoría', 'Servicio / historial', String(correction.before.id), correction.before, correction.after)
         const revision = currentStateRevision() + 1
         db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)').run('state_revision', String(revision))
         db.exec('COMMIT')
         return send(res, 200, { ok: true, revision, state: readStateForUser(user) })
       } catch (error) { db.exec('ROLLBACK'); throw error }
-    }).catch(error => send(res, error.statusCode || 400, { error: error.message || 'No se pudo corregir la categoría.' }))
+    }).catch(error => send(res, error.statusCode || 400, { error: error.message || 'No se pudo guardar la corrección.' }))
   }
   if (['GET', 'POST'].includes(req.method) && url.pathname === '/api/collections/manage') {
     const user = requireSession(req, res)

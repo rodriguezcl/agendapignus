@@ -12,6 +12,7 @@ test('PostgreSQL: corrección administrativa conserva resultado y zonas en almac
     await pg.exec('create role anon; create role authenticated;')
     await pg.exec(fs.readFileSync('supabase/migrations/202608250001_pignus_schema.sql', 'utf8'))
     const sql = pgliteAdapter(pg), initial = fixture()
+    initial.employees.find(employee => employee.id === 'two').canBeSalesAgent = true
     initial.services = [{ id: 'alarm', code: 'alarm-installation', name: 'Instalación de alarma', estimatedMinutes: 60, status: 'Activo' }, { id: 'other', code: 'other', name: 'Otro service', estimatedMinutes: 60, status: 'Activo' }]
     Object.assign(initial.history[0], { date: '2026-10-14', serviceId: 'alarm', service: initial.services[0].name, serviceTypes: initial.services.map(({ id, name }) => ({ id, name })), technicalStatus: 'Reprogramación solicitada', technicianRequest: 'Reprogramación solicitada' })
     initial.agenda = { date: '2026-10-14', teams: [{ teamId: 'team', label: 'Equipo 1', memberIds: ['one'], members: ['Técnico'], tasks: [{ ...initial.history[0], taskId: 'task', historyId: 'work' }] }], weekly: {} }
@@ -25,9 +26,9 @@ test('PostgreSQL: corrección administrativa conserva resultado y zonas en almac
     compiled._compile(fs.readFileSync(filename, 'utf8') + '\nmodule.exports.correctForTest=handleCategoryCorrection;', filename)
     const base = (await readState(sql)).history[0]
     const body = { recordId: base.id, base, completedIds: ['alarm', 'other'], reason: 'Resultado equivocado; instalación verificada.', alarmZones: [{ number: 1, name: 'Puerta', attribute: 'Demorada', sensor: 'Magnético cableado', sensorOther: '' }] }
-    const call = async () => {
+    const call = async (input = body, sale = false) => {
       const response = {}, res = { setHeader() {}, status(code) { response.status = code; return this }, json(value) { response.body = value; return value } }
-      await compiled.exports.correctForTest({ method: 'POST', body }, res, sql, { id: 'admin', roleCode: 'administrator', name: 'Administración' }, true)
+      await compiled.exports.correctForTest({ method: 'POST', body: input }, res, sql, { id: 'admin', roleCode: 'administrator', name: 'Administración' }, !sale, sale)
       return response
     }
     const response = await call(); assert.equal(response.status, 200, JSON.stringify(response.body))
@@ -39,6 +40,12 @@ test('PostgreSQL: corrección administrativa conserva resultado y zonas en almac
     assert.equal(saved.agenda.teams[0].tasks[0].technicianRequest, '')
     assert.equal((await call()).status, 409)
     assert.equal((await readState(sql)).revision, saved.revision)
+    const commercial = await call({ recordId: base.id, base: saved.history[0], saleAgentId: 'two', saleResource: 'pignus_prospect' }, true)
+    assert.equal(commercial.status, 200, JSON.stringify(commercial.body))
+    const attributed = await readNormalizedState(pg)
+    assert.deepEqual(attributed, await readState(sql))
+    assert.deepEqual(attributed.history[0], { ...saved.history[0], saleAgentId: 'two', saleAgentName: 'two Técnico', saleResource: 'pignus_prospect' })
+    assert.equal(attributed.agenda.teams[0].tasks[0].saleAgentId, 'two')
   } finally { await pg.close() }
 })
 
