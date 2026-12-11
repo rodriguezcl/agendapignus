@@ -94,4 +94,16 @@ test('el cuadro muestra la cantidad, el detalle y la facturación cuando corresp
   assert.match(withBilling, /2\.000\.000,00 facturados.*Facturación.*Cliente de prueba.*2\.000\.000,00/)
   assert.match(withBilling, /Descargar instalaciones por agente en Excel/)
   assert.match(withBilling, /Descargar instalaciones por agente en PDF/)
+  assert.doesNotMatch(html, /Editar datos comerciales/)
+
+  const withActions = installationsByAgent([
+    record('editable'), record('fuera de alcance'),
+    record('asignada', { saleAgentId: 'ana', saleAgentName: 'Ana' })
+  ], types, '2026-12', today)
+  const editable = renderToStaticMarkup(React.createElement(bundle.exports.default, {
+    ...props, model: withActions, canEdit: id => id !== 'fuera de alcance', onEdit() {}
+  }))
+  assert.match(editable, /Acciones/)
+  assert.match(editable, /aria-label="Editar datos comerciales de Cliente editable"/)
+  assert.doesNotMatch(editable, /Editar datos comerciales de Cliente (fuera de alcance|asignada)/)
 })

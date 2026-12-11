@@ -19,11 +19,13 @@ import { NetProjectionChart, WorkCompositionChart } from './DashboardInsights.js
 import CollectionsOverviewChart from './CollectionsOverviewChart.jsx'
 import InstallationsByAgent from './InstallationsByAgent.jsx'
 import { installationsByAgent } from '../../../domain/dashboard/installations-by-agent.mjs'
+import { canWriteRecord } from '../../../domain/access/record-scope.mjs'
+import HistorySaleCorrection from '../../history/presentation/HistorySaleCorrection.jsx'
 
 const zones = [['docta', 'Docta Urbanización'], ['nobu-town', 'Nobu Town'], ['residencial', 'Residenciales']]
 const zoneOf = record => record.installationZone || (`${record.address || ''} ${record.client || ''}`.toLowerCase().includes('docta') ? 'docta' : `${record.address || ''} ${record.client || ''}`.toLowerCase().includes('nobu') ? 'nobu-town' : 'residencial')
 
-export default function DashboardStatusView({ history = [], services = [], customers = [], onOpenCollections }) {
+export default function DashboardStatusView({ history = [], services = [], customers = [], saleAgents, persistHistoryRecord, onOpenCollections }) {
   const { can } = useActionPermissions()
   const { can: hasPermission, user } = usePermissions()
   const canViewCollections = Boolean(user) && ['dashboard.view', 'collections.view', 'records.financial'].every(hasPermission)
@@ -31,6 +33,7 @@ export default function DashboardStatusView({ history = [], services = [], custo
   const canExport = can('records.export')
   const [locationDetail, setLocationDetail] = useState(null)
   const [retirementModalOpen, setRetirementModalOpen] = useState(false)
+  const [saleRecord, setSaleRecord] = useState(null)
   const [month, setMonth] = useState(() => currentLocalDate().slice(0, 7))
   const todayKey = currentLocalDate()
   const subscriberCount = useMemo(() => activeSubscriberCount(customers), [customers])
@@ -40,6 +43,11 @@ export default function DashboardStatusView({ history = [], services = [], custo
   const agentInstallations = useMemo(() => canDetail
     ? installationsByAgent(history, services, month, todayKey, { includeBilling: canViewCollections }) : null,
   [canDetail, history, services, month, todayKey, canViewCollections])
+  const canEditSale = Boolean(persistHistoryRecord) && can('history.edit', user?.roleCode === 'administrator') &&
+    can('planning.commercial', user?.roleCode === 'administrator')
+  const unassignedIds = new Set(canEditSale ? agentInstallations?.agents.find(agent => agent.id === '')?.rows.map(row => String(row.id)) : [])
+  const editableSales = new Map(unassignedIds.size ? history.filter(record => unassignedIds.has(String(record.id)) &&
+    canWriteRecord(record, user, customers)).map(record => [String(record.id), record]) : [])
   const { alarms, retirements, months, projection, composition } = useMemo(() => {
     const records = history.filter(record => record.date?.startsWith(month) && record.date <= todayKey && record.status === 'Completado').sort((a, b) => b.date.localeCompare(a.date))
     const isAlarmRecord = record => isAlarmInstallationRecord(record, services)
@@ -84,11 +92,14 @@ export default function DashboardStatusView({ history = [], services = [], custo
       </article>
       {distribution && <SubscriberDistributionChart model={distribution} />}
       {agentInstallations && <InstallationsByAgent key={month} model={agentInstallations} periodLabel={periodLabel}
+        canEdit={id => editableSales.has(String(id))} onEdit={id => setSaleRecord(editableSales.get(String(id)))}
         showBilling={canViewCollections} onExport={canExport ? format => triggerBrowserDownload(
           `/api/history/export?${new URLSearchParams({ category: 'installations-by-agent', month, format })}`,
           `instalaciones-por-agente-${month}.${format === 'pdf' ? 'pdf' : 'xlsx'}`
         ) : undefined} />}
     </div>
+    {saleRecord && canEditSale && <HistorySaleCorrection key={saleRecord.id} record={saleRecord} history={history} services={services}
+      agents={saleAgents} onSave={persistHistoryRecord} onClose={() => setSaleRecord(null)} onSaved={() => setSaleRecord(null)} />}
     {canDetail && locationDetail && <LocationInstallationsModal records={alarms} category={locationDetail} label={locationDetail === 'all' ? 'Todas las instalaciones' : zones.find(([key]) => key === locationDetail)?.[1]} month={month} zoneOf={zoneOf} close={() => setLocationDetail(null)} />}
     {canDetail && retirementModalOpen && <LocationInstallationsModal records={retirements} retirements label="Retiros de alarma" month={month} close={() => setRetirementModalOpen(false)} />}
   </div>

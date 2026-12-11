@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import InstallationSaleFields from '../../services/presentation/InstallationSaleFields.jsx'
 import sale from '../../../../shared/installation-sale.cjs'
+import '../../../components/service-category-correction.css'
 
 export default function HistorySaleCorrection({ record, history, services, agents, onSave, onClose, onSaved }) {
   const [base] = useState(record)

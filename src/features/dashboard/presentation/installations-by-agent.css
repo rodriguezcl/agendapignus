@@ -25,3 +25,4 @@
 .agent-installations-clients table { width: 100%; min-width: 540px; border-collapse: collapse; font-size: .875rem; }
 .agent-installations-clients :is(th, td) { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ap-border); }
 .agent-installations-clients tr > :first-child { white-space: nowrap; }
+.agent-installations-clients .agent-installations-action { text-align: right; white-space: nowrap; }
