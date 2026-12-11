@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import DOMPurify from 'dompurify'
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
@@ -14,7 +14,6 @@ const emailStyles = `
 
 function FormattedMail({ message, ticketId }) {
   const host = useRef(null)
-  const [showRemote, setShowRemote] = useState(false)
   useEffect(() => {
     const root = host.current.shadowRoot || host.current.attachShadow({ mode: 'open' })
     const fragment = DOMPurify.sanitize(message.formattedBody, {
@@ -32,17 +31,14 @@ function FormattedMail({ message, ticketId }) {
       image.loading = 'lazy'
       image.referrerPolicy = 'no-referrer'
       if (isPhoto(file)) image.src = imageUrl(ticketId, file)
-      else if (showRemote && /^https:\/\//i.test(image.dataset.remoteImage || '')) image.src = image.dataset.remoteImage
+      else if (/^https:\/\//i.test(image.dataset.remoteImage || '')) image.src = image.dataset.remoteImage
       else image.replaceWith(image.alt || '')
     }
     const style = document.createElement('style')
     style.textContent = emailStyles
     root.replaceChildren(style, fragment)
-  }, [message.formattedBody, message.attachments, ticketId, showRemote])
-  return <>
-    {!showRemote && message.formattedBody.includes('data-remote-image="') && <button type="button" className="secondary" onClick={() => setShowRemote(true)}>Mostrar imágenes externas</button>}
-    <div ref={host} />
-  </>
+  }, [message.formattedBody, message.attachments, ticketId])
+  return <div ref={host} />
 }
 
 export default function TicketMessageBody({ message, ticketId }) {

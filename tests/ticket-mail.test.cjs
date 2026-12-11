@@ -48,7 +48,7 @@ test('parser conserva texto seguro, referencias y formato Ticket# sin renderizar
   assert.deepEqual(parsed.references, ['<older@example.test>', '<original@example.test>'])
 })
 
-test('el ticket conserva tablas, colores e imágenes del correo sin cargar imágenes externas al abrirlo', async () => {
+test('la importación conserva tablas, colores y referencias a imágenes externas del correo', async () => {
   const html = '<table><tr><td bgcolor="#112233"><b>Informe</b></td></tr></table><img src="cid:foto@correo"><img src="https://images.example.com/logo.png"><img data-inline-image="0"><form>descartar</form>'
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a39sAAAAASUVORK5CYII='
   const raw = source('formatted', { type: 'multipart/related; boundary="foto"', text: [
