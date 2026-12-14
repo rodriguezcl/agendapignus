@@ -104,13 +104,9 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.equal(result.dossier.maintenance.file, undefined)
       assert.deepEqual(result.dossier.activity[0].details.after.file, report)
       assert.deepEqual((await env.store.attachment(tech, state, 'a', report.id)).data, pdf)
-      const drawing = { width: 1000, height: 650, elements: [
-        { id: 'camera', type: 'camera', x: 20, y: 40, label: 'Ingreso', model: 'IPC-HFW3449T1-AS-PV-PRO' },
-        { id: 'wall', type: 'wall', x: 20, y: 60, x2: 175, y2: 60, label: 'Frente' }
-      ] }
-      result = await env.store.run(admin, state, command('addPlan', { title: 'Plano inicial', notes: 'Ingreso', drawing }, 2))
+      result = await env.store.run(admin, state, command('addPlan', { title: 'Plano inicial', notes: 'Ingreso', file: fileFor() }, 2))
       const oldPlan = structuredClone(result.dossier.plans[0])
-      assert.deepEqual(oldPlan.drawing, drawing)
+      assert.equal(oldPlan.file.mimeType, 'application/pdf')
       result = await env.store.run(admin, state, command('addPlan', { title: 'Plano actualizado', file: fileFor() }, 3))
       assert.deepEqual(result.dossier.plans[0], oldPlan)
       assert.equal(result.dossier.plans[1].version, 2)
@@ -134,33 +130,31 @@ for (const engine of ['sqlite', 'postgres']) {
     } finally { await env.close() }
   })
 
-  test(`CCTV ${engine}: cada versión del plano usa equipos y cantidades de su propia ficha`, async () => {
+  test(`CCTV ${engine}: cantidad editable y archivos nuevos conservan planos anteriores`, async () => {
     const env = await environment(engine), state = fixture()
-    const item = { ...equipment, id: 'nvr-a' }
-    const marker = { id: 'norte', type: 'recorder', equipmentId: item.id, label: 'Acceso norte', x: 15, y: 30 }
-    const second = { ...marker, id: 'sur', label: 'Acceso sur', x: 300 }
-    const payload = (...elements) => ({ title: 'Equipos instalados', drawing: { width: 1000, height: 650, elements } })
+    const items = [equipment, { ...equipment, id: 'cam', kind: 'ip_camera', details: {}, quantity: 3 }]
+    const count = async () => (await env.store.list(admin, state)).customers[0].cameraCount
     try {
-      await env.store.run(admin, state, command('saveEquipment', { items: [item] }))
-      await env.store.run(admin, state, command('saveEquipment', { items: [{ ...item, id: 'nvr-b' }] }, 0, { customerId: 'b' }))
-      await rejects(() => env.store.run(admin, state, command('addPlan', payload({ ...marker, equipmentId: 'nvr-b' }), 1)), 400)
-      await rejects(() => env.store.run(admin, state, command('addPlan', payload({ ...marker, type: 'alarm' }), 1)), 400)
-      await rejects(() => env.store.run(admin, state, command('addPlan', payload({ ...marker, type: 'text' }), 1)), 400)
-      await rejects(() => env.store.run(admin, state, command('addPlan', payload(marker, second, { ...marker, id: 'tercero' }), 1)), 400)
-      const create = command('addPlan', payload({ ...marker, model: 'Otro modelo', brand: 'Otra marca' }, second), 1)
-      const saved = await env.store.run(supervisor, state, create)
-      const original = saved.dossier.plans[0].drawing
-      assert.deepEqual(original.elements, [marker, second].map(entry => ({ ...entry, model: item.model, brand: item.brand })))
-      await env.store.run(admin, state, command('saveEquipment', { items: [{ ...item, quantity: 1, model: '', brand: 'Marca nueva' }] }, 2))
-      await rejects(() => env.store.run(supervisor, state, command('addPlan', payload(marker), 2)), 409, 'CCTV_VERSION_CONFLICT')
-      const latest = await env.store.run(admin, state, command('addPlan', payload({ ...marker, model: item.model }), 3))
-      assert.deepEqual(latest.dossier.plans[1].drawing.elements, [{ ...marker, brand: 'Marca nueva' }])
-      await env.store.run(admin, state, command('saveEquipment', { items: [] }, 4))
-      await rejects(() => env.store.run(admin, state, command('addPlan', payload(marker), 5)), 400)
-      const detail = await env.store.detail(tech, state, 'a')
-      assert.deepEqual(detail.dossier.plans[0].drawing, original)
-      assert.deepEqual(detail.dossier.plans[1], latest.dossier.plans[1])
-      assert.deepEqual(detail.dossier.equipment, [])
+      assert.equal(await count(), null)
+      const result = await env.store.run(admin, state, command('saveEquipment', { items }))
+      assert.equal(await count(), 3)
+      const drawing = { width: 1000, height: 650, elements: [{ id: 'cam', type: 'camera', x: 10, y: 20 }] }
+      const oldPlan = { id: 'old', title: 'Plano anterior', version: 1, drawing }
+      result.dossier.plans.push(oldPlan)
+      await env.query('UPDATE pignus_cctv_dossiers SET data=? WHERE customer_id=?', [JSON.stringify(result.dossier), 'a'])
+      await rejects(() => env.store.run(admin, state, command('addPlan', { title: 'Plano', drawing }, 1)), 400)
+      const next = await env.store.run(admin, state, command('addPlan', { title: 'Nuevo plano', file: fileFor() }, 1))
+      assert.deepEqual(next.dossier.plans[0], oldPlan)
+      assert.equal(next.dossier.plans[1].version, 2)
+      await env.store.run(admin, state, command('saveEquipment', { items, cameraCount: 7 }, 2))
+      assert.equal(await count(), 7)
+      for (const cameraCount of [-1, 1.5, '7']) await rejects(() => env.store.run(admin, state, command('saveEquipment', { items, cameraCount }, 3)), 400)
+      await env.store.run(admin, state, command('saveEquipment', { items, cameraCount: 0 }, 3))
+      assert.equal(await count(), 0)
+      await env.store.run(admin, state, command('saveEquipment', { items }, 4))
+      assert.equal(await count(), 0)
+      await env.store.run(admin, state, command('saveEquipment', { items, cameraCount: null }, 5))
+      assert.equal(await count(), 3)
     } finally { await env.close() }
   })
 

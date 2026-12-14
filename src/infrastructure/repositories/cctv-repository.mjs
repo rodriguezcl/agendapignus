@@ -44,7 +44,7 @@ export const cctvRepository = {
   }, 'No se pudo guardar el requerimiento de CCTV.'),
   save: command => {
     const body = JSON.stringify(command)
-    if (new TextEncoder().encode(body).byteLength > 4_300_000) throw new Error('El archivo y el contenido juntos son demasiado grandes. Usá un archivo más liviano o simplificá el esquema.')
+    if (new TextEncoder().encode(body).byteLength > 4_300_000) throw new Error('El archivo y el contenido juntos son demasiado grandes. Usá un archivo más liviano.')
     return requestJson('/api/cctv', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 'No se pudo guardar la información de CCTV.')
   }
 }

@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto')
-const { validateDrawing, validateEquipmentItems } = require('../../shared/cctv-schema.cjs')
+const { validateEquipmentItems } = require('../../shared/cctv-schema.cjs')
 
 const fail = (message, statusCode = 400, code = 'CCTV_INPUT_INVALID') => { throw Object.assign(new Error(message), { statusCode, code }) }
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -16,7 +16,7 @@ const emptyDossier = customerId => ({ customerId: String(customerId), version: 0
 
 function validateCommand(input) {
   if (!object(input)) fail('La solicitud no es válida.')
-  if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 4_300_000) fail('El archivo y el plano juntos son demasiado grandes. Reducí el archivo o la cantidad de elementos del plano.', 413, 'CCTV_REQUEST_TOO_LARGE')
+  if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 4_300_000) fail('El archivo y el contenido juntos son demasiado grandes. Usá un archivo más liviano.', 413, 'CCTV_REQUEST_TOO_LARGE')
   const customerId = text(input.customerId, 'Cuenta', 200, true)
   const commandId = text(input.commandId, 'Identificador de operación', 200, true)
   if (!/^[\w.-]+$/.test(commandId)) fail('El identificador de operación no es válido.')
@@ -50,13 +50,8 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
       break
     }
     case 'addPlan': {
-      let drawing = null
-      if (payload.drawing != null) {
-        try { drawing = validateDrawing(payload.drawing, dossier.equipment ?? []) }
-        catch (error) { fail(error.message) }
-      }
-      if (!file && !drawing?.elements?.length) fail('Adjuntá un plano o agregá elementos al esquema.')
-      const plan = entry({ title: text(payload.title, 'Título', 160, true), notes: text(payload.notes, 'Observaciones del plano', 10000), version: dossier.plans.length + 1, ...(file ? { file } : {}), ...(drawing ? { drawing } : {}) })
+      if (!file || payload.drawing != null) fail('Adjuntá el plano terminado como imagen o PDF.')
+      const plan = entry({ title: text(payload.title, 'Título', 160, true), notes: text(payload.notes, 'Observaciones del plano', 10000), version: dossier.plans.length + 1, file })
       dossier.plans.push(plan); summary = `Plano versión ${plan.version}: ${plan.title}`; details = { planId: plan.id, version: plan.version }
       break
     }
@@ -81,6 +76,13 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
       if (!Array.isArray(payload.items)) fail('Indicá la lista completa de equipos para guardarla.')
       try { items = validateEquipmentItems(payload.items) } catch (error) { fail(error.message) }
       details = { before: structuredClone(dossier.equipment), after: structuredClone(items) }
+      if (Object.hasOwn(payload, 'cameraCount')) {
+        const count = payload.cameraCount
+        if (count !== null && (!Number.isSafeInteger(count) || count < 0)) fail('La cantidad de cámaras debe ser un número entero mayor o igual a cero.')
+        details.previousCameraCount = dossier.cameraCount ?? null
+        details.cameraCount = count
+        dossier.cameraCount = count
+      }
       dossier.equipment = items; summary = 'Actualizó el equipamiento instalado'
       break
     }

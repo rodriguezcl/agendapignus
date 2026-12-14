@@ -134,4 +134,9 @@ function validateEquipmentItems(value) {
   })
   unique(items, 'Ficha técnica'); return items
 }
-module.exports = { DRAWING_WIDTH, DRAWING_HEIGHT, MAX_DRAWING_ELEMENTS, MAX_EQUIPMENT_ITEMS, DRAWING_TYPES, DRAWING_SEGMENTS, CCTV_SYMBOL_KINDS, EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS, FIELD_DEFINITIONS, DETAILS_BY_KIND, equipmentFields, defaultDrawing, drawingTypeForEquipment, equipmentSymbolFields, validateDrawing, validateEquipmentItems }
+function inventoryCameraCount(equipment = []) {
+  const cameras = equipment.filter(item => item.category === 'cctv' && (CCTV_SYMBOL_KINDS.camera.includes(item.kind) || item.kind === 'camera'))
+  return cameras.length ? cameras.reduce((sum, item) => sum + Number(item.quantity ?? 1), 0) : null
+}
+
+module.exports = { DRAWING_WIDTH, DRAWING_HEIGHT, MAX_DRAWING_ELEMENTS, MAX_EQUIPMENT_ITEMS, DRAWING_TYPES, DRAWING_SEGMENTS, CCTV_SYMBOL_KINDS, EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS, FIELD_DEFINITIONS, DETAILS_BY_KIND, equipmentFields, defaultDrawing, drawingTypeForEquipment, equipmentSymbolFields, validateDrawing, validateEquipmentItems, inventoryCameraCount }

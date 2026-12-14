@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const model = require('./cctv-model.cjs')
+const { inventoryCameraCount } = require('../../shared/cctv-schema.cjs')
 const { validateCctvAttachment, attachmentMetadata } = require('./cctv-attachments.cjs')
 
 const TABLES = ['pignus_cctv_dossiers', 'pignus_cctv_attachments', 'pignus_cctv_commands']
@@ -87,13 +88,18 @@ function createCctvStore({ sql, db }) {
     const customers = access().listCctvCustomers(user, state)
     await ensure()
     const summaries = new Map()
+    const json = pg ? 'data::jsonb' : 'data'
     for (let offset = 0; offset < customers.length; offset += 250) {
       const ids = customers.slice(offset, offset + 250).map(customer => String(customer.customerId))
-      for (const row of await query(`SELECT customer_id,updated_at,pending_improvements,equipment_count FROM pignus_cctv_dossiers WHERE customer_id IN (${ids.map(() => '?').join(',')})`, ids)) summaries.set(row.customer_id, row)
+      for (const row of await query(`SELECT customer_id,updated_at,pending_improvements,equipment_count,
+        ${json} ->> 'cameraCount' AS camera_count,
+        CASE WHEN equipment_count > 0 AND (${json} ->> 'cameraCount') IS NULL THEN ${json} ->> 'equipment' END AS inventory
+        FROM pignus_cctv_dossiers WHERE customer_id IN (${ids.map(() => '?').join(',')})`, ids)) summaries.set(row.customer_id, row)
     }
     return { capabilities: access().cctvCapabilities(user), customers: customers.map(customer => {
       const row = summaries.get(String(customer.customerId))
-      return { ...access().presentCctvCustomer(customer, user), updatedAt: row?.updated_at || null, pendingImprovements: Number(row?.pending_improvements || 0), equipmentCount: Number(row?.equipment_count || 0) }
+      const cameraCount = row?.camera_count != null ? Number(row.camera_count) : inventoryCameraCount(row?.inventory ? JSON.parse(row.inventory) : [])
+      return { ...access().presentCctvCustomer(customer, user), updatedAt: row?.updated_at || null, pendingImprovements: Number(row?.pending_improvements || 0), equipmentCount: Number(row?.equipment_count || 0), cameraCount }
     }) }
   }
   async function detail(user, state, customerId) {
