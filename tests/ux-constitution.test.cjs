@@ -65,10 +65,11 @@ test('el portal técnico prioriza el próximo servicio y resume los siguientes s
 })
 
 test('el historial limita los registros renderizados y expone semántica de tabla', () => {
-  assert.match(app, /matchingRecords\.slice/)
-  assert.match(app, /historyPageSize/)
-  assert.match(app, /setAttribute\('role', 'table'\)/)
-  assert.match(app, /Paginación del historial/)
+  const segments = fs.readFileSync(path.join(__dirname, '../src/features/history/presentation/HistorySegments.jsx'), 'utf8')
+  assert.match(segments, /records\.slice\(offset, offset \+ pageSize\)/)
+  assert.match(segments, /setPage\(1\), \[filterKey\]/)
+  assert.match(app, /history-table history-bulk" role="table"/)
+  assert.match(segments, /Paginación del historial/)
 })
 
 test('la capa constitucional define tokens, foco, objetivos táctiles y movimiento reducido', () => {

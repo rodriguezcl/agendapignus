@@ -375,7 +375,7 @@ test('el historial ordena por fecha y hora sin agrupar por estado', async () => 
 test('el historial muestra la hora asignada como una columna propia', () => {
   const source = frontendSource()
   const styles = fs.readFileSync(path.resolve(__dirname, '../src/ui-polish.css'), 'utf8')
-  assert.match(source, /<span>Hora<\/span>/)
+  assert.match(source, /<span role="columnheader">Hora<\/span>/)
   assert.match(source, /Hora asignada:/)
   assert.match(source, /filterHistoryRecords\(searchIndex/)
   assert.match(styles, /\.history-bulk \.history-time/)

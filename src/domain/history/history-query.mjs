@@ -1,7 +1,16 @@
 import { normalizeSearchText } from '../shared/normalization.mjs'
 import { serviceTypesFor, serviceTypesLabel } from '../services/multi-service.mjs'
 import { historyStatusLabel } from '../dashboard/dashboard-metrics.mjs'
-import { sortOperationalHistory } from './history-order.mjs'
+import { sortHistoryNewestFirst } from './history-order.mjs'
+
+export function splitHistoryByDate(records, today) {
+  const current = [], future = []
+  for (const record of records) {
+    if (record.date > today) future.push(record)
+    else current.push(record)
+  }
+  return { current, future }
+}
 
 // Reuse normalized fields while a history revision remains unchanged.
 export const createHistorySearchIndex = (history = []) => history.map(record => ({
@@ -13,7 +22,7 @@ export const createHistorySearchIndex = (history = []) => history.map(record => 
 
 export function filterHistoryRecords(index, {
   search = '', fromDate = '', toDate = '', serviceFilter = '', statusFilter = 'all',
-  compare = sortOperationalHistory
+  compare = sortHistoryNewestFirst
 } = {}) {
   const query = normalizeSearchText(search)
   const selectedService = normalizeSearchText(serviceFilter)

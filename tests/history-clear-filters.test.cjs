@@ -7,7 +7,7 @@ const { parse } = require('@babel/parser')
 const traverse = require('@babel/traverse').default
 const source = frontendSource()
 
-test('clear resets all history filters, selection, page and native fields', () => {
+test('clear resets all history filters, selection and native fields', () => {
   const calls = {}
   const context = {}
   for (const name of ['setSearch', 'setFromDate', 'setToDate', 'setStatusFilter', 'setServiceFilter', 'setHistoryPage', 'setSelected', 'clearReminderFilter']) {
@@ -21,7 +21,7 @@ test('clear resets all history filters, selection, page and native fields', () =
   vm.runInNewContext(source.slice(start, end) + '\nclearFilters()', context)
   for (const name of ['setSearch', 'setFromDate', 'setToDate', 'setServiceFilter']) assert.equal(calls[name], '')
   assert.equal(calls.setStatusFilter, 'all')
-  assert.equal(calls.setHistoryPage, 1)
+  assert.match(source, /filters=\{\[search, fromDate, toDate, statusFilter, serviceFilter, reminderFilter\]\}/)
   assert.equal(calls.setSelected.length, 0)
   assert.equal(calls.clearReminderFilter, true)
   assert.deepEqual(dates.map(input => input.value), ['', ''])

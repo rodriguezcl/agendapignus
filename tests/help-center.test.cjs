@@ -27,10 +27,10 @@ test('el Centro de ayuda documenta las funciones operativas vigentes', () => {
 })
 
 test('la ayuda explica el orden actual del Historial', () => {
-  assert.match(helpSource, /primero todos los servicios pendientes/)
-  assert.match(helpSource, /fecha más antigua a la más nueva/)
-  assert.match(helpSource, /horario más temprano al más tarde/)
-  assert.match(helpSource, /La columna Hora/)
+  assert.match(helpSource, /Actuales y anteriores reúne los servicios de hoy y de días pasados/)
+  assert.match(helpSource, /Futuros muestra los servicios a partir de mañana/)
+  assert.match(helpSource, /fecha más reciente a la más antigua/)
+  assert.match(helpSource, /horario más tarde al más temprano/)
   assert.doesNotMatch(helpSource, /También podés limitar los resultados por fecha y estado/)
 })
 
