@@ -1,4 +1,6 @@
 import { requestJson } from '../http/json-request.mjs'
+import { applyStateDelta } from '../../domain/shared/state-delta.mjs'
+import sale from '../../../shared/installation-sale.cjs'
 
 export const HISTORY_WRITE_TIMEOUT_MS = 40_000
 const HISTORY_WRITE_RETRY_DELAY_MS = 500
@@ -21,6 +23,42 @@ export async function writeHistoryRequest(url, options, fallbackMessage, { fetch
   throw lastError
 }
 
+function saleConfirmed(state, base, fields, snapshot) {
+  if (!Number.isSafeInteger(state?.revision) || state.revision <= snapshot?.revision ||
+      snapshot?.sessionUser?.id == null || state.sessionUser?.id !== snapshot.sessionUser.id || !Array.isArray(state.history)) return false
+  const record = state.history.find(row => String(row.id) === String(base.id))
+  if (!record || String(record.serviceJourney?.id ?? '') !== String(base.serviceJourney?.id ?? '')) return false
+  const { visits } = sale.installationSaleContext(record, state.history)
+  return visits.every(visit => String(visit.saleAgentId ?? '') === fields.saleAgentId && (visit.saleResource || '') === fields.saleResource)
+}
+
+export async function correctSale(base, { saleAgentId, saleResource }, snapshot, { fetcher = globalThis.fetch, requestTimeout, confirmationTimeout = 8_000 } = {}) {
+  const fields = { saleAgentId, saleResource }
+  const command = { recordId: base.id, base, ...fields }
+  if (snapshot?.sessionUser?.id != null && Number.isSafeInteger(snapshot.revision)) {
+    Object.assign(command, { revision: snapshot.revision, responseMode: 'delta-v1', expectedActorId: snapshot.sessionUser.id })
+  }
+  let failure
+  try {
+    const payload = await writeHistoryRequest('/api/history/sale-correction', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command)
+    }, 'No se pudieron guardar los datos comerciales.', { fetcher, requestTimeout })
+    if (payload?.ok && payload.delta && payload.revision === payload.delta.revision) {
+      try { payload.state = applyStateDelta(snapshot, payload.delta) } catch { /* Verify an unusable response by reading the saved state. */ }
+    }
+    if (payload?.ok && Number.isSafeInteger(payload.revision) && payload.state?.revision === payload.revision &&
+        Array.isArray(payload.state.history) && (!command.expectedActorId || payload.state.sessionUser?.id === command.expectedActorId)) return payload
+  } catch (error) {
+    if (error.code !== 'REQUEST_TIMEOUT' && error.name !== 'TypeError' && ![408, 502, 504].includes(error.status)) throw error
+    failure = error
+  }
+  const state = await requestJson('/api/state', { cache: 'no-store', credentials: 'same-origin' },
+    'No se pudo verificar el guardado.', fetcher, confirmationTimeout).catch(() => null)
+  if (saleConfirmed(state, base, fields, snapshot)) return { ok: true, revision: state.revision, state }
+  throw Object.assign(new Error('No se pudo confirmar el guardado de Agente y Recurso. La selección sigue en el formulario para que puedas volver a intentarlo.', { cause: failure }),
+    { code: 'SALE_WRITE_UNCONFIRMED' })
+}
+
 export const historyRecordRepository = {
   continueWork: payload => writeHistoryRequest('/api/history/work-continuation', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
@@ -41,10 +79,7 @@ export const historyRecordRepository = {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ recordId: base.id, base, ...correction })
   }, 'No se pudo corregir la categoría.'),
-  correctSale: (base, { saleAgentId, saleResource }) => writeHistoryRequest('/api/history/sale-correction', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ recordId: base.id, base, saleAgentId, saleResource })
-  }, 'No se pudieron guardar los datos comerciales.'),
+  correctSale,
   update: (base, record) => writeHistoryRequest(`/api/history/${encodeURIComponent(String(record.id))}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

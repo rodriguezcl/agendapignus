@@ -2155,6 +2155,10 @@ const server = http.createServer((req, res) => {
     return readJson(req, 500_000).then(async input => {
       // Load the module before opening the synchronous SQLite transaction.
       const { correctServiceCategory } = await import('./src/domain/history/category-correction.mjs')
+      if (correctingSale && input.expectedActorId != null && String(input.expectedActorId) !== String(user.id)) {
+        return send(res, 409, { error: 'La sesión cambió. Volvé a abrir la instalación.' })
+      }
+      const deltaModule = correctingSale && input.responseMode === 'delta-v1' ? await import('./src/domain/shared/state-delta.mjs') : null
       const ticketStore = completing ? require('./api/_lib/tickets-http.cjs').storeFor(db, 'db') : null
       if (ticketStore) await ticketStore.ensure()
       db.exec('BEGIN IMMEDIATE')
@@ -2178,8 +2182,12 @@ const server = http.createServer((req, res) => {
         writeAudit(user, correctingSale ? 'Actualizó datos comerciales' : completing ? 'Corrigió resultado técnico' : 'Corrigió categoría', 'Servicio / historial', String(correction.before.id), correction.before, correction.after)
         const revision = currentStateRevision() + 1
         db.prepare('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)').run('state_revision', String(revision))
+        const response = { ok: true, revision }
+        if (deltaModule && input.revision === current.revision) {
+          response.delta = deltaModule.stateDelta(readStateForUser(user, current), readStateForUser(user, { ...correction.state, revision }))
+        } else response.state = readStateForUser(user)
         db.exec('COMMIT')
-        return send(res, 200, { ok: true, revision, state: readStateForUser(user) })
+        return send(res, 200, response)
       } catch (error) { db.exec('ROLLBACK'); throw error }
     }).catch(error => send(res, error.statusCode || 400, { error: error.message || 'No se pudo guardar la corrección.' }))
   }

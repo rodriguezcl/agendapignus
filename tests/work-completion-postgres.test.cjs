@@ -53,9 +53,12 @@ test('PostgreSQL: corrección administrativa conserva resultado y zonas en almac
     await compiled.exports({
       method: 'POST', url: '/api/index?path=history%2Fsale-correction', query: { path: 'history/sale-correction' },
       headers: { cookie: `pignus_session=${token}` },
-      body: { recordId: base.id, base: saved.history[0], saleAgentId: 'two', saleResource: 'pignus_prospect' }
+      body: { recordId: base.id, base: saved.history[0], saleAgentId: 'two', saleResource: 'pignus_prospect', revision: saved.revision, responseMode: 'delta-v1', expectedActorId: 'admin' }
     }, res)
     assert.equal(commercial.status, 200, JSON.stringify(commercial.body))
+    assert.equal(commercial.body.delta.baseRevision, saved.revision)
+    assert.equal(commercial.body.delta.changes.history.upsert[0].saleResource, 'pignus_prospect')
+    assert.equal(commercial.body.state, undefined)
     const attributed = await readNormalizedState(pg)
     assert.deepEqual(attributed, await readState(sql))
     assert.deepEqual(attributed.history[0], { ...saved.history[0], saleAgentId: 'two', saleAgentName: 'two Técnico', saleResource: 'pignus_prospect' })

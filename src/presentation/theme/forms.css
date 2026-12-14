@@ -220,6 +220,18 @@ body :is(.service-duration-field > span, .service-duration-inputs small, .system
 :is(body, .app-shell[data-theme], .technician-page[data-theme]) .modal.modal .weekly-task-form .weekly-extra-fields { gap: 16px; }
 :is(body, .app-shell[data-theme], .technician-page[data-theme]) .modal.modal.weekly-task-modal .weekly-task-form > label > textarea { --ap-field-min-height: 112px; min-height: 112px; }
 
+.weekly-task-modal .weekly-task-form .week-task-top > label,
+.weekly-task-modal .weekly-task-form .week-task-top .service-types-field,
+.weekly-task-modal .weekly-task-form > .task-duration-field {
+  display: grid;
+  align-content: start;
+  grid-template-rows: minmax(18px, auto) auto;
+}
+.weekly-task-modal .weekly-task-form .week-task-top > label > input,
+.weekly-task-modal .weekly-task-form > .task-duration-field > select {
+  margin-top: 0;
+}
+
 @media (min-width: 1024px) {
   /* ServiceTypesField is a fieldset, so place it explicitly rather than
      relying on the old first/last-label selector. */

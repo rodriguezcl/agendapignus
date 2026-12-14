@@ -1008,7 +1008,7 @@ export default function App() {
     try {
       const payload = await persistStateCommand(() => updates
         ? historyRecordRepository.updateMany(updates)
-        : categoryCorrection?.operation === 'sale-correction' ? historyRecordRepository.correctSale(base, categoryCorrection)
+        : categoryCorrection?.operation === 'sale-correction' ? historyRecordRepository.correctSale(base, categoryCorrection, lastServerSnapshotRef.current)
         : categoryCorrection?.operation === 'completion-correction' ? historyRecordRepository.correctCompletion(base, categoryCorrection)
         : categoryCorrection ? historyRecordRepository.correctCategory(base, categoryCorrection) : historyRecordRepository.update(base, record))
       setNotice(updates
@@ -1016,7 +1016,8 @@ export default function App() {
         : 'El servicio se actualizó correctamente.')
       return payload
     } catch (error) {
-      setNotice(`${updates ? 'No se actualizaron los servicios seleccionados.' : 'No se guardó el cambio del servicio.'} ${error.message || 'Intentá nuevamente.'}`)
+      setNotice(error.code === 'SALE_WRITE_UNCONFIRMED' ? error.message :
+        `${updates ? 'No se actualizaron los servicios seleccionados.' : 'No se guardó el cambio del servicio.'} ${error.message || 'Intentá nuevamente.'}`)
       throw error
     }
   }

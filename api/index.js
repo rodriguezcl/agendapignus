@@ -947,23 +947,39 @@ async function handleCategoryCorrection(req, res, sql, user, completing = false,
   const kind = correctingSale ? 'sale' : completing ? 'completion' : 'category'
   if (!isGranular(user) && (user.roleCode !== 'administrator' || !userCan(user, 'historyManage'))) return send(res, 403, { error: 'Sólo Administración puede realizar esta corrección.' })
   try {
+    const input = requestBody(req)
+    if (correctingSale && input.expectedActorId != null && String(input.expectedActorId) !== String(user.id)) {
+      return send(res, 409, { error: 'La sesión cambió. Volvé a abrir la instalación.' })
+    }
     const result = await sql.begin(async transaction => {
-      await transaction`set local lock_timeout = '5s'`
-      await transaction`set local statement_timeout = '30s'`
-      await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
+      await transaction`with settings as (
+        select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '30s', true)
+      ) insert into pignus_preferences (key, value)
+        select 'state_revision', '0' from settings on conflict (key) do nothing`
       const locked = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
       const revision = Number(locked[0]?.value || 0) + 1
-      const current = await readState(transaction)
-      const input = requestBody(req)
+      const current = correctingSale ? await saveSnapshots.read(transaction) : await readState(transaction)
       const correction = kind === 'sale' ? require('./_lib/installation-sale.cjs').prepareHistorySaleCorrection(current, input, user)
         : kind === 'completion' ? require('./_lib/completion-correction.cjs').prepareCompletionCorrection(current, input, user)
         : require('./_lib/category-correction.cjs').prepareCategoryCorrection(current, input, user, (await import('../src/domain/history/category-correction.mjs')).correctServiceCategory)
       endpointPolicy.assertServiceAccess(user, correction.before, current, { write: true, permission: { sale: 'history.edit', completion: 'history.complete', category: 'history.category' }[kind] })
-      await persistStateCollections(transaction, current, correction.state, revision, undefined, correction.policyOptions)
-      await appendAudit(transaction, [auditEntry(user, { sale: 'Actualizó datos comerciales', completion: 'Corrigió resultado técnico', category: 'Corrigió categoría' }[kind], 'Servicio / historial', String(correction.before.id), correction.before, correction.after), ...correction.conversions.map(({ before, after }) => auditEntry(user, after.kind === 'subscriber' ? 'Restituyó abonado al corregir retiro' : 'Convirtió abonado en cliente por baja', 'Abonado / Cliente', String(after.customerId), before, after))])
-      return { revision, state: correction.state }
+      const state = { ...correction.state, revision }
+      const normalized = correctingSale && require('./_lib/storage-router.cjs').preparedSnapshots.has(current)
+      const prepared = normalized ? require('./_lib/normalized-state-repository.cjs').prepareNormalizedStateWrite(current, state, recentNormalizedProjection) : undefined
+      const persisted = await persistStateCollections(transaction, current, state, revision, prepared, correction.policyOptions)
+      await appendAudit(transaction, [auditEntry(user, { sale: 'Actualizó datos comerciales', completion: 'Corrigió resultado técnico', category: 'Corrigió categoría' }[kind], 'Servicio / historial', String(correction.before.id), correction.before, correction.after), ...correction.conversions.map(({ before, after }) => auditEntry(user, after.kind === 'subscriber' ? 'Restituyó abonado al corregir retiro' : 'Convirtió abonado en cliente por baja', 'Abonado / Cliente', String(after.customerId), before, after))], { shadowPrepared: persisted.shadowWritten })
+      return { revision, state, previous: current, prepared }
     })
-    return send(res, 200, { ok: true, revision: result.revision, state: visibleStateForUser({ ...result.state, revision: result.revision }, user) })
+    if (result.prepared) {
+      recentNormalizedProjection = result.prepared.next
+      saveSnapshots.remember(result.state)
+    }
+    const visible = visibleStateForUser(result.state, user)
+    if (correctingSale && input.responseMode === 'delta-v1' && input.revision === result.previous.revision) {
+      const { stateDelta } = await import('../src/domain/shared/state-delta.mjs')
+      return send(res, 200, { ok: true, revision: result.revision, delta: stateDelta(visibleStateForUser(result.previous, user), visible) })
+    }
+    return send(res, 200, { ok: true, revision: result.revision, state: visible })
   } catch (error) {
     const busy = ['55P03', '57014'].includes(error.code)
     return send(res, busy ? 503 : (error.statusCode || 400), { error: busy ? 'La base de datos está ocupada. Intentá nuevamente.' : error.message })
