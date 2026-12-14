@@ -223,8 +223,8 @@ body :is(.service-duration-field > span, .service-duration-inputs small, .system
 @media (min-width: 1024px) {
   /* ServiceTypesField is a fieldset, so place it explicitly rather than
      relying on the old first/last-label selector. */
-  .modal.weekly-task-modal .weekly-task-form .week-task-top > label:first-child { grid-column: 1; grid-row: 1; }
-  .modal.weekly-task-modal .weekly-task-form .week-task-top > .service-types-field { grid-column: 2; grid-row: 1; }
+  .modal.weekly-task-modal .weekly-task-form .week-task-top > label:first-child { grid-column: 1; }
+  .modal.weekly-task-modal .weekly-task-form .week-task-top > .service-types-field { grid-column: 2; }
 }
 
 /* A single popup treatment for all custom multi-selects and account searches. */

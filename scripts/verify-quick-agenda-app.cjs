@@ -152,6 +152,23 @@ async function feedback(locator, label, kind, expected) {
       await navigate('Agenda semanal')
       await page.locator('[data-day="2026-10-14"] .week-team').first().waitFor()
       assert.equal(commands.length, 0, 'Hydration must not write the synthetic fixture')
+      await page.locator('[data-day="2026-10-14"]').getByRole('button', { name: 'Agregar servicio', exact: true }).first().click()
+      const editor = page.getByRole('dialog', { name: /^Servicio \d+$/ })
+      const mode = editor.getByLabel('¿Qué vas a agendar?')
+      const types = editor.locator('.service-types-field')
+      await mode.waitFor()
+      await types.waitFor()
+      const modeBox = await mode.boundingBox()
+      const typesBox = await types.boundingBox()
+      assert(modeBox.y + modeBox.height <= typesBox.y, `Booking mode must appear above service types at ${width}px`)
+      await mode.selectOption('continue')
+      await editor.getByLabel('Trabajo original').waitFor()
+      assert.equal(await types.count(), 0)
+      await mode.selectOption('new')
+      await types.waitFor()
+      await editor.getByRole('button', { name: 'Cerrar edición del servicio' }).click()
+      await editor.waitFor({ state: 'hidden' })
+      assert.equal(commands.length, 0, 'Choosing a booking mode must not save a service')
       await page.evaluate(() => {
         window.__snapshots = []
         const original = JSON.stringify
