@@ -51,6 +51,8 @@ export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userK
     const refresh = () => load(inventoryEnabled, ordersEnabled)
     const changed = () => load(inventoryEnabled, ordersEnabled, true)
     refreshOrders.current = () => load(false, ordersEnabled, true)
+    // The initial request already covers the revision that enabled these notices.
+    lastRevision.current = { userKey, revision }
     void refresh()
     const timer = window.setInterval(refresh, 30_000)
     window.addEventListener(materialOrdersChanged, changed)

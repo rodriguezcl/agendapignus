@@ -63,16 +63,18 @@ export default function SubscriberMapCanvas({ rows, mode, selected, onSelect, fi
       for (const item of groupMapLocations(rows)) {
         const approximate = item.rows.some(row => row.quality !== 'coordinates')
         const marker = L.marker(item.coordinates, { icon: L.divIcon({ className: `subscriber-map-pin ${approximate ? 'is-approximate' : ''}`, html: `<span>${item.rows.length > 1 ? item.rows.length : '•'}</span>`, iconSize: [32, 32], iconAnchor: [16, 16] }), title: item.rows.length === 1 ? `${item.rows[0].customer.account} · ${item.rows[0].customer.name}` : `${item.rows.length} abonados en esta referencia`, keyboard: true })
-        const popup = document.createElement('div'); popup.className = 'subscriber-map-popup'
-        const heading = document.createElement('b'); heading.textContent = item.rows.length > 1 ? `${item.rows.length} abonados en esta referencia` : 'Abonado'; popup.append(heading)
-        for (const row of item.rows) {
-          const button = document.createElement('button'); button.type = 'button'
-          button.title = 'Abrí la ficha de esta cuenta en el mapa.'
-          button.textContent = `${row.customer.account} · ${row.customer.name}`
-          button.addEventListener('click', () => { onSelectRef.current(row); marker.closePopup() }); popup.append(button)
-          const quality = document.createElement('small'); quality.textContent = MAP_QUALITY[row.quality]; popup.append(quality)
-        }
-        marker.bindPopup(popup, { maxWidth: 300 }).addTo(group)
+        marker.bindPopup(() => {
+          const popup = document.createElement('div'); popup.className = 'subscriber-map-popup'
+          const heading = document.createElement('b'); heading.textContent = item.rows.length > 1 ? `${item.rows.length} abonados en esta referencia` : 'Abonado'; popup.append(heading)
+          for (const row of item.rows) {
+            const button = document.createElement('button'); button.type = 'button'
+            button.title = 'Abrí la ficha de esta cuenta en el mapa.'
+            button.textContent = `${row.customer.account} · ${row.customer.name}`
+            button.addEventListener('click', () => { onSelectRef.current(row); marker.closePopup() }); popup.append(button)
+            const quality = document.createElement('small'); quality.textContent = MAP_QUALITY[row.quality]; popup.append(quality)
+          }
+          return popup
+        }, { maxWidth: 300 }).addTo(group)
         item.rows.forEach(row => markers.current.set(row.key, marker))
       }
     }

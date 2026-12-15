@@ -21,7 +21,7 @@ const saveState = 'INSERT INTO ' + snapshotTable + ' (id,data) VALUES (1,?) ON C
 const checkCommand = 'SELECT digest FROM ' + commandTable + ' WHERE actor_id=? AND command_id=?'
 const saveCommand = 'INSERT INTO ' + commandTable + ' (actor_id,command_id,digest) VALUES (?,?,?)'
 const saveMovement = 'INSERT INTO ' + movementTable + ' (id,created_at,source,destination,data) VALUES (?,?,?,?,?)'
-const meta = 'SELECT data FROM pignus_material_orders'
+const orderById = pg => 'SELECT data FROM pignus_material_orders WHERE ' + valueOf(pg, 'id') + (pg ? '=$1' : '=?')
 const sqlitePresent = (db, table) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))
 async function pgPresent(db, table) { return (await db.unsafe('SELECT to_regclass($1) IS NOT NULL AS present', [table]))[0].present }
 const decode = rows => rows.map(row => JSON.parse(row.data))
@@ -229,7 +229,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
     try {
       const commands = method === 'POST' ? connection.prepare(checkCommand).all(actor, input.commandId) : []
       const catalog = productMap(require('./product-store.cjs').sqliteProductOverrides(connection))
-      const orders = needsOrder && sqlitePresent(connection, 'pignus_material_orders') ? decode(connection.prepare(meta).all()) : []
+      const orders = needsOrder && sqlitePresent(connection, 'pignus_material_orders') ? decode(connection.prepare(orderById(false)).all(String(input.orderId))) : []
       const { store, movements } = apply(ctx, connection.prepare(selectState).all(), commands, catalog, orders)
       if (method === 'POST' && !commands.length) {
         connection.prepare(saveCommand).run(actor, input.commandId, hash)
@@ -251,7 +251,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
     const ctx = currentContext(await readState(tx))
     const commands = method === 'POST' ? await tx.unsafe(sqlParameters(checkCommand), [actor, input.commandId]) : []
     const catalog = productMap(await require('./product-store.cjs').postgresProductOverrides(tx))
-    const orders = needsOrder && await pgPresent(tx, 'pignus_material_orders') ? decode(await tx.unsafe(meta)) : []
+    const orders = needsOrder && await pgPresent(tx, 'pignus_material_orders') ? decode(await tx.unsafe(orderById(true), [String(input.orderId)])) : []
     const { store, movements } = apply(ctx, await tx.unsafe(selectState), commands, catalog, orders)
     if (method === 'POST' && !commands.length) {
       await tx.unsafe(sqlParameters(saveCommand), [actor, input.commandId, hash])

@@ -31,10 +31,18 @@ export function Accounts({ persistSubscriptionCorrection, services, customers, s
   const canEdit = canEditIdentity || can('customers.coordinates', isAdministrator || permissions.accountsEdit) || can('customers.cctv', isAdministrator || permissions.accountsEdit)
   const canDelete = can('customers.delete', isAdministrator || permissions.accountsDelete)
   const canImport = can('customers.import', isAdministrator || permissions.accountsImport)
-  const visible = useMemo(() => customers
-    .filter(c => presenceFilter === 'all' || (c.softguardPresence?.status === 'inactive') === (presenceFilter === 'inactive'))
-    .filter(c => normalizeSearchText(`${c.account} ${c.name} ${c.locality} ${previousSubscriberAccount(c)}`).includes(normalizeSearchText(search)))
-    .sort((a, b) => String(a.account || '').localeCompare(String(b.account || ''), 'es', { numeric: true, sensitivity: 'base' })), [customers, search, presenceFilter])
+  const accountIndex = useMemo(() => {
+    const order = new Intl.Collator('es', { numeric: true, sensitivity: 'base' })
+    return customers.slice().sort((a, b) => order.compare(a.account || '', b.account || '')).map(c => ({
+      customer: c, inactive: c.softguardPresence?.status === 'inactive',
+      text: normalizeSearchText(`${c.account} ${c.name} ${c.locality} ${previousSubscriberAccount(c)}`)
+    }))
+  }, [customers])
+  const visible = useMemo(() => {
+    const query = normalizeSearchText(search)
+    return accountIndex.filter(row => (presenceFilter === 'all' || row.inactive === (presenceFilter === 'inactive')) &&
+      row.text.includes(query)).map(row => row.customer)
+  }, [accountIndex, search, presenceFilter])
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const paginatedCustomers = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize)

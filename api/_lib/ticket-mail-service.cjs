@@ -58,7 +58,9 @@ function createMailService({ sql, db, ticketStore, env = process.env, runMail, t
       }
       // WhatsApp runs independently of SMTP credentials or its enabled state.
       const started = Date.now()
-      const readState = async () => sql ? require('./storage-router.cjs').readApplicationState(sql) : {
+      // Each delivery still verifies the active revision before checking eligibility.
+      const snapshots = sql && require('./save-snapshot-cache.cjs').createSaveSnapshotCache()
+      const readState = async () => sql ? snapshots.forRequest(sql) : {
         history: db.prepare('SELECT data FROM work_history').all().map(row => JSON.parse(row.data)),
         customers: db.prepare('SELECT data FROM customers').all().map(row => JSON.parse(row.data))
       }

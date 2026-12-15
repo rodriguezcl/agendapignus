@@ -4,7 +4,7 @@ const access = require('./granular-read-policy.cjs')
 const email = value => String(value || '').trim().toLowerCase()
 const groupKey = record => record.serviceJourney?.id ? `journey:${record.serviceJourney.id}` : `service:${record.id}`
 const installation = record => [record.service, record.serviceType, ...(record.serviceTypes || []).map(s => s.name)].some(value => /(?:instalacion de alarmas?|cambio de titularidad)/.test(String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))
-function legacyItems(state, user, tickets, nativeRows = []) {
+function legacyItems(state, user, tickets, nativeRows = [], targetTicket = false) {
   if (!policy.can(user, 'forms.view') || !policy.can(user, 'registration.read') || !policy.can(user, 'records.contact')) return []
   const groups = new Map()
   const byService = new Map()
@@ -28,7 +28,18 @@ function legacyItems(state, user, tickets, nativeRows = []) {
   const rows = new Map()
   const nativeIds = new Set(nativeRows.map(row => row.id))
   const nativeServices = new Set(nativeRows.map(row => row.service_id))
-  for (const [key, visits] of groups) {
+  // Resolve uniqueness across all visits first. For a direct notification only
+  // the one possible group needs contact lookup, authorization and formatting.
+  let candidates = groups
+  if (targetTicket) {
+    const info = tickets[0]?.form
+    if (!info) return []
+    const address = email(info.email || (!info.multiple && info.candidates?.length === 1 ? info.candidates[0] : ''))
+    const matches = !info.multiple && byEmail.get(address)?.get(info.kind)
+    const key = info.serviceId ? byService.get(String(info.serviceId)) : matches?.size === 1 ? [...matches][0] : null
+    candidates = key ? [[key, groups.get(key)]] : []
+  }
+  for (const [key, visits] of candidates) {
     if (!visits.some(r => r.form === 'Completo' && email(r.formEmail))) continue
     visits.sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time).localeCompare(String(b.time)))
     const record = visits.find(r => r.status !== 'Cancelado') || visits[0]

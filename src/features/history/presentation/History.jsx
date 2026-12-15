@@ -74,6 +74,7 @@ export function HistoryBulkView({ history, setHistory, customers, services, empl
   const [search, setSearch] = useState('')
   const [detail, setDetail] = useState(null)
   const [selected, setSelected] = useState([])
+  const selectedIds = useMemo(() => new Set(selected), [selected])
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false)
   const [bulkStatus, setBulkStatus] = useState(() => bulkOptions[0] || '')
@@ -114,7 +115,7 @@ export function HistoryBulkView({ history, setHistory, customers, services, empl
   const toggle = id => canBulk && setSelected(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])
   const applyBulk = async () => {
     if (!canBulk || !can(historyStatusPermission(bulkStatus), true) || bulkSaving || !selected.length || (bulkStatus === 'Reprogramado' && (!rescheduleDate || rescheduleDate < minimumRescheduleDate))) return
-    const selectedRecords = history.filter(record => selected.includes(record.id))
+    const selectedRecords = history.filter(record => selectedIds.has(record.id))
     if (selectedRecords.some(record => !writable(record) || (granular && bulkStatus === 'Completado' && !canCompleteHistoryRecord(record, can)))) return
     if (bulkStatus !== 'Reprogramado' && persistHistoryRecord) {
       const updates = selectedRecords.map(base => ({
@@ -132,11 +133,11 @@ export function HistoryBulkView({ history, setHistory, customers, services, empl
       }
       return
     }
-    if (bulkStatus === 'Reprogramado') history.filter(record => selected.includes(record.id)).forEach(record => {
+    if (bulkStatus === 'Reprogramado') selectedRecords.forEach(record => {
       window.dispatchEvent(new CustomEvent('pignus:reschedule-service', { detail: { record, nextDate: rescheduleDate, sourceDate: record.date } }))
     })
     setHistory(previous => previous.map(record => {
-      if (!selected.includes(record.id)) return record
+      if (!selectedIds.has(record.id)) return record
       // Una reprogramación mueve la visita al nuevo día para que Agenda técnica la recupere.
       if (bulkStatus === 'Reprogramado') return stampServiceRecord({ ...record, date: rescheduleDate, status: 'Pendiente', scheduledDate: '', rescheduledFrom: record.date, reprogrammedAt: new Date().toISOString() }, authUser)
       return stampServiceRecord({ ...record, status: bulkStatus, scheduledDate: '' }, authUser)
@@ -145,8 +146,8 @@ export function HistoryBulkView({ history, setHistory, customers, services, empl
   }
   // Eliminar en lote requiere una confirmación independiente para evitar borrados accidentales.
   const deleteSelected = () => {
-    if (!canBulk || !can('history.delete') || history.some(record => selected.includes(record.id) && (!writable(record) || record.serviceJourney || (record.vehicleControl && !can('vehicle.controls.delete'))))) return
-    setHistory(previous => previous.filter(record => !selected.includes(record.id)))
+    if (!canBulk || !can('history.delete') || history.some(record => selectedIds.has(record.id) && (!writable(record) || record.serviceJourney || (record.vehicleControl && !can('vehicle.controls.delete'))))) return
+    setHistory(previous => previous.filter(record => !selectedIds.has(record.id)))
     setSelected([])
     setBulkOpen(false)
     setBulkDeleteConfirm(false)
@@ -220,7 +221,7 @@ export function HistoryBulkView({ history, setHistory, customers, services, empl
       management selection={canBulk && { writable, selected, setSelected }}>
       {(records, title) => <div className="data-card history-table history-bulk" role="table" aria-label={`Historial técnico · ${title}`}>
         <div className="table-head" role="row"><span role="columnheader" aria-hidden="true" /><span role="columnheader">Fecha</span><span role="columnheader">Hora</span><span role="columnheader">Cliente</span><span role="columnheader">Servicio</span><span role="columnheader">Técnicos asignados</span><span role="columnheader">Estado</span><span role="columnheader">Acciones</span></div>
-        {records.length ? records.map(record => <div className="history-row" role="row" key={record.id}><span role="cell">{canBulk && writable(record) && <input aria-label={`Seleccionar ${record.client}`} type="checkbox" checked={selected.includes(record.id)} onChange={() => toggle(record.id)} />}</span><b role="cell">{prettyDate(record.date)}</b>
+        {records.length ? records.map(record => <div className="history-row" role="row" key={record.id}><span role="cell">{canBulk && writable(record) && <input aria-label={`Seleccionar ${record.client}`} type="checkbox" checked={selectedIds.has(record.id)} onChange={() => toggle(record.id)} />}</span><b role="cell">{prettyDate(record.date)}</b>
           <div role="cell" className="history-time" aria-label={`Hora asignada: ${record.time || record.scheduledTime ? `${record.time || record.scheduledTime} Hs` : 'A confirmar'}`}>{record.time || record.scheduledTime ? `${record.time || record.scheduledTime} Hs` : 'A confirmar'}</div>
           <div role="cell" className="history-client"><strong>{record.client}</strong>{record.awaitingConfirmation === true && <span className="service-confirmation-label">(A CONFIRMAR)</span>}{can('records.contact') && <small>{record.address || 'Sin dirección'}</small>}</div>
           <div role="cell"><em className={`role-chip ${serviceColorClass(serviceTypesLabel(record))}`} title={serviceTypesLabel(record)}>{serviceTypesLabel(record)}</em></div>

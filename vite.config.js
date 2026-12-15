@@ -28,7 +28,15 @@ const developmentSecurityHeaders = {
 
 export default defineConfig({
   plugins: [react(), versionManifest],
-  build: { manifest: true },
+  build: {
+    manifest: true,
+    rollupOptions: { output: {
+      // Keep the static product database independent of frequently edited screens.
+      manualChunks(id) {
+        if (id.includes('/features/cctv/domain/') && id.endsWith('.json')) return 'product-data'
+      },
+    } },
+  },
   define: { __APP_BUILD_ID__: JSON.stringify(buildId) },
   server: { host: '127.0.0.1', headers: developmentSecurityHeaders, proxy: { '/api': 'http://127.0.0.1:3001' } },
   preview: { host: '127.0.0.1', headers: securityHeaders, proxy: { '/api': 'http://127.0.0.1:3001' } },

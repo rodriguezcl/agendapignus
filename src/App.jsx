@@ -1,7 +1,7 @@
 import { alignHistoryWrite } from './features/history/application/history-write-baseline.mjs'
 import { combineRegistrationNotifications } from '../shared/registration/notifications.mjs'
-import FormsInbox from './features/registration/FormsInbox.jsx'
-import SalesBooking from './features/registration/SalesBooking.jsx'
+const FormsInbox = lazy(() => import('./features/registration/FormsInbox.jsx'))
+const SalesBooking = lazy(() => import('./features/registration/SalesBooking.jsx'))
 import RegistrationForms from './features/registration/RegistrationForms.jsx'
 import useRegistrationNotifications from './features/registration/useRegistrationNotifications.mjs'
 import InstallationExperienceMail from './components/InstallationExperienceMail.jsx'

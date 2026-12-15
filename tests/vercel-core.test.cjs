@@ -701,8 +701,12 @@ test('la gestión del historial dispone de tiempo para sincronizar y evita una s
   assert.match(bulkHandler, /set local statement_timeout = '30s'/)
   assert.match(pointHandler, /state: nextState/)
   assert.match(bulkHandler, /state: nextState/)
-  assert.equal((pointHandler.match(/readState\(transaction\)/g) || []).length, 1)
-  assert.equal((bulkHandler.match(/readState\(transaction\)/g) || []).length, 1)
+  for (const handler of [pointHandler, bulkHandler]) {
+    assert.equal((handler.match(/saveSnapshots\.read\(transaction\)/g) || []).length, 1)
+    assert.doesNotMatch(handler, /readState\(|saveSnapshots\.forRequest\(/)
+    assert.ok(handler.indexOf('for update') >= 0 && handler.indexOf('for update') < handler.indexOf('saveSnapshots.read(transaction)'))
+  }
+  assert.match(bulkHandler, /lockHistoryBatch\(transaction, identifiers\)/)
 })
 
 test('el alta de agenda espera la escritura doble y reintenta una indisponibilidad transitoria', async () => {

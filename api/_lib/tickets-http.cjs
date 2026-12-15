@@ -23,7 +23,7 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
   await store.syncLegacy(state)
   if (route === '/tickets/config') {
     if(!['GET','POST'].includes(method))throw Object.assign(new Error('Método no permitido.'),{statusCode:405})
-    return { body: method === 'GET' ? await store.query(user, state, { mode: 'metadata' }) : await store.run(user, state, { ...input, action: 'configure' }) }
+    return { body: method === 'GET' ? await store.query(user, state, { mode: 'metadata', includeMailStatus: query.includeMailStatus }) : await store.run(user, state, { ...input, action: 'configure' }) }
   }
   if (route !== '/tickets' || !['GET', 'POST'].includes(method)) throw Object.assign(new Error('Ruta de tickets no disponible.'), { statusCode: 405 })
   if (method === 'POST') return { body: await store.run(user, state, input, formState) }

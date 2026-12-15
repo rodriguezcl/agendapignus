@@ -4,7 +4,7 @@ import { collectionNeedsReview, collectionVoided } from '../collections/collecti
 import { amountInCents } from './collection-chart-model.mjs'
 
 const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
-const compareNames = (a, b) => a.localeCompare(b, 'es-AR', { sensitivity: 'base' })
+const compareNames = new Intl.Collator('es-AR', { sensitivity: 'base' }).compare
 const cancelled = record => record.status === 'Cancelado' || record.technicalStatus === 'Cancelado'
 const completed = record => record.status === 'Completado' && !cancelled(record)
 
@@ -74,9 +74,9 @@ export function installationsByAgent(history, services, month, today, { includeB
     String(record.id) === String(record.serviceJourney.id)).map(record => [String(record.id), record]))
   const rows = []
   for (const record of finalVisits(history)) {
-    if (record.subscriberReservation || !sale.isInstallationSale(record, services)) continue
+    if (record.subscriberReservation) continue
     const date = closingDate(record)
-    if (!date.startsWith(month + '-') || date > today) continue
+    if (!date.startsWith(month + '-') || date > today || !sale.isInstallationSale(record, services)) continue
     const serviceTypes = serviceTypesFor(record)
     const installationTypes = serviceTypes.filter(type => sale.isInstallationSale({ serviceTypes: [type] }, services))
     const types = [...new Set(installationTypes.map(type => catalog.get(String(type.id)) || type.name))].sort(compareNames)

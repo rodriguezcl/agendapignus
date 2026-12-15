@@ -7,7 +7,8 @@ export const historyStatusPriority = record => {
   return 2
 }
 
-const compareClients = (left, right) => String(left?.client || '').localeCompare(String(right?.client || ''), 'es', { numeric: true, sensitivity: 'base' })
+const clientOrder = new Intl.Collator('es', { numeric: true, sensitivity: 'base' })
+const compareClients = (left, right) => clientOrder.compare(String(left?.client || ''), String(right?.client || ''))
 const historyTime = record => {
   const time = record?.time || record?.scheduledTime
   return time ? String(time).padStart(5, '0') : ''

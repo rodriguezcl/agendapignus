@@ -15,7 +15,7 @@ function SupportMailConfiguration() {
   useEffect(() => {
     let current = true
     setError('')
-    requestJson('/api/tickets/config').then(result => {
+    requestJson('/api/tickets/config?includeMailStatus=false').then(result => {
       if (current) setAreas(result.config.areas || [])
     }).catch(failure => { if (current) setError(failure.message) })
     return () => { current = false }

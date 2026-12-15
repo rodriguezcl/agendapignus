@@ -169,8 +169,8 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       const search=normalize(String(query.search||'').trim().slice(0,160))
       const ticketId=String(query.legacyId||'').startsWith('legacy:ticket:') ? query.legacyId.slice('legacy:ticket:'.length) : null
       const related=await tickets.registrationInbox(q,state,user,ticketId)
-      const summaries=await store.list(true)
-      const legacy=require('./registration-inbox.cjs').legacyItems(state,user,related,summaries)
+      const summaries=ticketId ? await q(`SELECT id,service_id FROM ${TABLE}`) : await store.list(true)
+      const legacy=require('./registration-inbox.cjs').legacyItems(state,user,related,summaries,Boolean(ticketId))
       if(query.legacyId) {
         const item=legacy.find(item=>item.id===query.legacyId)
         if(!item)fail('El formulario no está disponible dentro de tu alcance. Actualizá la bandeja.',404)

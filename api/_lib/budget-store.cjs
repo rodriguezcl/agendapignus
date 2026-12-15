@@ -61,9 +61,16 @@ function createBudgetStore(connection, kind) {
       ? { clause: '1=1', values: [] }
       : { clause: `(b.creator_id=? OR ${membership})`, values: [actor, actor] }
   }
-  async function list(user) {
+  async function list(user, page) {
     const { clause, values } = accessFilter(user)
-    const rows = await read(`SELECT ${fields} FROM pignus_budget_requests b WHERE ${clause}${newest}`, values)
+    const filters = [clause]
+    if (page?.status === 'pending') filters.push('b.resolution IS NULL')
+    if (page?.status === 'processed') filters.push('b.resolution IS NOT NULL')
+    if (page?.beforeAt && page.beforeId) {
+      filters.push('(b.created_at, b.id) < (?, ?)')
+      values.push(page.beforeAt, page.beforeId)
+    }
+    const rows = await read(`SELECT ${fields} FROM pignus_budget_requests b WHERE ${filters.join(' AND ')}${newest}${page ? ' LIMIT 51' : ''}`, values)
     return rows.map(row => present(row, user))
   }
   async function pending(user) {

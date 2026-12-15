@@ -70,10 +70,11 @@ function StockList({ balances, products, kits, run, busy, locationId }) {
 }
 
 function ConfirmedReturns({ movements, products, locationId }) {
-  const receipts = (movements || []).filter(move => move.type === 'confirmReturn' && move.fromId === locationId)
+  const [expanded, setExpanded] = useState(false)
+  const receipts = useMemo(() => (movements || []).filter(move => move.type === 'confirmReturn' && move.fromId === locationId), [movements, locationId])
   if (!receipts.length) return null
-  return <details className="personal-inventory-panel personal-inventory-details"><summary>Devoluciones recibidas por Central</summary>
-    {receipts.map(move => <div key={move.id} className="personal-inventory-line">
+  return <details className="personal-inventory-panel personal-inventory-details" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}><summary>Devoluciones recibidas por Central</summary>
+    {expanded && receipts.map(move => <div key={move.id} className="personal-inventory-line">
       <InventoryProduct product={products.get(move.productId)} id={move.productId} />
       <div><strong>{move.quantity} recibidas</strong><small>{[move.at && new Date(move.at).toLocaleDateString('es-AR'), move.actorName, move.serviceName].filter(Boolean).join(' · ')}</small></div>
     </div>)}

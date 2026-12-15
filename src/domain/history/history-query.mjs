@@ -20,17 +20,28 @@ export const createHistorySearchIndex = (history = []) => history.map(record => 
   status: historyStatusLabel(record)
 }))
 
+// A custom comparator keeps the original input order for ties.
+const orderedIndexes = new WeakMap()
+function newestFirst(index) {
+  if (!orderedIndexes.has(index)) {
+    orderedIndexes.set(index, index.slice().sort((a, b) => sortHistoryNewestFirst(a.record, b.record)))
+  }
+  return orderedIndexes.get(index)
+}
+
 export function filterHistoryRecords(index, {
   search = '', fromDate = '', toDate = '', serviceFilter = '', statusFilter = 'all',
   compare = sortHistoryNewestFirst
 } = {}) {
   const query = normalizeSearchText(search)
   const selectedService = normalizeSearchText(serviceFilter)
-  return index.filter(entry =>
+  const source = compare === sortHistoryNewestFirst ? newestFirst(index) : index
+  const records = source.filter(entry =>
     entry.text.includes(query) &&
     (!fromDate || entry.record.date >= fromDate) &&
     (!toDate || entry.record.date <= toDate) &&
     (!selectedService || entry.services.includes(selectedService)) &&
     (statusFilter === 'all' || entry.status === statusFilter)
-  ).map(entry => entry.record).sort(compare)
+  ).map(entry => entry.record)
+  return compare === sortHistoryNewestFirst ? records : records.sort(compare)
 }

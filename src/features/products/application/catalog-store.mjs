@@ -17,6 +17,13 @@ export function createCatalogStore(request = requestJson) {
     pendingRead = request('/api/products', { cache: 'no-store' }, 'No se pudo cargar el catálogo de productos.').then(result => {
       if (generation !== current) return
       if (!Array.isArray(result.overrides)) throw new Error('La respuesta del catálogo está incompleta.')
+      // Preserve the search index when a focus refresh returns the same catalog.
+      if (!snapshot.loading && !snapshot.error && result.overrides.length === overrides.size &&
+        result.overrides.every(product => product.version != null && product.version === overrides.get(product.id)?.version) &&
+        JSON.stringify(result.overrides) === JSON.stringify([...overrides.values()])) {
+        if (snapshot.canManage !== (result.canManage === true)) update({ canManage: result.canManage === true })
+        return
+      }
       overrides = new Map(result.overrides.map(product => [product.id, product]))
       update({ products: catalog.mergeCatalog(result.overrides), canManage: result.canManage === true, loading: false, error: '' })
     }).catch(error => {

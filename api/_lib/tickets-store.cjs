@@ -145,9 +145,13 @@ function createTicketStore({ sql, db }) {
     return item
   }
   async function entries(q, id) { return (await q('SELECT data FROM pignus_ticket_entries WHERE ticket_id=? ORDER BY at,id', [id])).map(parse) }
-  async function save(q, item) {
-    await q('INSERT INTO pignus_tickets (id,number,customer_id,status,area_id,assignee_id,created_by_id,requester_id,legacy_id,updated_at,search_text,data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET customer_id=excluded.customer_id,status=excluded.status,area_id=excluded.area_id,assignee_id=excluded.assignee_id,updated_at=excluded.updated_at,search_text=excluded.search_text,data=excluded.data', [item.id,item.number,item.customerId || '',item.status,item.areaId || '',item.assigneeId || '',item.createdById || '',item.requesterId || '',item.legacyId || null,item.updatedAt,d.normalized(`${item.number} ${item.title} ${item.description} ${item.customerSnapshot?.account||''} ${item.customerSnapshot?.name||''} ${item.requesterName}`),JSON.stringify(item)])
+  async function saveBatch(q, items) {
+    if (!items.length) return
+    const placeholders = items.map(() => '(?,?,?,?,?,?,?,?,?,?,?,?)').join(',')
+    const values = items.flatMap(item => [item.id,item.number,item.customerId || '',item.status,item.areaId || '',item.assigneeId || '',item.createdById || '',item.requesterId || '',item.legacyId || null,item.updatedAt,d.normalized(`${item.number} ${item.title} ${item.description} ${item.customerSnapshot?.account||''} ${item.customerSnapshot?.name||''} ${item.requesterName}`),JSON.stringify(item)])
+    await q(`INSERT INTO pignus_tickets (id,number,customer_id,status,area_id,assignee_id,created_by_id,requester_id,legacy_id,updated_at,search_text,data) VALUES ${placeholders} ON CONFLICT(id) DO UPDATE SET customer_id=excluded.customer_id,status=excluded.status,area_id=excluded.area_id,assignee_id=excluded.assignee_id,updated_at=excluded.updated_at,search_text=excluded.search_text,data=excluded.data`, values)
   }
+  function save(q, item) { return saveBatch(q, [item]) }
   async function addEntry(q, item) { await q('INSERT INTO pignus_ticket_entries (id,ticket_id,at,data) VALUES (?,?,?,?)', [item.id,item.ticketId,item.at,JSON.stringify(item)]) }
   async function rememberEscalationRecipients(q,state) {
     if (!Array.isArray(state.employees) || !Array.isArray(state.roles)) return
@@ -160,7 +164,7 @@ function createTicketStore({ sql, db }) {
       await q('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE pignus_ticket_settings.data <> excluded.data',[id,data])
     }
   }
-  async function communicate(q, item, type, eventKey, now, context = {}, actor, inbound) {
+  async function communicate(q, item, type, eventKey, now, context = {}, actor, inbound, reminderSettings = {}) {
     if(!item.registrationForm) item.registrationForm=registration.detectRegistrationForm(item.title,item.description)
     const reminder = ['sla-overdue','response-overdue','no-update'].includes(type)
     let mailRuntime
@@ -171,8 +175,11 @@ function createTicketStore({ sql, db }) {
       item.mailMode = mailRuntime.mode
       await save(q, item)
     }
-    const area = (await settings(q)).config.areas.find(area => area.id === item.areaId)
-    const fallback=reminder?parse((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',['escalation-recipients']))[0])?.recipientIds:[]
+    const area = (reminderSettings.config || (await settings(q)).config).areas.find(area => area.id === item.areaId)
+    if (reminder && !item.assigneeId && !area?.memberIds?.length && !reminderSettings.fallback) {
+      reminderSettings.fallback = parse((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',['escalation-recipients']))[0])?.recipientIds || []
+    }
+    const fallback = reminderSettings.fallback
     const recipients = reminder ? (item.assigneeId ? [item.assigneeId] : area?.memberIds?.length ? area.memberIds : fallback?.length ? fallback : [item.createdById]) : requesterIds(item)
     const key=reminder?`${eventKey}:${recipients.map(String).sort().join(',')}`:eventKey
     return communications.communicateTicket({ q, ticket:item, type, eventKey:key, now, actorId:actor?.id, recipients, context, mailRuntime, entries:reminder?[]:await entries(q,item.id), inbound })
@@ -189,6 +196,7 @@ function createTicketStore({ sql, db }) {
       const lastCheck=pg?"COALESCE(data::jsonb #>> '{sla,lastCheckedAt}','')":"COALESCE(json_extract(data,'$.sla.lastCheckedAt'),'')"
       const rows = await q("SELECT data FROM pignus_tickets WHERE status IN ('Nuevo','En gestión','En espera') ORDER BY "+lastCheck+",id LIMIT 100"+(pg?' FOR UPDATE SKIP LOCKED':''))
       let adopted = 0, reminders = 0
+      const batch = []
       for (const row of rows) {
         const item = parse(row)
         if (!item.sla) adopted++
@@ -200,10 +208,15 @@ function createTicketStore({ sql, db }) {
           item.sla.clockMigration.notificationsRetiredAt=now
         }
         item.sla.lastCheckedAt=now
-        await save(q,item)
+        batch.push(item)
+      }
+      // All selected rows stay locked until notifications and SLA dates commit together.
+      for (let offset = 0; offset < batch.length; offset += 50) await saveBatch(q, batch.slice(offset, offset + 50))
+      const reminderSettings = { config }
+      for (const item of batch) {
         for (const due of sla.dueReminders(item,now)) {
           const type = due.type === 'resolution' ? 'sla-overdue' : due.type === 'first-response' ? 'response-overdue' : 'no-update'
-          const result = await communicate(q,item,type,`sla:${due.key}`,now,{ dueAt:due.dueAt })
+          const result = await communicate(q,item,type,`sla:${due.key}`,now,{ dueAt:due.dueAt },undefined,undefined,reminderSettings)
           if (result.created) reminders++
         }
       }

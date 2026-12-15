@@ -48,9 +48,14 @@ function current(record, item, state, channel, at) {
 // Reconcile pending rows before claiming, including rows created by an older
 // release. Preserve sent/ambiguous receipts and retry backoff; never backfill.
 async function reconcile({ rows, state, at, channel, save }) {
+  let services
   for (const row of rows) {
     if (row.payload.kind !== 'appointment' || !pending.includes(row.status)) continue
-    const record = state.history.find(item => String(item.id) === row.service_id)
+    if (!services) {
+      services = new Map()
+      for (const item of state.history) if (!services.has(String(item.id))) services.set(String(item.id), item)
+    }
+    const record = services.get(row.service_id)
     // A missing-phone alert has never been delivered. Rehydrate it from the
     // account before checking the destination, but only for the same visit.
     const refreshed = channel === 'whatsapp' && row.status === 'needs_phone' && row.attempts === 0 &&

@@ -23,8 +23,8 @@ export default function SubscriberMap({ customers, onOpenCustomer }) {
   const pages = Math.max(1, Math.ceil(filtered.length / 20)), currentPage = Math.min(page, pages)
   const pending = scoped.filter(row => !row.coordinates).length
   const references = scoped.filter(row => row.coordinates && row.quality !== 'coordinates').length
-  const cities = options(filterSubscriberMap(rows, { zone: filters.zone }), 'city')
-  const neighborhoods = options(filterSubscriberMap(rows, { zone: filters.zone, city: filters.city }), 'neighborhood')
+  const cities = useMemo(() => options(filterSubscriberMap(rows, { zone: filters.zone }), 'city'), [rows, filters.zone])
+  const neighborhoods = useMemo(() => options(filterSubscriberMap(rows, { zone: filters.zone, city: filters.city }), 'neighborhood'), [rows, filters.zone, filters.city])
   const update = (key, value) => { setFilters(old => ({ ...old, [key]: value, ...(key === 'zone' ? { city: '', neighborhood: '' } : key === 'city' ? { neighborhood: '' } : {}) })); setSelectedKey(null); setPage(1) }
   const selectRow = row => { setSelectedKey(row.key); if (row.coordinates) setMode('points') }
   return <div className="subscriber-map-module">

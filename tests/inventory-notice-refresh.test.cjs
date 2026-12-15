@@ -104,6 +104,9 @@ test('una sola consulta por intervalo visible, una actualización tras guardar y
   const tick = () => new Promise(resolve => setImmediate(resolve))
   const both = '/api/inventory?notice=1&materials=1'
   const data = { inventory: [{ id: 'i' }], materialOrders: [{ id: 'm' }] }
+  // Login publishes the first revision and enables both subscriptions in one render.
+  render({ revision: 0, inventoryEnabled: false, ordersEnabled: false })
+  assert.equal(requests.length, 0)
   assert.equal(render().inventoryNoticeState.ready, false)
   assert.equal(interval, 30_000)
   assert.equal(requests.length, 1)
@@ -113,6 +116,7 @@ test('una sola consulta por intervalo visible, una actualización tras guardar y
   const first = requests.shift()
   assert.equal(first.url, both)
   first.resolve(data); await tick()
+  assert.equal(requests.length, 0)
   assert.equal(render().inventoryNoticeState.items[0].id, 'i')
   document.hidden = true
   poll()

@@ -64,7 +64,7 @@ function prepareServiceJourneys(next, current) {
 
 async function persistStateCollections(transaction, current, next, nextRevision, prepared, policyOptions) {
   require('./_lib/completed-service-policy.cjs').assertCompletedServices(next, current, policyOptions)
-  if (!policyOptions?.unchangedJourneys) prepareServiceJourneys(next, current)
+  if (!policyOptions?.unchangedJourneys && !policyOptions?.journeysPrepared) prepareServiceJourneys(next, current)
   if (!policyOptions?.saleCorrectionIds?.length) {
     const ticketStore = require('./_lib/tickets-http.cjs').storeFor(transaction, 'sql')
     const [ticketSchema] = await transaction`select to_regclass('public.pignus_ticket_notifications') as relation`
@@ -610,7 +610,7 @@ async function handleSaveState(req, res, sql, user) {
       }
       timing.mark('prepare_projection')
       await verifyRevision()
-      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, unchangedJourneys, staffingOnly })
+      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly })
       if (receipt) await setAuxiliaryPreference(transaction, receipt.key, receipt.digest, { shadowPrepared: persisted.shadowWritten })
       timing.mark('persist')
       if (current.customers !== next.customers && JSON.stringify(current.customers) !== JSON.stringify(next.customers)) await setAuxiliaryPreference(transaction, CUSTOMER_IMPORT_BACKUP_KEY, null)
@@ -789,10 +789,10 @@ async function handleTechnicianStart(req, res, sql, user) {
       const currentRevision = Number(revisionRows[0]?.value || 0)
       const rows = await transaction`select data from pignus_work_history where id = ${String(recordId || '')} for update`
       const previous = rows[0]?.data
-      endpointPolicy.assertTechnicalAction(user, previous, await readState(transaction), 'start')
+      const currentState = await saveSnapshots.read(transaction)
+      endpointPolicy.assertTechnicalAction(user, previous, currentState, 'start')
       const next = startTechnicianServiceRecord(previous, user)
       if (next === previous) return { record: previous, revision: currentRevision }
-      const currentState = await readState(transaction)
       const nextState = structuredClone(currentState)
       nextState.history = nextState.history.map(item => String(item.id) === String(next.id) ? next : item)
       await persistStateCollections(transaction, currentState, nextState, currentRevision + 1)
@@ -906,8 +906,8 @@ async function clearDailyAgenda(sql, user) {
     await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
     const revisionRows = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
     const currentRevision = Number(revisionRows[0]?.value || 0)
-    await transaction`select data from pignus_agendas where id = 'current' for update`
-    const current = await readState(transaction)
+    await transaction`select id from pignus_agendas where id = 'current' for update`
+    const current = await saveSnapshots.read(transaction)
     const previous = current.agenda || {}
     const date = new Date().toISOString().slice(0, 10)
     const teamId = `team-${crypto.createHash('sha256').update(`${date.slice(0, 7)}:0`).digest('hex').slice(0, 20)}`
@@ -1023,8 +1023,8 @@ async function handleHistoryRecordUpdate(req, res, sql, user, recordId) {
       if (!current) { const error = new Error('El servicio ya no existe.'); error.statusCode = 404; throw error }
       if (!endpointPolicy.recordBaseMatches(current, base, user)) { const error = new Error('Este servicio cambió desde otra sesión. Recargá la página y revisá su versión actual.'); error.statusCode = 409; error.code = 'HISTORY_RECORD_CONFLICT'; throw error }
       const now = new Date().toISOString()
-      await transaction`select data from pignus_agendas where id = 'current' for update`
-      const currentState = await readState(transaction)
+      await transaction`select id from pignus_agendas where id = 'current' for update`
+      const currentState = await saveSnapshots.read(transaction)
       const next = managedHistoryRecord(current, proposed, user, now, currentState)
       let nextState = structuredClone(currentState)
       nextState.history = nextState.history.map(item => String(item.id) === String(recordId) ? next : item)
@@ -1061,29 +1061,26 @@ async function handleHistoryRecordsBulkUpdate(req, res, sql, user) {
       await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
       const lockedRevision = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
       const currentRevision = Number(lockedRevision[0]?.value || 0)
-      const currentById = new Map()
-      for (const recordId of [...identifiers].sort()) {
-        const rows = await transaction`select data from pignus_work_history where id = ${recordId} for update`
-        if (!rows[0]?.data) { const error = new Error('Uno de los servicios ya no existe.'); error.statusCode = 404; throw error }
-        currentById.set(recordId, rows[0].data)
-      }
+      const currentById = await require('./_lib/history-batch.cjs').lockHistoryBatch(transaction, identifiers)
       for (const update of updates) {
         const current = currentById.get(String(update.record.id))
         if (!endpointPolicy.recordBaseMatches(current, update.base, user)) { const error = new Error('Uno de los servicios cambió desde otra sesión. Recargá la página y revisá la selección.'); error.statusCode = 409; error.code = 'HISTORY_RECORD_CONFLICT'; throw error }
       }
-      await transaction`select data from pignus_agendas where id = 'current' for update`
-      const currentState = await readState(transaction)
+      await transaction`select id from pignus_agendas where id = 'current' for update`
+      const currentState = await saveSnapshots.read(transaction)
       let nextState = structuredClone(currentState)
       const entries = []
+      const replacements = new Map()
       const now = new Date().toISOString()
       for (const update of updates) {
         const recordId = String(update.record.id)
         const current = currentById.get(recordId)
         const next = managedHistoryRecord(current, update.record, user, now, currentState)
-        nextState.history = nextState.history.map(item => String(item.id) === recordId ? next : item)
+        replacements.set(recordId, next)
         if (nextState.agenda) nextState.agenda = synchronizeAgendaHistoryRecord(nextState.agenda, current, next)
         entries.push(auditEntry(user, 'Modificó', 'Servicio / historial', recordId, current, next))
       }
+      nextState.history = nextState.history.map(record => replacements.get(String(record.id)) || record)
       const normalized = normalizeRetirementCustomers(nextState, currentState)
       nextState = normalized.state
       normalized.conversions.forEach(({ before, after }) => entries.push(auditEntry(user, after.kind === 'subscriber' ? 'Restituyó abonado al corregir retiro' : 'Convirtió abonado en cliente por baja', 'Abonado / Cliente', String(after.customerId), before, after)))
@@ -1148,11 +1145,12 @@ async function handleServiceAdvance(req, res, sql, user, decision = '') {
       const currentRevision = Number(revisionRows[0]?.value || 0)
       const rows = await transaction`select data from pignus_work_history where id = ${String(recordId || '')} for update`
       const previous = rows[0]?.data
-      if (isGranular(user) && !administratorDecision) endpointPolicy.assertTechnicalAction(user, previous, await readState(transaction), 'advance')
+      const authorizedState = isGranular(user) && !administratorDecision ? await saveSnapshots.read(transaction) : null
+      if (authorizedState) endpointPolicy.assertTechnicalAction(user, previous, authorizedState, 'advance')
       const next = administratorDecision ? resolveServiceAdvance(previous, user, decision) : startServiceEarly(previous, user)
       if (next === previous) return { record: previous, revision: await readRevision(transaction) }
-      await transaction`select data from pignus_agendas where id = 'current' for update`
-      const currentState = await readState(transaction)
+      await transaction`select id from pignus_agendas where id = 'current' for update`
+      const currentState = authorizedState || await saveSnapshots.read(transaction)
       const nextState = structuredClone(currentState)
       nextState.history = nextState.history.map(item => String(item.id) === String(next.id) ? next : item)
       if (nextState.agenda) nextState.agenda = synchronizeAgendaAdvance(nextState.agenda, next)
@@ -1180,7 +1178,7 @@ async function handleCollectionManagement(req, res, sql, user) {
     const collectionDomain = await import('../src/domain/collections/collections.mjs')
     const { manageCollection, collectionBase } = collectionDomain
     if (req.method === 'GET') {
-      return send(res, 200, endpointPolicy.collectionResponsibleOptions(await readState(sql), req.query.recordId, user, collectionDomain))
+      return send(res, 200, endpointPolicy.collectionResponsibleOptions(await saveSnapshots.forRequest(sql), req.query.recordId, user, collectionDomain))
     }
     const input = requestBody(req)
     if (Buffer.byteLength(typeof req.body === 'string' ? req.body : JSON.stringify(input), 'utf8') > 4_100_000) throw Object.assign(new Error('La solicitud supera el tamaño permitido. Seleccioná un comprobante de menor tamaño.'), { statusCode: 413 })
@@ -1192,7 +1190,7 @@ async function handleCollectionManagement(req, res, sql, user) {
       await transaction`set local statement_timeout = '25s'`
       await transaction`insert into pignus_preferences (key, value) values ('state_revision', '0') on conflict (key) do nothing`
       const locked = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
-      const current = await readState(transaction)
+      const current = await saveSnapshots.read(transaction)
       endpointPolicy.assertCollectionAction(user, current, input, collectionDomain)
       const command = endpointPolicy.collectionInput(current, input, user, collectionBase)
       const store = postgresCollectionReceiptStore(transaction)
@@ -1288,7 +1286,7 @@ async function handleAlarmZones(req, res, sql, user) {
   try {
     if (req.method === 'GET') {
       const params = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)
-      return send(res, 200, { reports: zones.reportsFor(await readState(sql), params, user).map(zones.present) })
+      return send(res, 200, { reports: zones.reportsFor(await saveSnapshots.forRequest(sql), params, user).map(zones.present) })
     }
     const input = requestBody(req)
     const result = await sql.begin(async transaction => {
@@ -1529,7 +1527,7 @@ module.exports = async function handler(req, res) {
         const query = new URL(req.url, 'http://localhost').searchParams
         const result = await materialOrdersRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
           readNoticeState: () => require('./_lib/material-notice-agenda.cjs').readMaterialNoticeAgenda(sql, 'sql'),
-          readState: () => readState(sql), input: req.method === 'POST' ? requestBody(req) : undefined,
+          readState: () => saveSnapshots.forRequest(sql), input: req.method === 'POST' ? requestBody(req) : undefined,
           service: query.get('service'), notice: query.get('notice') === '1', availability: query.get('availability') === '1' })
         return send(res, 200, result)
       } catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el pedido de materiales.' }) }
@@ -1566,7 +1564,7 @@ module.exports = async function handler(req, res) {
     if (receiptRoute) {
       try {
         return await require('./_lib/collection-receipts.cjs').handleCollectionReceipt({
-          req, res, user: session.user, state: await readState(sql),
+          req, res, user: session.user, state: await saveSnapshots.forRequest(sql),
           recordId: decodeURIComponent(receiptRoute[1]), receiptId: decodeURIComponent(receiptRoute[2]),
           store: require('./_lib/collection-receipt-store.cjs').postgresCollectionReceiptStore(sql)
         })
@@ -1579,7 +1577,7 @@ module.exports = async function handler(req, res) {
       let entity
       if (scope === 'service') {
         entity = (await sql`select data from pignus_work_history where id = ${entityId}`)[0]?.data
-        if (entity && session.user.roleCode === 'supervisor') entity = { ...entity, supervisorVisible: visibleStateForUser(await readState(sql), session.user).history.some(record => String(record.id) === entityId) }
+        if (entity && session.user.roleCode === 'supervisor') entity = { ...entity, supervisorVisible: visibleStateForUser(await saveSnapshots.forRequest(sql), session.user).history.some(record => String(record.id) === entityId) }
       } else if (scope === 'vehicle') {
         const value = (await sql`select value from pignus_preferences where key = 'vehicles'`)[0]?.value
         const vehicles = typeof value === 'string' ? JSON.parse(value) : value
@@ -1625,7 +1623,7 @@ module.exports = async function handler(req, res) {
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
       const revision = await readRevision(sql)
       if (require('./_lib/conditional-technician-state.cjs').technicianStateUnchanged(req.query, revision, today)) return send(res, 200, { unchanged: true, revision, day: today })
-      const state = isGranular(session.user) ? await readState(sql) : await readApplicationTechnicianState(sql, session.user.id, today)
+      const state = isGranular(session.user) ? await saveSnapshots.forRequest(sql) : await readApplicationTechnicianState(sql, session.user.id, today)
       return send(res, 200, require('./_lib/core.cjs').visibleTechnicianStateForUser(state, session.user))
     }
     if (req.method === 'GET' && route === '/state') {
@@ -1668,7 +1666,7 @@ module.exports = async function handler(req, res) {
         const { agentInstallationsExportOptions, writeAgentInstallationsExport } = require('./_lib/agent-installations-export.cjs')
         const options = agentInstallationsExportOptions(session.user, req.query.month, req.query.format || 'excel')
         securityHeaders(res)
-        return await writeAgentInstallationsExport(res, await readState(sql), options)
+        return await writeAgentInstallationsExport(res, await saveSnapshots.forRequest(sql), options)
       }
       if (!isGranular(session.user) && (session.user.roleCode === 'supervisor' || (session.user.roleCode !== 'technician' && !userCan(session.user, 'history')))) return send(res, 403, { error: 'No tenés permiso para exportar el historial.' })
       return await handleExport(req, res, sql, session.user)
@@ -1696,11 +1694,11 @@ module.exports = async function handler(req, res) {
     }
     if (['GET', 'POST'].includes(req.method) && route === '/history/reschedule-assignment') {
       const { assignmentDetails, setRescheduleAssignment } = require('./_lib/reschedule-assignment.cjs')
-      if (req.method === 'GET') return send(res, 200, assignmentDetails(await readState(sql), req.query.recordId, session.user))
+      if (req.method === 'GET') return send(res, 200, assignmentDetails(await saveSnapshots.forRequest(sql), req.query.recordId, session.user))
       const result = await sql.begin(async tx => {
         await tx`set local lock_timeout = '5s'`
         await tx`select value from pignus_preferences where key = 'state_revision' for update`
-        const current = await readState(tx)
+        const current = await saveSnapshots.read(tx)
         const change = setRescheduleAssignment(current, requestBody(req), session.user)
         let revision = Number(current.revision)
         if (change.before !== change.after) {
@@ -1755,7 +1753,7 @@ module.exports = async function handler(req, res) {
     if (route === '/cctv' || route === '/cctv/attachments') {
       const { cctvRequest, cctvError, attachmentHeaders } = require('./_lib/cctv-http.cjs')
       try {
-        const result = await cctvRequest({ connection: sql, kind: 'sql', user: session.user, state: await readState(sql), method: req.method, route, query: Object.fromEntries(new URL(req.url, 'http://localhost').searchParams), input: req.method === 'POST' ? requestBody(req) : {} })
+        const result = await cctvRequest({ connection: sql, kind: 'sql', user: session.user, state: await saveSnapshots.forRequest(sql), method: req.method, route, query: Object.fromEntries(new URL(req.url, 'http://localhost').searchParams), input: req.method === 'POST' ? requestBody(req) : {} })
         if (result.file) { securityHeaders(res); for (const [key, value] of Object.entries(attachmentHeaders(result.file))) res.setHeader(key, value); return res.status(200).send(result.file.data) }
         return send(res, 200, result.body)
       } catch (error) { const failure = cctvError(error); return send(res, failure.status, failure.body) }
@@ -1784,7 +1782,7 @@ module.exports = async function handler(req, res) {
       const { accountAlarmZonesRequest } = require('./_lib/account-alarm-zones.cjs')
       res.setHeader('Cache-Control', 'private, no-store')
       const input = req.method === 'POST' ? requestBody(req) : Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)
-      try { return send(res, 200, await accountAlarmZonesRequest({ connection: sql, kind: 'sql', user: session.user, state: readState, method: req.method, input })) }
+      try { return send(res, 200, await accountAlarmZonesRequest({ connection: sql, kind: 'sql', user: session.user, state: tx => tx === sql ? saveSnapshots.forRequest(sql) : saveSnapshots.read(tx), method: req.method, input })) }
       catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudieron gestionar las zonas del abonado.' }) }
     }
     if (['GET','POST'].includes(req.method) && route === '/customers/alarm-zones') return await handleAlarmZones(req, res, sql, session.user)

@@ -38,9 +38,16 @@ export function AttachmentDraftField({ files = [], onChange, disabled = false, c
     processingRef.current = true; setProcessing(true); onPreparing(true); setError('')
     const next = [...files]
     try {
-      for (const file of selected) {
+      for (let i = 0; i < selected.length;) {
         if (next.length >= 20) throw new Error('Se permiten hasta 20 adjuntos por registro.')
-        next.push({ ...await prepareAttachment(file), source })
+        // Decode only one large photo at a time. Keep upload order and partial progress.
+        const pair = next.length < 19 && selected[i + 1] && selected[i].size + selected[i + 1].size <= 3_000_000
+        const batch = selected.slice(i, i + (pair ? 2 : 1))
+        for (const result of await Promise.allSettled(batch.map(prepareAttachment))) {
+          if (result.status === 'rejected') throw result.reason
+          next.push({ ...result.value, source })
+        }
+        i += batch.length
       }
     } catch (e) { setError(e.message) }
     finally { onChange(next); processingRef.current = false; setProcessing(false); onPreparing(false) }

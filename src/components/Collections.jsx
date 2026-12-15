@@ -60,10 +60,16 @@ export default function Collections({ history, employees = [], customers = [], c
     else setNotice('La cobranza ya no está disponible. Revisá el listado actualizado.')
     onOpenRequestHandled()
   }, [openRequest, records, onOpenRequestHandled, setNotice])
-  const filtered = records.filter(record => (status === 'all' || (status === 'confirmed' ? collectionConfirmed(record) : status === 'void' ? collectionVoided(record) : status === 'review' ? collectionNeedsReview(record) : collectionPending(record)))
-    && (!from || schedule(record).date >= from) && (!through || schedule(record).date <= through)
-    && normalize(`${record.client} ${record.service} ${(record.technicians || []).join(' ')} ${record.paymentMethod}`).includes(normalize(query)))
-  const segments = collectionSegments(filtered, { today, resolveService })
+  const searchIndex = useMemo(() => records.map(record => ({
+    record, date: (resolveService(record) || record).date,
+    text: normalize(`${record.client} ${record.service} ${(record.technicians || []).join(' ')} ${record.paymentMethod}`)
+  })), [records, resolveService])
+  const filtered = useMemo(() => {
+    const term = normalize(query)
+    return searchIndex.filter(({ record, date, text }) => (status === 'all' || (status === 'confirmed' ? collectionConfirmed(record) : status === 'void' ? collectionVoided(record) : status === 'review' ? collectionNeedsReview(record) : collectionPending(record)))
+      && (!from || date >= from) && (!through || date <= through) && text.includes(term)).map(row => row.record)
+  }, [searchIndex, query, status, from, through])
+  const segments = useMemo(() => collectionSegments(filtered, { today, resolveService }), [filtered, today, resolveService])
   const filterKey = JSON.stringify([status, query, from, through, today])
   const selectedVisibleRecord = selection && records.find(record => String(record.id) === String(selection.id))
   if (!canView) return <div className="collections-page"><ModuleIntroduction><h1>Cobranzas</h1><p>La consulta de cobranzas requiere acceso al módulo y permiso para ver importes y medios de pago.</p></ModuleIntroduction></div>

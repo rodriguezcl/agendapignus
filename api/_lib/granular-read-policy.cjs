@@ -43,10 +43,14 @@ function serviceInReadScope(record, user, state) {
 }
 
 function serviceReadable(record, user, state) {
+  return checkServiceRead(record, user, state)
+}
+
+function checkServiceRead(record, user, state, technicianCutoff) {
   if (permissions.roleCode(user) === 'technician') {
     const gate = require('./technician-agenda-gate.cjs')
     if (require('./vehicle-controls-pause.cjs').pausedVehicleControl(record, state?.agenda?.weekly)) return false
-    if (!gate.visible(record, gate.cutoff(state?.history, user, undefined, state?.agenda?.weekly))) return false
+    if (!gate.visible(record, technicianCutoff ?? gate.cutoff(state?.history, user, undefined, state?.agenda?.weekly))) return false
   }
   if (!serviceInReadScope(record, user, state)) return false
   if (record.vehicleControl && permissions.can(user, 'vehicle.controls.read')) return true
@@ -135,17 +139,21 @@ function sanitizeVehicle(vehicle, user) {
 function granularVisibleState(state, user) {
   user = permissions.permissionSnapshot(user)
   const can = key => permissions.can(user, key)
-  const history = (state.history || []).filter(record => serviceReadable(record, user, state))
+  // Only reuse the cutoff within this projection, never across users or revisions.
+  const cutoff = permissions.roleCode(user) === 'technician'
+    ? require('./technician-agenda-gate.cjs').cutoff(state.history, user, undefined, state.agenda?.weekly) : undefined
+  const history = (state.history || []).filter(record => checkServiceRead(record, user, state, cutoff))
+  const linkedTasks = new Set((state.history || []).map(record => id(record.sourceTaskId)))
   const visibleHistory = history
   const visibleIds = new Set(visibleHistory.map(record => id(record.id)))
   const visibleTasks = new Set(visibleHistory.map(record => id(record.sourceTaskId)).filter(Boolean))
   const taskAllowed = task => {
     if (task.historyId || task.sourceHistoryId) return visibleIds.has(id(task.historyId || task.sourceHistoryId))
     if (task.taskId || task.sourceTaskId) {
-      const linked = (state.history || []).find(record => id(record.sourceTaskId) === id(task.taskId || task.sourceTaskId))
-      if (linked) return visibleTasks.has(id(task.taskId || task.sourceTaskId))
+      const taskId = id(task.taskId || task.sourceTaskId)
+      if (linkedTasks.has(taskId)) return visibleTasks.has(taskId)
     }
-    return serviceReadable(task, user, state)
+    return checkServiceRead(task, user, state, cutoff)
   }
   const teams = values => (values || []).map(team => ({ ...team, tasks: (team.tasks || []).filter(taskAllowed).map(task => sanitizeService(task, user, state)) }))
   const weekly = {}

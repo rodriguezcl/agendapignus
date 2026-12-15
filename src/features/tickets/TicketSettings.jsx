@@ -34,7 +34,7 @@ export default function TicketSettings({ onChanged }) {
   const guard = useDiscardGuard({ dirty, busy, onDiscard: reset, title: 'Configuración de tickets sin guardar' })
   const load = async () => {
     setLoading(true); setError('')
-    try { const result = await requestJson('/api/tickets/config'); const config = clone(result.config); delete config.mail; delete config.numbering; config.sla ||= initialSlaConfig(); setMetadata(result); setDraft(config); setBaseline(JSON.stringify(config)) }
+    try { const result = await requestJson('/api/tickets/config?includeMailStatus=false'); const config = clone(result.config); delete config.mail; delete config.numbering; config.sla ||= initialSlaConfig(); setMetadata(result); setDraft(config); setBaseline(JSON.stringify(config)) }
     catch (failure) { setError(failure.message) } finally { setLoading(false) }
   }
   useEffect(() => { if (can('tickets.configure')) load(); else setLoading(false) }, [can])
