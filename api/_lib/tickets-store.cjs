@@ -41,6 +41,21 @@ function pendingFormReply(ticket) {
   return !ticket.registrationForm?.confirmedAt && (ticket.registrationForm || registration.detectRegistrationForm(ticket.title, ticket.description))
 }
 const confirmFormBeforeReply = 'Confirmá el correo de la respuesta del formulario antes de responder.'
+// Project after presentation so ticket titles and contact restrictions still
+// follow the reader's permissions. The detail endpoint keeps the full record.
+function inboxRow(ticket) {
+  const { id, number, displayNumber, version, title, origin, createdAt, updatedAt, priority,
+    status, closureReason, assigneeId, assigneeName, customerName, requesterName, slaSummary } = ticket
+  const schedule = ticket.serviceSchedule
+  return {
+    id, number, displayNumber, version, title, origin, createdAt, updatedAt, priority,
+    status, closureReason, assigneeId, assigneeName, customerName: customerName || ticket.customer?.name || '',
+    requesterName, slaSummary,
+    ...(origin === 'technical' && { description: ticket.description, createdByName: ticket.createdByName }),
+    ...(schedule && { serviceSchedule: [schedule].flat().map(service => ({ status: service.status })) })
+  }
+}
+
 function createTicketStore({ sql, db }) {
   const pg = Boolean(sql)
   let readiness, businessDefaultsReady, serviceDefaultsReady, queue = Promise.resolve()
@@ -62,7 +77,11 @@ function createTicketStore({ sql, db }) {
       // Conserva a los solicitantes originales de fusiones anteriores sin usar
       // la lista de participantes, que también contiene comentarios de terceros.
       const requesterMigration = 'ticket-requesters-v1'
-      const initialized = new Set((await execute('SELECT id FROM pignus_ticket_settings WHERE id IN (?,?)', ['config', requesterMigration])).map(row => row.id))
+      const initialized = new Set((await execute('SELECT id FROM pignus_ticket_settings WHERE id IN (?,?,?,?)', ['config', requesterMigration, 'ticket-business-defaults-v1', 'ticket-service-defaults-v1'])).map(row => row.id))
+      if (initialized.has('config')) {
+        if (initialized.has('ticket-business-defaults-v1')) businessDefaultsReady = Promise.resolve()
+        if (initialized.has('ticket-service-defaults-v1')) serviceDefaultsReady = Promise.resolve()
+      }
       if (!initialized.has('config')) await execute('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO NOTHING', ['config', JSON.stringify({ version: 1, nextNumber: 1000001, config: d.defaultConfig() })])
       if (!initialized.has(requesterMigration)) {
         const migrate = async q => {
@@ -153,14 +172,14 @@ function createTicketStore({ sql, db }) {
   }
   function save(q, item) { return saveBatch(q, [item]) }
   async function addEntry(q, item) { await q('INSERT INTO pignus_ticket_entries (id,ticket_id,at,data) VALUES (?,?,?,?)', [item.id,item.ticketId,item.at,JSON.stringify(item)]) }
-  async function rememberEscalationRecipients(q,state) {
+  async function rememberEscalationRecipients(q,state,known) {
     if (!Array.isArray(state.employees) || !Array.isArray(state.roles)) return
     const recipientIds=state.employees.filter(employee=>!['inactivo','baja'].includes(d.normalized(employee.status))).filter(employee=>{
       const person=d.subject(employee,state)
       return d.can(person,'view')&&d.can(person,'scope.all')&&policy.can(person,'notifications.tickets')&&(d.can(person,'configure')||d.can(person,'assign'))
     }).map(employee=>String(employee.id)).sort()
     const id='escalation-recipients', data=JSON.stringify({recipientIds})
-    if ((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',[id]))[0]?.data !== data) {
+    if ((known ? known.get(id) : (await q('SELECT data FROM pignus_ticket_settings WHERE id=?',[id]))[0]?.data) !== data) {
       await q('INSERT INTO pignus_ticket_settings (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE pignus_ticket_settings.data <> excluded.data',[id,data])
     }
   }
@@ -261,13 +280,23 @@ function createTicketStore({ sql, db }) {
     const { areas, categories, events } = config
     return { config: { areas, categories, events }, assignees: d.assignees(state, null, config) }
   }
-  async function query(user,state,params={}) {
+  async function listSettings(state, calendar) {
+    const rows = await execute('SELECT id,data FROM pignus_ticket_settings WHERE id IN (?,?)', ['config','escalation-recipients'])
+    const known = new Map(rows.map(row => [row.id, row.data]))
+    await rememberEscalationRecipients(execute, state, known)
+    const value = JSON.parse(known.get('config'))
+    value.config.sla = { ...sla.validateSlaConfig(value.config.sla || sla.defaultSlaConfig()), calendar }
+    return value
+  }
+  async function query(user,state,params={},listCalendar) {
     await ensure()
     await ensureBusinessDefaults()
     await ensureServiceDefaults(state)
     return serialized(async()=>{
-      await rememberEscalationRecipients(execute,state)
-      const configuration = await settings(), config = { ...configuration.config, sla: configuration.config.sla || sla.defaultSlaConfig() }, mode=params.mode || 'list'
+      const mode = params.mode || 'list'
+      if (!listCalendar) await rememberEscalationRecipients(execute,state)
+      const configuration = listCalendar ? await listSettings(state, listCalendar) : await settings()
+      const config = { ...configuration.config, sla: configuration.config.sla || sla.defaultSlaConfig() }
       if (mode==='metadata') {
         if (!d.can(user,'view')&&!d.can(user,'configure')) d.fail('No tenés acceso a Tickets.',403)
         let mail={enabled:false,outboundEnabled:false,signatureEnabled:false,mode:'test'}
@@ -349,7 +378,6 @@ function createTicketStore({ sql, db }) {
       if(needle){where.push(pg?'strpos(search_text,?)>0':'instr(search_text,?)>0');args.push(needle)}
       const clause=()=>where.length?' WHERE '+where.join(' AND '):''
       const counts=Object.fromEntries(d.STATUSES.map(status=>[status,0]))
-      if (mode !== 'notifications') for(const row of await execute('SELECT status,COUNT(*) AS count FROM pignus_tickets'+clause()+' GROUP BY status',args))counts[row.status]=Number(row.count)
       if(mode==='notifications'){
         if(!policy.can(user,'notifications.tickets'))return {notifications:[]}
         const notices=[]
@@ -362,13 +390,32 @@ function createTicketStore({ sql, db }) {
         const noticed=new Set(notices.map(n=>n.target.ticketId))
         return {notifications:[...notices,...items.filter(t=>!noticed.has(t.id)).map(t=>({id:'ticket:'+t.id,title:communications.notificationTitle(t,(t.priority==='Crítica'?'Crítico · ':'')+t.status,state,policy.can(user,'records.contact')),detail:registration.registrationFormTitle(t,policy.can(user,'records.contact'))+' · '+(t.assigneeName||'Sin asignar'),tone:t.priority==='Crítica'?'danger':'warning',target:{type:'ticket',ticketId:t.id}}))]}
       }
+      const countQuery = 'SELECT status,COUNT(*) AS count FROM pignus_tickets'+clause()+' GROUP BY status'
+      const countArgs = [...args]
       const groupedStatuses = params.status === 'pending' ? ['Nuevo', 'En gestión'] : params.status === 'open' ? ['Nuevo', 'En gestión', 'En espera'] : null
       if (groupedStatuses) { where.push(`status IN (${groupedStatuses.map(() => '?').join(',')})`); args.push(...groupedStatuses) }
       else if (params.status) { where.push('status=?'); args.push(params.status) }
-      const total = groupedStatuses ? groupedStatuses.reduce((sum, status) => sum + (counts[status] || 0), 0) : params.status ? (counts[params.status] || 0) : Object.values(counts).reduce((sum, count) => sum + count, 0)
       const page=Math.max(1,Math.floor(Number(params.page)||1)),pageSize=Math.min(50,safeNum(params.pageSize||20))
-      const items=(await execute('SELECT data FROM pignus_tickets'+clause()+' ORDER BY '+field('createdAt')+' DESC,number DESC,id LIMIT ? OFFSET ?',[...args,pageSize,(page-1)*pageSize])).map(parse)
-      const result = {items:items.map(t=>d.present(t,user,[],[],false,config)),total,page,pageSize,counts}
+      const pageQuery='SELECT data FROM pignus_tickets'+clause()+' ORDER BY '+field('createdAt')+' DESC,number DESC,id LIMIT ? OFFSET ?'
+      const pageArgs = [...args,pageSize,(page-1)*pageSize]
+      let totals, rows
+      if (pg && mode === 'list') {
+        // Both the tab totals and the requested page see the same snapshot,
+        // even if a ticket is closed while the inbox is opening.
+        const [result] = await execute(
+          'SELECT (SELECT json_agg(c) FROM (' + countQuery + ') c) AS totals, ' +
+          '(SELECT json_agg(p) FROM (' + pageQuery + ') p) AS items', [...countArgs, ...pageArgs])
+        totals = result.totals || []
+        rows = result.items || []
+      } else {
+        totals = await execute(countQuery,countArgs)
+        rows = await execute(pageQuery,pageArgs)
+      }
+      for (const row of totals) counts[row.status] = Number(row.count)
+      const total = groupedStatuses ? groupedStatuses.reduce((sum, status) => sum + (counts[status] || 0), 0) : params.status ? (counts[params.status] || 0) : Object.values(counts).reduce((sum, count) => sum + count, 0)
+      const items = rows.map(parse)
+      const presented = items.map(t => d.present(t,user,[],[],false,config))
+      const result = { items: mode === 'list' && params.compact === '1' ? presented.map(inboxRow) : presented, total, page, pageSize, counts }
       if (mode === 'list' && params.includeListOptions === '1') {
         result.listOptions = ticketOptions(config, state)
       }

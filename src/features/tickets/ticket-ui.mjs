@@ -18,7 +18,8 @@ export const TICKET_PRIORITIES = ['Crítica', 'Alta', 'Media', 'Baja']
 export const TICKET_ORIGINS = { phone: 'Llamada', internal: 'Solicitud interna', technical: 'Informe técnico', technician: 'Informe técnico', email: 'Correo', followup: 'Seguimiento técnico' }
 export const ticketStatusLabel = ticket => ticket?.status === 'Resuelto' && ticket?.closureReason === 'spam' ? 'Cerrado · Spam' : ticket?.status
 export const ticketNumber = ticket => ticket?.displayNumber || `Ticket#${ticket?.number || ''}`
-export const ticketDate = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+const ticketDateFormat = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' })
+export const ticketDate = value => value && Number.isFinite(Date.parse(value)) ? ticketDateFormat.format(new Date(value)) : '—'
 export const ticketCustomer = ticket => ticket?.customerName || ticket?.customerSnapshot?.name || ticket?.customer?.name || ticket?.requesterName || 'Solicitud interna'
 export const ticketAccount = customer => customer?.account || customer?.code || customer?.customerAccount || ''
 export const newCommandId = () => globalThis.crypto?.randomUUID?.() || `ticket-${Date.now()}-${Math.random().toString(36).slice(2)}`

@@ -20,7 +20,7 @@ export default function useTicketList({ accessKey, enabled, params, paused }) {
       fetchList: async signal => {
         const include = optionsRef.current?.accessKey !== accessKey
         try {
-          const { listOptions, ...data } = await requestJson(`/api/tickets?view=list&${query}${include ? '&includeListOptions=1' : ''}`, { signal })
+          const { listOptions, ...data } = await requestJson(`/api/tickets?view=list&compact=1&${query}${include ? '&includeListOptions=1' : ''}`, { signal })
           if (listOptions && !signal.aborted) {
             optionsRef.current = { accessKey, value: listOptions }
             setOptions(optionsRef.current)

@@ -15,6 +15,15 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
     if (query.preview === '1' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimeType)) file.inlinePreview = true
     return { file }
   }
+  const mode = query.view || (query.id ? 'detail' : 'list')
+  if (route === '/tickets' && method === 'GET' && mode === 'list' && kind === 'sql' && typeof state === 'function' && can(user, 'tickets.view')) {
+    await store.ensure()
+    const projection = await require('./ticket-list-state.cjs').readTicketListState(connection, user)
+    if (projection) {
+      const calendar = require('./ticket-business-clock.cjs').calendarForWeekly(projection.agenda.weekly)
+      return { body: await store.query(user, projection, { ...query, mode, search: query.search || query.q || '' }, calendar) }
+    }
+  }
   if (typeof state === 'function') state = await state()
   if (route === '/tickets/mail') {
     const service = require('./ticket-mail-service.cjs').createMailService({ [kind]: connection, ticketStore: store })
@@ -27,7 +36,6 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
   }
   if (route !== '/tickets' || !['GET', 'POST'].includes(method)) throw Object.assign(new Error('Ruta de tickets no disponible.'), { statusCode: 405 })
   if (method === 'POST') return { body: await store.run(user, state, input, formState) }
-  const mode = query.view || (query.id ? 'detail' : 'list')
   return { body: await store.query(user, state, { ...query, mode, search: query.search || query.q || '' }) }
 }
 function ticketError(error) {
