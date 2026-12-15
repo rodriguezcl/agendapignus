@@ -639,13 +639,17 @@ function createTicketStore({ sql, db }) {
       if(JSON.stringify(item.sla)!==JSON.stringify(before.sla))await save(q,item)
     })
   }
-  async function registrationInbox(q, state, user) {
+  async function registrationInbox(q, state, user, ticketId = null) {
     if (!policy.can(user,'tickets.view') || !policy.can(user,'planning.commercial') || !policy.can(user,'records.contact')) return []
     if (!q) { await ensure(); q=execute }
-    const config=(await settings(q)).config
-    return (await q('SELECT data FROM pignus_tickets ORDER BY updated_at DESC')).map(parse)
+    // Visibility uses area membership only. Loading the SLA calendar is unnecessary.
+    const config=parse((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',['config']))[0]).config
+    const rows=ticketId!==null
+      ? await q('SELECT data FROM pignus_tickets WHERE id=?',[ticketId])
+      : await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
+    return rows.map(parse)
       .filter(item=>item.status!=='Fusionado' && d.visible(item,user,state,config))
-      .map(item=>({id:item.id,number:item.number,status:item.status,updatedAt:item.updatedAt,form:item.registrationForm||registration.detectRegistrationForm(item.title,item.description)}))
+      .map(item=>({id:item.id,number:item.number,status:item.status,updatedAt:item.updatedAt,version:item.version,customerId:item.customerId,form:item.registrationForm||registration.detectRegistrationForm(item.title,item.description)}))
       .filter(item=>item.form)
   }
   async function budgetSource(user, id) {

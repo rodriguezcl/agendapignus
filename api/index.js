@@ -1405,6 +1405,7 @@ async function handleNativeRegistration(req,res,sql,user=null,sales=false) {
   try {
     http.headers(req,res)
     const result=await require(sales?'./_lib/sales-booking.cjs':'./_lib/native-registration.cjs').handle({connection:sql,kind:'sql',user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams),publicRequest:!user,ip:req.headers['x-forwarded-for']?.split(',')[0]||req.socket?.remoteAddress,formState:{
+      read:(tx,summary)=>summary ? require('./_lib/registration-read-state.cjs').readRegistrationState(tx,user) : readState(tx),
       load:async tx=>{await tx`insert into pignus_preferences (key,value) values ('state_revision','0') on conflict do nothing`;await tx`select value from pignus_preferences where key='state_revision' for update`;return readState(tx)},
       save:async(tx,current,next,event)=>{
         await persistStateCollections(tx,current,next,Number(current.revision||0)+1)

@@ -8,8 +8,17 @@ import '../tickets/tickets.css'
 export default function LegacyRegistration({item, onOpenService, onOpenTicket, onBusyChange, onChanged}) {
   const {can}=usePermissions()
   const [ticketId,setTicketId]=useState(item.tickets?.find(t=>t.status!=='Resuelto')?.id || item.tickets?.[0]?.id || '')
-  const [ticket,setTicket]=useState(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[busy,setBusy]=useState(false)
-  useEffect(()=>{let live=true;setTicket(null);setError('');if(ticketId)requestJson('/api/tickets?'+new URLSearchParams({id:ticketId})).then(data=>{if(live)setTicket(data.ticket)}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[ticketId,retry])
+  const [ticket,setTicket]=useState(item.ticket||null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[busy,setBusy]=useState(false)
+  useEffect(()=>{
+    setError('')
+    if(!retry&&item.ticket&&item.ticket.id===ticketId){setTicket(item.ticket);return}
+    const controller=new AbortController()
+    setTicket(null)
+    if(ticketId)requestJson('/api/tickets?'+new URLSearchParams({id:ticketId}),{signal:controller.signal})
+      .then(data=>{if(!controller.signal.aborted)setTicket(data.ticket)})
+      .catch(e=>{if(!controller.signal.aborted)setError(e.message)})
+    return()=>controller.abort()
+  },[ticketId,retry,item.ticket])
   return <div className="legacy-registration">
     <p><strong>{item.client}</strong></p>
     <p>Origen: Google / registro anterior. Las respuestas completas siguen en Google; no se importaron al sistema.</p>

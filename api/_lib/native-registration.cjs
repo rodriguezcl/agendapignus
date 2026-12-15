@@ -30,25 +30,25 @@ function recordsFor(form,state) {const anchor=(state.history||[]).find(r=>String
 function currentRecord(form,state) {return recordsFor(form,state).filter(r=>r.status!=='Cancelado').sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)))[0]}
 function visible(form,state,user) {const record=currentRecord(form,state)||recordsFor(form,state)[0],customer=record&&access.customerForRecord(record,state);return Boolean(policy.can(user,'registration.read')&&record&&access.serviceInReadScope(record,user,state)&&(!customer||access.customerReadable(customer,user,state)))}
 const ready=new WeakMap()
+const schema=[
+  `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, kind TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, token_secret TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, reviewed_version INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, events TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ${RESPONSES} (form_id TEXT NOT NULL, version INTEGER NOT NULL, submitted_at TEXT NOT NULL, encrypted TEXT NOT NULL, terms_version TEXT NOT NULL, terms_hash TEXT NOT NULL, terms_text TEXT NOT NULL, PRIMARY KEY(form_id,version))`,
+  'CREATE TABLE IF NOT EXISTS pignus_registration_limits (id TEXT PRIMARY KEY, bucket TEXT NOT NULL, attempts INTEGER NOT NULL)'
+]
+const preparePostgres=require('./ticket-schema.cjs').postgresTicketSchema(schema)
 function createStore({sql,db,env=process.env}) {
   const connection=sql||db
   const query=(text,args=[])=>sql?sql.unsafe(sqlParameters(text),args):Promise.resolve(/^\s*SELECT|\bRETURNING\b/i.test(text)?db.prepare(text).all(...args):(db.prepare(text).run(...args),[]))
   async function ensure() {
     if(!ready.has(connection))ready.set(connection,(async()=>{
-      await query(`CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, kind TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, token_secret TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, reviewed_version INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, events TEXT NOT NULL)`)
-      await query(`CREATE TABLE IF NOT EXISTS ${RESPONSES} (form_id TEXT NOT NULL, version INTEGER NOT NULL, submitted_at TEXT NOT NULL, encrypted TEXT NOT NULL, terms_version TEXT NOT NULL, terms_hash TEXT NOT NULL, terms_text TEXT NOT NULL, PRIMARY KEY(form_id,version))`)
-      await query('CREATE TABLE IF NOT EXISTS pignus_registration_limits (id TEXT PRIMARY KEY, bucket TEXT NOT NULL, attempts INTEGER NOT NULL)')
-      if(sql)for(const name of [TABLE,RESPONSES,'pignus_registration_limits']) {
-        await query(`ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY`)
-        await query(`REVOKE ALL ON TABLE ${name} FROM PUBLIC`)
-        await query(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${name} FROM anon; END IF; IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${name} FROM authenticated; END IF; END $$`)
-      }
+      if(sql) return preparePostgres(sql)
+      for(const statement of schema)await query(statement)
     })().catch(error=>{ready.delete(connection);throw error}))
     return ready.get(connection)
   }
   const get=async id=>(await query(`SELECT * FROM ${TABLE} WHERE id=?`,[id]))[0]
   const response=async(row,version=row.version)=>{const result=(await query(`SELECT * FROM ${RESPONSES} WHERE form_id=? AND version=?`,[row.id,version]))[0];return result?{...result,values:unseal(result.encrypted,`${row.id}:${version}`,env)}:null}
-  const list=()=>query(`SELECT * FROM ${TABLE} ORDER BY updated_at DESC`)
+  const list=(summary=false)=>query(`SELECT ${summary?'id, service_id, kind, status, version, reviewed_version, updated_at':'*'} FROM ${TABLE} ORDER BY updated_at DESC`)
   async function create(record,kind,actor={},state) {
     const id=keyFor(record),existing=await get(id)||(state&&(await list()).find(row=>recordsFor(row,state).some(r=>String(r.id)===String(record.id))));if(existing)return existing
     if(!isInstallation(record)||!contracts.texts[kind])fail('Elegí una instalación de alarma y su formulario.')
@@ -76,8 +76,10 @@ async function autoCreate(previous,next,connection,kind) {
 }
 async function notices(connection,kind,state,user,transactionQuery) {
   if(!policy.can(user,'notifications.registration'))return []
-  const store=createStore({[kind]:connection});await store.ensure()
-  const rows=await store.list()
+  const store=createStore({[kind]:connection})
+  // handle() already checked the schema on the pool before opening its transaction.
+  if(!transactionQuery)await store.ensure()
+  const rows=await store.list(true)
   const legacy=policy.can(user,'forms.view') ? require('./registration-inbox.cjs').legacyItems(state,user,await require('./tickets-http.cjs').storeFor(connection,kind).registrationInbox(transactionQuery,state,user),rows) : []
   return [...require('./registration-inbox.cjs').legacyNotices(legacy), ...rows.filter(row=>row.status==='submitted'&&(row.version>row.reviewed_version||currentRecord(row,state)?.subscriberReservation)&&currentRecord(row,state)&&visible(row,state,user)).map(row=>{
     const record=currentRecord(row,state)
@@ -92,8 +94,13 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
   if(publicRequest)await base.rateLimit(ip)
   else if(!policy.can(user,'registration.read'))fail('No tenés permiso para consultar formularios de alta.',403)
   const tickets=require('./tickets-http.cjs').storeFor(connection,kind)
+  const inbox=method==='GET'&&(query.list==='1'||Boolean(query.legacyId))
+  if(inbox&&query.notices!=='1'&&!policy.can(user,'forms.view'))fail('No tenés permiso para consultar la bandeja de formularios.',403)
   return tickets.transaction(async q=>{
-    const state=await formState.load(q.connection)
+    if(method==='GET'&&kind==='sql')await q('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+    const state=method==='GET'&&formState.read
+      ? await formState.read(q.connection, inbox||query.notices==='1')
+      : await formState.load(q.connection)
     const store=createStore({[kind]:q.connection})
     if(publicRequest) {
       if(!/^[A-Za-z0-9_-]{43}$/.test(input.token||''))fail('Este enlace no está disponible. Solicitá uno nuevo a Pignus.',404)
@@ -122,18 +129,25 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
     }
     if(method==='GET'&&query.notices==='1')return {items:await notices(q.connection,kind,state,user,q)}
     if(method==='GET'&&!query.id&&!query.serviceId&&!query.customerId&&!query.legacyId&&query.list!=='1')fail('Seleccioná un servicio o una cuenta.')
-    let rows=(await store.list()).filter(row=>visible(row,state,user))
-    if(method==='GET'&&(query.list==='1'||query.legacyId)) {
-      if(!policy.can(user,'forms.view'))fail('No tenés permiso para consultar la bandeja de formularios.',403)
+    if(inbox) {
       // The inbox never decrypts answers or exposes public link tokens.
       const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       const search=normalize(String(query.search||'').trim().slice(0,160))
-      const legacy=require('./registration-inbox.cjs').legacyItems(state,user,await tickets.registrationInbox(q,state,user),await store.list())
+      const ticketId=String(query.legacyId||'').startsWith('legacy:ticket:') ? query.legacyId.slice('legacy:ticket:'.length) : null
+      const related=await tickets.registrationInbox(q,state,user,ticketId)
+      const summaries=await store.list(true)
+      const legacy=require('./registration-inbox.cjs').legacyItems(state,user,related,summaries)
       if(query.legacyId) {
         const item=legacy.find(item=>item.id===query.legacyId)
         if(!item)fail('El formulario no está disponible dentro de tu alcance. Actualizá la bandeja.',404)
+        // Carry only the fields required by RegistrationFormPanel, never the conversation.
+        if(ticketId && related.length===1) {
+          const {id,version,status,customerId,form}=related[0]
+          item.ticket={id,version,status,customerId,registrationForm:form}
+        }
         return {item}
       }
+      const rows=summaries.filter(row=>visible(row,state,user))
       const items=[...legacy,...rows.map(row=>{
         const active=currentRecord(row,state),record=active||recordsFor(row,state)[0]
         const customer=access.customerForRecord(record,state)
@@ -144,6 +158,7 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       const total=filtered.length,pageSize=20,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(query.page)||1)))
       return {items:filtered.slice((page-1)*pageSize,page*pageSize),counts,total,page,pages,pageSize}
     }
+    let rows=(await store.list()).filter(row=>visible(row,state,user))
     if(query.customerId)rows=rows.filter(row=>recordsFor(row,state).some(r=>String(access.customerForRecord(r,state)?.customerId)===String(query.customerId)))
     if(query.serviceId)rows=rows.filter(row=>recordsFor(row,state).some(r=>String(r.id)===String(query.serviceId)))
     if(query.id)rows=rows.filter(row=>row.id===query.id)
