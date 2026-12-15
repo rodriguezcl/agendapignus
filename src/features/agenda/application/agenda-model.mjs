@@ -660,7 +660,13 @@ export const taskMoveScheduleState = (day, task, weekly = {}, teamId = '') => {
   }
 }
 
-export const prettyReportDateTime = value => value ? `${new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(value))}, ${new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(value))} Hs` : ''
+const reportDateFormatter = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: 'numeric', month: 'numeric', year: 'numeric' })
+const reportTimeFormatter = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+export function prettyReportDateTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return `${reportDateFormatter.format(date)}, ${reportTimeFormatter.format(date)} Hs`
+}
 
 export function technicianTimeConflicts(teams, employees = []) {
   const bookings = new Map()

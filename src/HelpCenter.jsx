@@ -2,6 +2,7 @@ import ModuleIntroduction from './components/ModuleIntroduction.jsx'
 import React, { useMemo, useState } from 'react'
 import Icon from './components/ui/Icon.jsx'
 import RefreshButton from './components/ui/RefreshButton.jsx'
+import { createHelpSearch } from './domain/shared/help-search.mjs'
 import './help-center.css'
 
 const MODULES = [
@@ -247,8 +248,6 @@ const TECHNICIAN_FAQ = [
 
 const TECHNICIAN_MODULE_IDS = new Set(['technician', 'vehicles', 'mobile'])
 
-const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-
 export function HelpShell({ user, onNavigate, logout, theme, setTheme, isAdministrator, navigation }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const navigate = id => { setMenuOpen(false); onNavigate(id) }
@@ -273,18 +272,8 @@ export function HelpCenter({ onNavigate, isAdministrator = false, allowedModules
   const [active, setActive] = useState(technicianOnly ? 'technician' : 'start')
   const [open, setOpen] = useState(technicianOnly ? 'technician-0' : 'start-0')
   const selected = available.find(item => item.id === active) || available[0]
-  const searchResults = useMemo(() => {
-    const term = normalize(query).trim()
-    if (!term) return []
-    const moduleResults = available.flatMap(section => section.articles
-      .map((article, index) => ({ ...article, section, index }))
-      .filter(item => normalize(`${item.section.title} ${item.title} ${item.intro || ''} ${item.body || ''} ${(item.steps || []).join(' ')} ${item.note || ''}`).includes(term)))
-    const faqSection = { id: 'faq', icon: 'help', title: 'Preguntas frecuentes' }
-    const faqResults = faqEntries
-      .map(([title, body], index) => ({ title, body, section: faqSection, index }))
-      .filter(item => normalize(`${item.title} ${item.body}`).includes(term))
-    return [...moduleResults, ...faqResults]
-  }, [available, faqEntries, query])
+  const search = useMemo(() => createHelpSearch(available, faqEntries), [available, faqEntries])
+  const searchResults = useMemo(() => search(query), [search, query])
   const choose = (sectionId, articleIndex = 0) => { setActive(sectionId); setOpen(`${sectionId}-${articleIndex}`); setQuery('') }
   const visibleArticles = selected?.articles || []
   return <div className="help-center">

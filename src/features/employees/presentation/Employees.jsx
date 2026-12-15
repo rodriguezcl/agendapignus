@@ -19,7 +19,7 @@ export default function Employees({ employees, setEmployees, roles, setNotice, a
   const canEdit = ['employees.edit', 'employees.role', 'employees.password', 'employees.technical'].some(key => can(key, key !== 'employees.technical' || canEnableTechnical))
   const assignableRoles = roles.filter(role => canDelegateRole(user, role))
   const manageable = employee => canManageEmployeeAccount(user, employee, roles)
-  employees = sortEmployeesAlphabetically(employees)
+  employees = React.useMemo(() => sortEmployeesAlphabetically(employees), [employees])
   const [form, setForm] = useState(blankEmployee); const [editing, setEditing] = useState(null); const [open, setOpen] = useState(false)
   const [baseline, setBaseline] = useState(null)
   const [saving, setSaving] = useState(false)

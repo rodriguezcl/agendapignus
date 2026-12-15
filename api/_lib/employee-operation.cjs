@@ -24,7 +24,9 @@ function applyEmployeeOperation(current, operations, user) {
   const cleaned = require('./inactive-employee-assignments.cjs').removeInactiveAssignments(next)
   const reconciled = require('./onboard-technicians.cjs').reconcileNewTechnicians(cleaned, current)
   require('./guard-assignment-policy.cjs').validateGuardAssignments(reconciled, current)
-  if (JSON.stringify(reconciled.agenda) !== JSON.stringify(cleaned.agenda)) require('./scheduling-validation.cjs').validateChangedAgendaSchedules(reconciled, current)
+  if (reconciled.agenda !== cleaned.agenda && JSON.stringify(reconciled.agenda) !== JSON.stringify(cleaned.agenda)) {
+    require('./scheduling-validation.cjs').validateChangedAgendaSchedules(reconciled, current)
+  }
   return reconciled
 }
 module.exports = { employeeOnly, applyEmployeeOperation }

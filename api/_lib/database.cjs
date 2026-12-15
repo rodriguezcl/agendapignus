@@ -237,10 +237,14 @@ async function replaceCollections(sql, state, previous = null, { membershipDay }
   if (changed('preferences')) await sql`insert into pignus_preferences (key, value, updated_at) values ('theme', ${state.preferences?.theme || 'light'}, now()) on conflict (key) do update set value = excluded.value, updated_at = now()`
 }
 
+function readAuditSummaries(sql, limit) {
+  return sql`select data - 'before' - 'after' as data from pignus_audit_log order by occurred_at desc limit ${limit}`
+}
+
 async function appendAudit(sql, entries) {
   if (!entries.length) return
   await sql`insert into pignus_audit_log ${sql(entries.map(entry => ({ id: entry.id, occurred_at: entry.at, data: sql.json(entry) })))}`
   await sql`delete from pignus_audit_log where id in (select id from pignus_audit_log order by occurred_at desc offset 100)`
 }
 
-module.exports = { appendAudit, database, databasePoolSize, readCustomers, readExportState, readRevision, readState, readTechnicianState, replaceCollections }
+module.exports = { appendAudit, readAuditSummaries, database, databasePoolSize, readCustomers, readExportState, readRevision, readState, readTechnicianState, replaceCollections }

@@ -448,7 +448,11 @@ function statePersistenceChanged(current, next) {
     customers: state.customers || [], history: state.history || [], reviews: state.reviews || [],
     agenda: state.agenda || {}, preferences: { theme: state.preferences?.theme || 'light' }
   })
-  return JSON.stringify(canonical(persistent(current))) !== JSON.stringify(canonical(persistent(next)))
+  // A changed profile or catalog already requires a write. Avoid serializing
+  // unrelated collections, preserving canonical equality for rebuilt objects.
+  const before = persistent(current), after = persistent(next)
+  return Object.keys(before).some(key => before[key] !== after[key] &&
+    JSON.stringify(canonical(before[key])) !== JSON.stringify(canonical(after[key])))
 }
 
 function assertNoAccidentalHistoryWipe(currentHistory = [], nextHistory = [], maximumAutomaticDeletions = 9) {
@@ -617,6 +621,7 @@ function validateState(state, previousState = null) {
 }
 
 function auditChanges(previousRecords, nextRecords, key, entity, user) {
+  if (previousRecords === nextRecords) return []
   const previous = new Map(previousRecords.map(record => [String(record[key]), record]))
   const incoming = new Map(nextRecords.map(record => [String(record[key]), record]))
   const entries = []

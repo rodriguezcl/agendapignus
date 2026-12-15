@@ -25,7 +25,7 @@ async function executePreparedCatalogWrite(sql, { snapshots, prepare, persist, a
     const revisionRows = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
     assertPreparedRevision(current.revision, Number(revisionRows[0]?.value || 0))
     if (changed) {
-      await persist(transaction, current, next, revision, projection)
+      await persist(transaction, current, next, revision, projection, { journeysPrepared: Boolean(projection) })
       await audit(transaction, entries, { shadowPrepared: Boolean(projection) })
     }
     return {

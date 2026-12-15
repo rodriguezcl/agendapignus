@@ -1,11 +1,12 @@
 const DAY = 86400000
+const controlDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Cordoba' })
 export function mileageStatistics(history, vehicleId, today) {
   const grouped = new Map()
   let warnings = 0
   for (const row of history) {
     if (!row.vehicleControl || String(row.vehicleId) !== String(vehicleId) || row.vehicleMileage == null || row.vehicleMileage === '' || row.status === 'Cancelado') continue
     if (row.vehicleControlReportedAt && !Number.isFinite(Date.parse(row.vehicleControlReportedAt))) { warnings++; continue }
-    const date = row.vehicleControlReportedAt ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Cordoba' }).format(new Date(row.vehicleControlReportedAt)) : row.date
+    const date = row.vehicleControlReportedAt ? controlDate.format(new Date(row.vehicleControlReportedAt)) : row.date
     const time = Date.parse(date + 'T00:00:00Z'), value = Number(row.vehicleMileage)
     if (!Number.isFinite(time) || !Number.isFinite(value) || value < 0 || date > today) continue
     if (!grouped.has(time)) grouped.set(time, new Set())

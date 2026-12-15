@@ -34,9 +34,17 @@ test('la ayuda explica el orden actual del Historial', () => {
   assert.doesNotMatch(helpSource, /También podés limitar los resultados por fecha y estado/)
 })
 
-test('la búsqueda incluye módulos y preguntas frecuentes', () => {
-  assert.match(helpSource, /const faqResults = faqEntries/)
-  assert.match(helpSource, /return \[\.\.\.moduleResults, \.\.\.faqResults\]/)
+test('la búsqueda indexa solo la ayuda habilitada, conserva el orden y soporta acentos', async () => {
+  const { createHelpSearch } = await import('../src/domain/shared/help-search.mjs')
+  const visible = { id: 'agenda', title: 'Agenda', articles: [
+    { title: 'Turnos', steps: ['Elegí técnico'] }, { title: 'Visita', note: 'Técnico asignado' }
+  ] }
+  const search = createHelpSearch([visible], [['Técnico', 'Mi jornada']])
+  assert.deepEqual(search('   '), [])
+  assert.deepEqual(search(' TECNICO ').map(item => [item.section.id, item.index]), [['agenda', 0], ['agenda', 1], ['faq', 0]])
+  assert.deepEqual(search('agenda').map(item => item.index), [0, 1])
+  assert.equal(search('jornada')[0].section.id, 'faq')
+  assert.deepEqual(createHelpSearch([], [])('tecnico'), [])
   assert.match(helpSource, /choose\(result\.section\.id, result\.index\)/)
 })
 

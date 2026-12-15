@@ -59,13 +59,16 @@ function validateGuardAssignments(state, previous, today = todayInArgentina()) {
     }
   }
   for (const record of state?.history || []) assertGuardServiceAssignment(record, null, state, today, protectedAssignments)
-  const previousProtection = previous && serviceAssignmentProtection(previous)
+  let previousProtection
   const preservesRecordedGuardToday = (day, guard) => {
-    if (day !== today || !previousProtection) return false
+    if (day !== today || !previous) return false
     const before = guardForDate(day, previous.agenda?.weekly?._annualGuards?.[day.slice(0, 4)])
     const employee = employeeFor(state, guard.technicianId, guard.name)
     const priorEmployee = before && employeeFor(previous, before.technicianId, before.name)
     if (!employee || !priorEmployee || String(employee.id) !== String(priorEmployee.id)) return false
+    // Only today's recorded guard can require an index of the prior assignments.
+    previousProtection ??= previous.history === state.history && previous.agenda === state.agenda
+      ? protectedAssignments : serviceAssignmentProtection(previous)
     const assigned = (ids, names) => (ids || []).some(id => String(id) === String(employee.id)) ||
       (names || []).some(name => employeeFor(previous, null, name)?.id === priorEmployee.id)
     if ((previous.history || []).some(record => record.date === day && previousProtection.record(record) && assigned(record.technicianIds, record.technicians))) return true

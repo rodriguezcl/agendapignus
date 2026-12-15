@@ -31,17 +31,12 @@ export function buildServiceRecord(form, editingId, idFactory = () => Date.now()
 }
 
 export function serviceIsReferenced(serviceId, history = [], teams = [], weekly = {}) {
-  const agendaTeams = [
-    ...(teams || []),
-    ...Object.entries(weekly || {}).flatMap(([key, value]) => (
-      key === '_monthlyTeams'
-        ? Object.values(value || {}).flatMap(config => config?.teams || [])
-        : key.startsWith('_') ? [] : value?.teams || []
-    ))
-  ]
-  return history.some(record => String(record.serviceId) === String(serviceId)) || agendaTeams.some(team => (
-    team.tasks || []
-  ).some(task => String(task.serviceId) === String(serviceId)))
+  const matches = record => String(record.serviceId) === String(serviceId)
+  const inTeams = list => (list || []).some(team => (team.tasks || []).some(matches))
+  if (history.some(matches) || inTeams(teams)) return true
+  return Object.entries(weekly || {}).some(([key, value]) => key === '_monthlyTeams'
+    ? Object.values(value || {}).some(config => inTeams(config?.teams))
+    : !key.startsWith('_') && inTeams(value?.teams))
 }
 
 export const editableService = service => ({

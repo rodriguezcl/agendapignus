@@ -146,7 +146,9 @@ function rows(table) {
 
 function recentAuditRows(limit) {
   const records = []
-  const auditRows = db.prepare('SELECT id, data FROM audit_log ORDER BY rowid DESC LIMIT ?').all(limit)
+  const auditRows = db.prepare(`SELECT id,
+    CASE WHEN json_valid(data) THEN json_remove(data, '$.before', '$.after') ELSE data END AS data
+    FROM audit_log ORDER BY rowid DESC LIMIT ?`).all(limit)
 
   for (const row of auditRows) {
     try {

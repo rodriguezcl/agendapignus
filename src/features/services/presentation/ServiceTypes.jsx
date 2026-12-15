@@ -22,6 +22,7 @@ export default function ServiceTypes({ services, setServices, setNotice, ask, st
   const { can } = useActionPermissions()
   const canEdit = can('services.edit') || can('services.duration')
   refreshRemoteState = refreshRemoteState || globalThis.__pignusRefreshRemoteState
+  const orderedServices = React.useMemo(() => sortServicesAlphabetically(services), [services])
   const [form, setForm] = useState(blankService)
   const [editing, setEditing] = useState(null)
   const [open, setOpen] = useState(false)
@@ -59,7 +60,7 @@ export default function ServiceTypes({ services, setServices, setNotice, ask, st
 
   const removeService = async service => {
     if (!can('services.delete')) return
-    if (serviceIsReferenced(service.id, history, teams, weekly) && !can('services.status')) {
+    if (!can('services.status') && serviceIsReferenced(service.id, history, teams, weekly)) {
       setNotice('Este tipo de servicio tiene registros vinculados. Necesitás permiso para desactivarlo.')
       return
     }
@@ -110,7 +111,7 @@ export default function ServiceTypes({ services, setServices, setNotice, ask, st
     </form></EditorModal>}
     <div className="data-card services-table">
       <div className="table-head"><span>Servicio</span><span>Descripción</span><span>Tiempo estimado</span><span>Estado</span><span>Acciones</span></div>
-      {sortServicesAlphabetically(services).map(service => <div className="service-row" key={service.id}>
+      {orderedServices.map(service => <div className="service-row" key={service.id}>
         <b>{service.name}</b><span>{service.description || 'Sin descripción'}</span><strong className="service-duration-value">{formatServiceEstimatedTime(service.estimatedMinutes)}</strong>
         <div><button disabled={service.system || !can('services.status')} aria-label={`${service.status === 'Activo' ? 'Desactivar' : 'Activar'} ${service.name}`} aria-pressed={service.status === 'Activo'} title={service.system ? 'Este servicio interno está administrado por el sistema y no se puede desactivar aquí.' : service.status === 'Activo' ? 'Desactivá este tipo de servicio para dejar de ofrecerlo en nuevas planificaciones.' : 'Activá este tipo de servicio para poder seleccionarlo al planificar.'} className={`status ${service.status === 'Activo' ? 'on' : ''}`} onClick={() => ask('Cambiar estado', `¿Querés marcar ${service.name} como ${service.status === 'Activo' ? 'inactivo' : 'activo'}?`, () => toggleStatus(service))}>{service.status}</button></div>
         <div className="row-actions">{service.system ? <em className="system-service-chip">Servicio del sistema</em> : <>{canEdit && <button title="Modificá el nombre y la configuración de este tipo de servicio." aria-label={`Editar ${service.name}`} onClick={() => startEdit(service)}><Icon name="edit" size={16} /></button>}{can('services.delete') && <button className="delete" title="Solicitá eliminar este tipo de servicio del catálogo." aria-label={`Eliminar ${service.name}`} onClick={() => ask('Eliminar servicio', `¿Querés eliminar ${service.name}?`, () => removeService(service), true)}><Icon name="trash" size={16} /></button>}</>}</div>

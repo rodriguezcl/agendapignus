@@ -44,7 +44,7 @@ async function scanExpiredMonthlyMeetings(sql, loadedHistory) {
 const { writeProfessionalPdf } = require('../scripts/professional-pdf.cjs')
 const { installationReportTable } = require('./_lib/subscription-report.cjs')
 const { isAlarmInstallationSale } = require('../shared/installation-sale.cjs')
-const { database, replaceCollections } = require('./_lib/database.cjs')
+const { database, readAuditSummaries, replaceCollections } = require('./_lib/database.cjs')
 const { readApplicationRevision: readRevision, readApplicationState: readState, readApplicationTechnicianState } = require('./_lib/storage-router.cjs')
 const { coordinateStateWrite } = require('./_lib/state-write-coordinator.cjs')
 const saveSnapshots = require('./_lib/save-snapshot-cache.cjs').createSaveSnapshotCache()
@@ -592,7 +592,7 @@ async function handleSaveState(req, res, sql, user) {
         ] : []),
         ...auditChanges(changedHistory ? changedHistory.map(change => change.before) : current.history, changedHistory ? changedHistory.map(change => change.after).filter(Boolean) : next.history, 'id', 'Servicio / historial', user),
       ]
-      const agendaChanged = planningClick ? current.agenda !== next.agenda : JSON.stringify(current.agenda) !== JSON.stringify(next.agenda)
+      const agendaChanged = current.agenda !== next.agenda && (Boolean(planningClick) || JSON.stringify(current.agenda) !== JSON.stringify(next.agenda))
       const membershipDay = ['team_membership', 'empty_team_removal', 'cancelled_card_removal'].includes(planningClick?.kind) ? planningClick.day : undefined
       if (agendaChanged) {
         const snapshots = membershipDay ? membershipAgendaAudit(current.agenda, next.agenda, membershipDay) : [current.agenda, next.agenda]
@@ -1720,7 +1720,7 @@ module.exports = async function handler(req, res) {
     if (req.method === 'GET' && route === '/audit') {
       if (!isGranular(session.user) && session.user.roleCode !== 'administrator') return send(res, 403, { error: 'La auditoría es exclusiva del rol Administrador.' })
       const limit = Math.min(Math.max(Number(req.query.limit) || AUDIT_LOG_LIMIT, 1), AUDIT_LOG_LIMIT)
-      const rows = await sql`select data from pignus_audit_log order by occurred_at desc limit ${limit}`
+      const rows = await readAuditSummaries(sql, limit)
       return send(res, 200, { records: rows.map(row => { const { before, after, ...summary } = row.data; return isGranular(session.user) ? granularRead.sanitizeAudit(summary, session.user) : summary }) })
     }
     if (req.method === 'GET' && route.startsWith('/audit/')) {
