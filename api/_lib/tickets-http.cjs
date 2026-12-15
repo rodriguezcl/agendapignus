@@ -7,18 +7,20 @@ function storeFor(connection, kind) {
 async function ticketRequest({ connection, kind, user, state, method, route, query = {}, input = {}, formState }) {
   if ((route === '/tickets/mail' || route === '/tickets/config') && !can(user, 'tickets.configure')) throw Object.assign(new Error('No tenés permiso para configurar tickets.'), { statusCode: 403 })
   if (!can(user, 'tickets.view') && !can(user, 'tickets.configure')) throw Object.assign(new Error('No tenés permiso para consultar tickets.'), { statusCode: 403 })
-  if (typeof state === 'function') state = await state()
   const store = storeFor(connection, kind)
+  if (route === '/tickets/attachments' && method === 'GET') {
+    // A stored attachment already belongs to an existing ticket. Importing
+    // unrelated historical follow-ups cannot create this file.
+    const file = await store.attachment(user, state, { id: query.id, attachmentId: query.attachmentId })
+    if (query.preview === '1' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimeType)) file.inlinePreview = true
+    return { file }
+  }
+  if (typeof state === 'function') state = await state()
   if (route === '/tickets/mail') {
     const service = require('./ticket-mail-service.cjs').createMailService({ [kind]: connection, ticketStore: store })
     return { body: await service.request({ method, input, user, state }) }
   }
   await store.syncLegacy(state)
-  if (route === '/tickets/attachments' && method === 'GET') {
-    const file = await store.attachment(user, state, { id: query.id, attachmentId: query.attachmentId })
-    if (query.preview === '1' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimeType)) file.inlinePreview = true
-    return { file }
-  }
   if (route === '/tickets/config') {
     if(!['GET','POST'].includes(method))throw Object.assign(new Error('Método no permitido.'),{statusCode:405})
     return { body: method === 'GET' ? await store.query(user, state, { mode: 'metadata' }) : await store.run(user, state, { ...input, action: 'configure' }) }

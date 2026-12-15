@@ -589,7 +589,26 @@ function createTicketStore({ sql, db }) {
     }
     return connection ? synchronize(reader) : transaction(synchronize)
   }
-  async function attachment(user,state,{id,attachmentId}) {await ensure();const config=(await settings()).config,item=await principal(execute,await ticket(execute,id));d.assertVisible(item,user,state,config);for(const entry of await entries(execute,item.id)){if(entry.visibility==='internal'&&!d.can(user,'internal'))continue;const file=(entry.attachments||[]).find(f=>f.id===attachmentId);if(file)return {...file,data:Buffer.from(file.data,'base64')}}d.fail('El adjunto no existe.',404)}
+  async function attachment(user,state,{id,attachmentId}) {
+    await ensure()
+    const config=(await settings()).config, item=await principal(execute,await ticket(execute,id))
+    // Full ticket scope for office roles is independent of the agenda.
+    // Technicians always require the personal visibility rules.
+    if (typeof state === 'function') state = !d.personalScope(user) && d.can(user,'scope.all') ? {} : await state()
+    d.assertVisible(item,user,state,config)
+    // Return the requested file only, never the other base64 attachments.
+    const files=pg
+      ? "jsonb_array_elements(CASE WHEN jsonb_typeof(e.data::jsonb->'attachments')='array' THEN e.data::jsonb->'attachments' ELSE '[]'::jsonb END) f"
+      : "json_each(e.data,'$.attachments') f"
+    const key=pg ? "f.value->>'id'" : "json_extract(f.value,'$.id')"
+    const visibility=pg ? "e.data::jsonb->>'visibility'" : "json_extract(e.data,'$.visibility')"
+    const scope=d.can(user,'internal') ? '' : " AND COALESCE("+visibility+",'')<>'internal'"
+    const [match]=await execute('SELECT f.value AS data FROM pignus_ticket_entries e CROSS JOIN '+files+
+      ' WHERE e.ticket_id=? AND '+key+'=?'+scope+' ORDER BY e.at,e.id LIMIT 1',[item.id,attachmentId])
+    if(!match)d.fail('El adjunto no existe.',404)
+    const file=typeof match.data==='string'?JSON.parse(match.data):match.data
+    return {...file,data:Buffer.from(file.data,'base64')}
+  }
   async function ingestMail(mail) {
     return transaction(async q=>{
       const configuration=await settings(q,true)
@@ -644,9 +663,17 @@ function createTicketStore({ sql, db }) {
     if (!q) { await ensure(); q=execute }
     // Visibility uses area membership only. Loading the SLA calendar is unnecessary.
     const config=parse((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',['config']))[0]).config
-    const rows=ticketId!==null
-      ? await q('SELECT data FROM pignus_tickets WHERE id=?',[ticketId])
-      : await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
+    let rows
+    if(ticketId!==null) rows=await q('SELECT data FROM pignus_tickets WHERE id=?',[ticketId])
+    else if(pg) {
+      // Older emails may be recognized only from their text. Use the same
+      // normalizer and apply full visibility checks to every candidate below.
+      const candidates=await q(`SELECT id, data::jsonb->>'title' AS title, data::jsonb->>'description' AS description,
+        data::jsonb->>'registrationForm' AS form FROM pignus_tickets WHERE status<>'Fusionado'`)
+      const ids=candidates.filter(t=>t.form||registration.detectRegistrationForm(t.title,t.description)).map(t=>t.id)
+      if(!ids.length)return []
+      rows=await q("SELECT data FROM pignus_tickets WHERE id IN (SELECT jsonb_array_elements_text(?::jsonb)) AND status<>'Fusionado' ORDER BY updated_at DESC",[JSON.stringify(ids)])
+    } else rows=await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
     return rows.map(parse)
       .filter(item=>item.status!=='Fusionado' && d.visible(item,user,state,config))
       .map(item=>({id:item.id,number:item.number,status:item.status,updatedAt:item.updatedAt,version:item.version,customerId:item.customerId,form:item.registrationForm||registration.detectRegistrationForm(item.title,item.description)}))

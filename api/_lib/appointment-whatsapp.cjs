@@ -76,7 +76,10 @@ function createStore({ sql, db, env = process.env }) {
       }
       await this.reconcile(next, at)
     },
-    async list() { return (await query(`SELECT * FROM ${TABLE} ORDER BY created_at DESC`)).map(parse) },
+    async list({ notices = false } = {}) {
+      const where = notices ? " WHERE status IN ('needs_email','needs_phone','failed','uncertain','draft','needs_action','queued','retry')" : ''
+      return (await query(`SELECT * FROM ${TABLE}${where} ORDER BY created_at DESC`)).map(parse)
+    },
     async reconcile(state, at) {
       await delivery.reconcile({ rows: await this.list(), state, at, channel: 'whatsapp', save: async (row, planned) => {
         await query(`UPDATE ${TABLE} SET status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND status IN ('queued','retry','needs_phone','skipped','needs_action')`, [planned.status, JSON.stringify(planned.payload), at, planned.nextAt, row.id])

@@ -8,9 +8,11 @@ export const TECHNICIAN_SESSION_STATUS_INTERVAL_MS = 15 * 1000
 const ACTIVITY_SYNC_INTERVAL_MS = 60 * 1000
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll']
 
-export function useSessionLifecycle({ enabled, idleTimeoutMs = SESSION_IDLE_TIMEOUT_MS, statusIntervalMs = SESSION_STATUS_INTERVAL_MS, onInvalidated, onIdle, onSessionUser }) {
+export function useSessionLifecycle({ enabled, idleTimeoutMs = SESSION_IDLE_TIMEOUT_MS, statusIntervalMs = SESSION_STATUS_INTERVAL_MS, onInvalidated, onIdle, onSessionUser, onRevision }) {
   const invalidatedRef = useRef(onInvalidated)
   const idleRef = useRef(onIdle)
+  const revisionRef = useRef(onRevision)
+  revisionRef.current = onRevision
   const sessionUserRef = useRef(onSessionUser)
   invalidatedRef.current = onInvalidated
   idleRef.current = onIdle
@@ -66,10 +68,12 @@ export function useSessionLifecycle({ enabled, idleTimeoutMs = SESSION_IDLE_TIME
       checking = true
       const receiveSessionUser = sessionUserRef.current
       try {
-        const response = await sessionRepository.status()
+        const response = await (revisionRef.current ? sessionRepository.statusWithRevision() : sessionRepository.status())
+        if (!stopped) revisionRef.current?.(response.revision)
         if (!stopped && response.sessionUser) receiveSessionUser?.(response.sessionUser)
       } catch (error) {
         if (error.status === 401) invalidate(error)
+        else if (!stopped) revisionRef.current?.()
       } finally {
         checking = false
       }

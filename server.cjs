@@ -1858,7 +1858,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/auth/session-status') {
     const context = localSessionContext(req)
     if (!context) return send(res, 401, { code: 'SESSION_ENDED', error: 'Esta sesión ya no está activa. La cuenta pudo haberse abierto en otro dispositivo o la sesión pudo haber vencido.' })
-    return send(res, 200, { active: true, expiresAt: new Date(context.session.expiresAt).toISOString(), sessionUser: context.user })
+    return send(res, 200, { active: true, expiresAt: new Date(context.session.expiresAt).toISOString(), sessionUser: context.user, revision: url.searchParams.get('revision') === '1' ? currentStateRevision() : undefined })
   }
   if (req.method === 'POST' && url.pathname === '/api/auth/activity') {
     const context = localSessionContext(req)
@@ -2310,7 +2310,7 @@ const server = http.createServer((req, res) => {
     }) : Promise.resolve()
     return body.then(input => inventoryRequest({ connection: db, kind: 'db', method: req.method, user, readState, readNoticeState, input,
       serviceId: url.searchParams.get('service') || undefined, notice: url.searchParams.get('notice') === '1',
-      view: url.searchParams.get('view') || undefined, installedFor: url.searchParams.get('installedFor') || undefined, installedId: url.searchParams.get('id') || undefined }))
+      beforeAt: url.searchParams.get('beforeAt'), beforeId: url.searchParams.get('beforeId'), view: url.searchParams.get('view') || undefined, installedFor: url.searchParams.get('installedFor') || undefined, installedId: url.searchParams.get('id') || undefined }))
       .then(result => send(res, 200, result))
       .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo gestionar el inventario.' }))
   }

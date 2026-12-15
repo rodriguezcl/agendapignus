@@ -398,6 +398,11 @@ for (const engine of ['sqlite', 'postgres']) {
         assert.equal((await store.run(administrator, state, input)).ticket.id, last.id)
         const file = await store.attachment(administrator, state, { id: first.id, attachmentId: fileId })
         assert.equal(file.data.toString('base64'), attachment.data)
+        const direct = await store.attachment(administrator, () => assert.fail('La descarga con alcance total no necesita la Agenda'), { id: first.id, attachmentId: fileId })
+        assert.deepEqual(direct, file)
+        let reads = 0
+        await rejectsStatus(() => store.attachment(user('not-participant'), async () => { reads++; return state }, { id: first.id, attachmentId: fileId }), 404)
+        assert.equal(reads, 1)
         await rejectsStatus(() => store.attachment(user('not-participant'), state, { id: first.id, attachmentId: fileId }), 404)
         const reply = { messageId: `<chain-${engine}@example.test>`, sender: { email: 'known@example.test', name: 'Solicitante' }, subject: `Re: Problema [Ticket#${first.number}]`, text: 'Nuevo detalle por correo', references: [], headerTicketNumbers: [first.number], mode: 'live', mailboxKey: 'live-chain' }
         const received = await store.ingestMail(reply)

@@ -23,7 +23,7 @@ const tabFor = value => ['pending', 'ordered'].includes(value) ? 'orders' : Obje
 export default function InventoryAdmin({ initialTab = 'products', openRequest, employees, vehicles }) {
   const [tab, setTab] = useState(() => tabFor(initialTab)), [orderView, setOrderView] = useState(initialTab === 'ordered' ? 'ordered' : 'pending')
   const productTab = tab === 'products'
-  const { inventory, loading, error, refresh, command } = useInventory(true, undefined, productTab ? 'stock' : undefined)
+  const { inventory, loading, error, refresh, command } = useInventory(true, undefined, productTab ? 'stock' : 'balances')
   const catalogRef = useRef(null)
   const [dialog, setDialog] = useState(null), [notice, setNotice] = useState('')
   useEffect(() => {

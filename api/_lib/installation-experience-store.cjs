@@ -87,7 +87,10 @@ function createExperienceStore({sql,db,env=process.env}) {
         await query(`UPDATE ${TABLE} SET status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND status IN ('queued','retry','needs_email','skipped','needs_action')`,[planned.status,JSON.stringify(planned.payload),at,planned.nextAt,row.id])
       }})
     },
-    async list() {return (await query(`SELECT * FROM ${TABLE} ORDER BY created_at DESC`)).map(parse)},
+    async list({ notices = false } = {}) {
+      const where = notices ? " WHERE status IN ('needs_email','needs_phone','failed','uncertain','draft','needs_action','queued','retry')" : ''
+      return (await query(`SELECT * FROM ${TABLE}${where} ORDER BY created_at DESC`)).map(parse)
+    },
     async get(id) {return parse((await query(`SELECT * FROM ${TABLE} WHERE id=?`,[id]))[0])},
     async claim(now=new Date().toISOString()) {return parse((await query(`UPDATE ${TABLE} SET status='sending',attempts=attempts+1,started_at=?,updated_at=? WHERE id=(SELECT id FROM ${TABLE} WHERE status IN ('queued','retry') AND next_attempt_at<=? ORDER BY created_at,id LIMIT 1) AND status IN ('queued','retry') RETURNING *`,[now,now,now]))[0])},
     async finish(row,status,error,now=new Date().toISOString(),sender='') {

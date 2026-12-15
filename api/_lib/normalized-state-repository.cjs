@@ -16,50 +16,52 @@ async function readNormalizedState(sql, { includeCredentials = false, includeCon
   // Reconstruct the complete application snapshot in one database round trip.
   // The previous implementation issued seven sequential queries; every state
   // write performed that work while holding the global revision row lock.
+  // The aggregate is sent directly to the client. Avoid rebuilding the JSONB
+  // tree of every already-normalized payload merely to serialize it again.
   const credentialsProjection = includeCredentials
     ? `coalesce((
-        select jsonb_agg(jsonb_build_object(
+        select json_agg(json_build_object(
           'employee_id', employee_id,
           'password_hash', password_hash
         ) order by employee_id)
         from normalized_shadow.employee_credentials
-      ), '[]'::jsonb)`
-    : `'[]'::jsonb`
+      ), '[]'::json)`
+    : `'[]'::json`
   const [batch] = await queryRows(sql, `
     select
-      ${includeControl ? `(select jsonb_build_object('model', active_model, 'revision', active_revision) from normalized_shadow.storage_control where id = 1)` : 'null'} as storage_control,
+      ${includeControl ? `(select json_build_object('model', active_model, 'revision', active_revision) from normalized_shadow.storage_control where id = 1)` : 'null'} as storage_control,
       source_revision as revision,
       coalesce((
-        select jsonb_agg(jsonb_build_object(
+        select json_agg(json_build_object(
           'collection', collection,
           'original_payload', original_payload
         ) order by collection, source_position)
         from normalized_shadow.source_record_evidence
-      ), '[]'::jsonb) as evidence,
+      ), '[]'::json) as evidence,
       ${credentialsProjection} as credentials,
       coalesce((
-        select jsonb_agg(original_payload order by source_position)
+        select json_agg(original_payload order by source_position)
         from normalized_shadow.history_evidence
-      ), '[]'::jsonb) as history,
+      ), '[]'::json) as history,
       coalesce((
-        select jsonb_agg(jsonb_build_object(
+        select json_agg(json_build_object(
           'scope', scope,
           'work_date', work_date::text,
           'original_payload', original_payload
         ) order by scope, work_date)
         from normalized_shadow.agenda_plan_evidence
-      ), '[]'::jsonb) as plans,
+      ), '[]'::json) as plans,
       coalesce((
-        select jsonb_agg(jsonb_build_object(
+        select json_agg(json_build_object(
           'config_key', config_key,
           'original_payload', original_payload
         ) order by config_key)
         from normalized_shadow.configuration_evidence
-      ), '[]'::jsonb) as configs,
+      ), '[]'::json) as configs,
       coalesce((
-        select jsonb_object_agg(preference_key, preference_value)
+        select json_object_agg(preference_key, preference_value)
         from normalized_shadow.app_preferences
-      ), '{}'::jsonb) as preferences
+      ), '{}'::json) as preferences
     from normalized_shadow.import_batch
     where id = 1
     ${activeOnly ? "and (select active_model from normalized_shadow.storage_control where id = 1) is distinct from 'legacy'" : ''}
@@ -364,14 +366,14 @@ function membershipCandidate(state, day, positions, analysis) {
   return { analysis, tables, membershipDay: day }
 }
 
-function prepareNormalizedStateWrite(previousState, nextState, previousCandidate = null, membershipDay) {
+function prepareNormalizedStateWrite(previousState, nextState, previousCandidate = null, membershipDay, { deltaOnly = false } = {}) {
   // Lazy import avoids a module cycle during isolated rehearsal startup.
   const { buildShadowCandidate } = require('./normalization-rehearsal.cjs')
   const { analyzeNormalization, stateFingerprint } = require('./normalization-analysis.cjs')
   const positions = membershipHistoryPositions(previousState, nextState, membershipDay)
   // Both snapshots are examined synchronously. Reuse the sorted JSON of their
   // shared records only for this call; later mutations still require a fresh hash.
-  const memo = positions ? new WeakMap() : undefined
+  const memo = new WeakMap()
   const hashState = state => stateFingerprint(state, memo)
   // A revision alone is insufficient after a rollback or a concurrent write.
   const reusePrevious = previousCandidate && previousCandidate.analysis.revision === previousState.revision &&
@@ -382,17 +384,27 @@ function prepareNormalizedStateWrite(previousState, nextState, previousCandidate
     const next = membershipCandidate(nextState, membershipDay, positions, analyzeNormalization(nextState, hashState))
     return { previous, next, changes: prepareTableChanges(previous, next) }
   }
-  const previous = reusePrevious && !previousCandidate.membershipDay ? previousCandidate : buildShadowCandidate(previousState)
-  const referencesUnchanged = ['roles', 'employees', 'customers', 'services', 'vehicles', 'reviews']
-    .every(name => isDeepStrictEqual(previousState[name], nextState[name]))
-  const next = buildShadowCandidate(nextState, referencesUnchanged ? previous.tables : undefined)
+  const referenceNames = ['roles', 'employees', 'customers', 'services', 'vehicles', 'reviews']
+  const referencesUnchanged = referenceNames.every(name => isDeepStrictEqual(previousState[name], nextState[name]))
+  // The write path consumes only table differences. If all reference rows
+  // match, don't build two copies of the customer catalog just to discard it.
+  // Keep full validation, evidence for jobs and both exact state fingerprints.
+  const omit = deltaOnly && referencesUnchanged
+  const project = (state, references) => {
+    const result = buildShadowCandidate(state, references, analyzeNormalization(state, hashState))
+    if (omit) result.omittedReferences = true
+    return result
+  }
+  const previous = reusePrevious && !previousCandidate.membershipDay && Boolean(previousCandidate.omittedReferences) === omit
+    ? previousCandidate : project(previousState, omit ? {} : undefined)
+  const next = project(nextState, referencesUnchanged ? previous.tables : undefined)
   // Compute dependency-ordered differences before the caller acquires the
   // revision lock. Fingerprints and the database conflict checks remain exact.
   return { previous, next, changes: prepareTableChanges(previous, next) }
 }
 
 async function synchronizeNormalizedStateInTransaction(sql, previousState, nextState, prepared, membershipDay) {
-  const projection = prepared || prepareNormalizedStateWrite(previousState, nextState, null, membershipDay)
+  const projection = prepared || prepareNormalizedStateWrite(previousState, nextState, null, membershipDay, { deltaOnly: true })
   const { previous, next } = projection
   const changes = projection.changes || prepareTableChanges(previous, next)
   const syncCredentials = () => normalizedCredentialsUnchanged(previousState, nextState)

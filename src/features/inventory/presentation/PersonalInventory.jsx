@@ -81,7 +81,7 @@ function ConfirmedReturns({ movements, products, locationId }) {
 }
 
 export default function PersonalInventory({ mode = 'stock', user, focusedServiceId = '' }) {
-  const { inventory, loading, error, refresh, command } = useInventory(true, focusedServiceId)
+  const { inventory, loading, error, refresh, command } = useInventory(true, focusedServiceId, mode === 'returns' && !focusedServiceId ? 'receipts' : 'balances')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState(null)
   const [serviceId, setServiceId] = useState('')

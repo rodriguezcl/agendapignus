@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
 import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
@@ -53,7 +54,29 @@ export function Movements({ inventory, products, locations }) {
   const [filter, setFilter] = useState(''), [pageSize, setPageSize] = useState(50)
   const query = normalizeSearchText(filter)
   const services = new Map(inventory.services.map(row => [String(row.id), serviceLabel(row)]))
-  const rows = inventory.movements.map(row => {
+  const [ledger, setLedger] = useState(null)
+  const [retry, setRetry] = useState(0)
+  const current = ledger?.inventory === inventory ? ledger : null
+  const entries = current?.items || []
+  // Load more on demand. A text search must also cover older pages.
+  const needed = !current || (current.more && (query || pageSize > entries.length))
+  useEffect(() => {
+    if (!needed || current?.error) return
+    const controller = new AbortController()
+    const last = current?.items.at(-1)
+    const cursor = last ? '&' + new URLSearchParams({ beforeAt: last.at, beforeId: last.id }) : ''
+    requestJson('/api/inventory?view=ledger' + cursor, { signal: controller.signal, cache: 'no-store' })
+      .then(result => {
+        if (controller.signal.aborted) return
+        if (!Array.isArray(result.movements) || (result.more && !result.movements.length)) throw new Error('No se pudo leer el historial de movimientos.')
+        setLedger({ inventory, items: [...(current?.items || []), ...result.movements], more: result.more })
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setLedger({ inventory, items: current?.items || [], error: error.message })
+      })
+    return () => controller.abort()
+  }, [needed, current, inventory, retry])
+  const rows = entries.map(row => {
     const product = products.get(row.productId)
     const from = row.fromName || locations.get(row.fromId)?.name || row.fromId || ''
     const to = row.toName || locations.get(row.toId)?.name || row.toId || ''
@@ -66,14 +89,16 @@ export function Movements({ inventory, products, locations }) {
   return <section className="inventory-panel" aria-label="Historial de movimientos">
     <div className="inventory-toolbar"><label>Buscar movimiento<input type="search" value={filter}
       placeholder="Producto, persona, ubicación o servicio" onChange={event => { setFilter(event.target.value); setPageSize(50) }} /></label></div>
+    {current?.error && <p role="alert">{current.error} <button type="button" title="Reintentar la carga de movimientos" className="secondary" onClick={() => { setLedger(null); setRetry(v => v + 1) }}>Reintentar</button></p>}
+    {needed && <p role="status">Cargando movimientos…</p>}
     {rows.length ? <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr>
       <th>Fecha y hora</th><th>Movimiento</th><th>Producto</th><th>Cantidad</th><th>Desde / hacia</th><th>Registrado por</th>
     </tr></thead><tbody>{rows.slice(0, pageSize).map(({ row, product, from, to, service, label }) => <tr key={row.id}>
       <td>{momentLabel(row.at)}</td><td><strong>{label}</strong>{service && <small>{service}</small>}</td>
       <td>{product ? <ProductCell product={product} id={row.productId} /> : '—'}</td><td>{row.productId ? row.quantity : '—'}</td>
       <td>{[from, to].filter(Boolean).join(' → ') || '—'}</td><td>{row.actorName}</td>
-    </tr>)}</tbody></table></div> : <p className="inventory-empty">{filter ? 'No se encontraron movimientos con esa búsqueda.' : 'Todavía no hay movimientos registrados.'}</p>}
-    {rows.length > pageSize && <button className="secondary" type="button" onClick={() => setPageSize(pageSize + 50)}>Ver más movimientos</button>}
+    </tr>)}</tbody></table></div> : !needed && !current?.error && <p className="inventory-empty">{filter ? 'No se encontraron movimientos con esa búsqueda.' : 'Todavía no hay movimientos registrados.'}</p>}
+    {(rows.length > pageSize || (!query && current?.more && !needed)) && <button className="secondary" type="button" onClick={() => setPageSize(pageSize + 50)}>Ver más movimientos</button>}
   </section>
 }
 

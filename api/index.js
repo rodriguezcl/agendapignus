@@ -421,7 +421,7 @@ async function handleLogin(req, res, sql) {
   })
   res.setHeader('Set-Cookie', `pignus_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${sessionIdleTimeoutMs / 1000}`)
   if (includeState === false) return send(res, 200, { user })
-  return send(res, 200, { user, state: visibleStateForUser(await readState(sql), user) })
+  return send(res, 200, { user, state: visibleStateForUser(await saveSnapshots.forRequest(sql), user) })
 }
 
 function parsePasswordResetRequests(value) {
@@ -605,7 +605,7 @@ async function handleSaveState(req, res, sql, user) {
       let prepared
       if (normalizedSnapshot || await require('./_lib/operational-storage.cjs').normalizedShadowIsPrepared(transaction)) {
         if (!unchangedJourneys) prepareServiceJourneys(next, current)
-        prepared = require('./_lib/normalized-state-repository.cjs').prepareNormalizedStateWrite(current, { ...next, revision: nextRevision }, recentNormalizedProjection, membershipDay)
+        prepared = require('./_lib/normalized-state-repository.cjs').prepareNormalizedStateWrite(current, { ...next, revision: nextRevision }, recentNormalizedProjection, membershipDay, { deltaOnly: true })
         recentNormalizedProjection = prepared.next
       }
       timing.mark('prepare_projection')
@@ -1405,7 +1405,7 @@ async function handleNativeRegistration(req,res,sql,user=null,sales=false) {
   try {
     http.headers(req,res)
     const result=await require(sales?'./_lib/sales-booking.cjs':'./_lib/native-registration.cjs').handle({connection:sql,kind:'sql',user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams),publicRequest:!user,ip:req.headers['x-forwarded-for']?.split(',')[0]||req.socket?.remoteAddress,formState:{
-      read:(tx,summary)=>summary ? require('./_lib/registration-read-state.cjs').readRegistrationState(tx,user) : readState(tx),
+      read:(tx,summary,form)=>summary||form ? require('./_lib/registration-read-state.cjs').readRegistrationState(tx,user,form) : saveSnapshots.read(tx),
       load:async tx=>{await tx`insert into pignus_preferences (key,value) values ('state_revision','0') on conflict do nothing`;await tx`select value from pignus_preferences where key='state_revision' for update`;return readState(tx)},
       save:async(tx,current,next,event)=>{
         await persistStateCollections(tx,current,next,Number(current.revision||0)+1)
@@ -1514,8 +1514,8 @@ module.exports = async function handler(req, res) {
         }
         const { inventoryRequest } = require('./_lib/inventory.cjs')
         const result = await inventoryRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
-          readState: (tx = sql) => readState(tx), readNoticeState, serviceId: query.get('service') || undefined,
-          view: query.get('view') || undefined, installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
+          readState: (tx = sql) => saveSnapshots.read(tx), readNoticeState, serviceId: query.get('service') || undefined,
+          beforeAt: query.get('beforeAt'), beforeId: query.get('beforeId'), view: query.get('view') || undefined, installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
           notice: query.get('notice') === '1', input: req.method === 'POST' ? requestBody(req) : undefined })
         return send(res, 200, result)
       } catch (error) {
@@ -1588,7 +1588,14 @@ module.exports = async function handler(req, res) {
       try { return await require('./_lib/attachments.cjs').handleAttachments({ req, res, body: req.method === 'POST' ? requestBody(req) : null, user: session.user, scope, entityId, attachmentId, entity, state: isGranular(session.user) ? await readState(sql) : undefined, store: require('./_lib/attachment-store.cjs').postgresAttachmentStore(sql) }) } catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo completar la operación de adjuntos.' }) }
     }
     if (req.method === 'GET' && route === '/auth/session-status') {
-      return send(res, 200, { active: true, expiresAt: session.expiresAt.toISOString(), sessionUser: session.user })
+      let revision
+      if (req.query?.revision === '1') {
+        try {
+          await processExpiredMonthlyMeetings(sql)
+          revision = await readRevision(sql)
+        } catch { /* Client can still check the revision independently. */ }
+      }
+      return send(res, 200, { active: true, expiresAt: session.expiresAt.toISOString(), sessionUser: session.user, revision })
     }
     if (req.method === 'POST' && route === '/auth/activity') {
       const sessionIdleTimeoutMs = sessionIdleTimeoutFor(session.user)
@@ -1625,7 +1632,7 @@ module.exports = async function handler(req, res) {
       const technical = !isGranular(session.user) && session.user.roleCode === 'technician'
       const read = technical
         ? () => readApplicationTechnicianState(sql, session.user.id, new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()))
-        : () => saveSnapshots.read(sql)
+        : () => saveSnapshots.forRequest(sql)
       const snapshot = read()
       const maintenance = processExpiredMonthlyMeetings(sql, async () => {
         const state = await snapshot
@@ -1756,7 +1763,7 @@ module.exports = async function handler(req, res) {
     if (route === '/tickets' || route.startsWith('/tickets/')) {
       const { ticketRequest, ticketError, attachmentHeaders } = require('./_lib/tickets-http.cjs')
       try {
-        const result = await ticketRequest({ connection: sql, kind: 'sql', user: session.user, state: () => readState(sql), method: req.method, route, query: req.query, input: requestBody(req), formState: {
+        const result = await ticketRequest({ connection: sql, kind: 'sql', user: session.user, state: () => saveSnapshots.forRequest(sql), method: req.method, route, query: req.query, input: requestBody(req), formState: {
           load: async tx => { await tx`select value from pignus_preferences where key = 'state_revision' for update`; return readState(tx) },
           save: async (tx, current, next, before, after) => {
             await persistStateCollections(tx,current,next,Number(current.revision||0)+1)
@@ -1770,7 +1777,7 @@ module.exports = async function handler(req, res) {
     if (['GET', 'POST'].includes(req.method) && route === '/followups') return send(res, 410, { error: 'Los seguimientos se gestionan desde Tickets. Actualizá la plataforma.' })
     if (['GET', 'POST'].includes(req.method) && route === '/collections/manage') return await handleCollectionManagement(req, res, sql, session.user)
     if (['GET','POST'].includes(req.method) && route === '/customers/experience-mail') {
-      try { return send(res, 200, await require('./_lib/installation-experience-http.cjs').experienceRequest({connection:sql,kind:'sql',state:await readState(sql),user:session.user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams)})) }
+      try { return send(res, 200, await require('./_lib/installation-experience-http.cjs').experienceRequest({connection:sql,kind:'sql',loadState:()=>saveSnapshots.forRequest(sql),user:session.user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams)})) }
       catch(error) { return send(res,error.statusCode||500,{error:error.statusCode?error.message:'No se pudo consultar el correo de experiencia.'}) }
     }
     if (route === '/customers/alarm-zone-profile') {

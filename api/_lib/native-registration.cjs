@@ -26,8 +26,31 @@ function unseal(value,context,env) {
 }
 const isInstallation=record=>[record?.service,record?.serviceType,...(record?.serviceTypes||[]).map(x=>x.name)].some(v=>/instalacion de alarmas?/.test(String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()))
 const keyFor=record=>record.serviceJourney?.id?`journey:${record.serviceJourney.id}`:`service:${record.id}`
-function recordsFor(form,state) {const anchor=(state.history||[]).find(r=>String(r.id)===form.service_id),journey=anchor?.serviceJourney?.id;return (state.history||[]).filter(r=>keyFor(r)===form.id || String(r.id)===form.service_id || journey&&r.serviceJourney?.id===journey)}
-function currentRecord(form,state) {return recordsFor(form,state).filter(r=>r.status!=='Cancelado').sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)))[0]}
+// Request-scoped indexes preserve original history order, including linked visits.
+function indexForms(state) {
+  const byId=new Map(), byKey=new Map(), order=new Map()
+  for (const [i,r] of (state.history||[]).entries()) {
+    order.set(r,i)
+    if (!byId.has(String(r.id))) byId.set(String(r.id),r)
+    const k=keyFor(r)
+    if (!byKey.has(k)) byKey.set(k,[])
+    byKey.get(k).push(r)
+  }
+  const matches=new Map()
+  return {...state, formRecords(form) {
+    if (!matches.has(form)) {
+      const anchor=byId.get(form.service_id)
+      const group=byKey.get(form.id)||[]
+      const other=anchor ? byKey.get(keyFor(anchor)) : null
+      const visits=!other||other===group ? group : [...group,...other].sort((a,b)=>order.get(a)-order.get(b))
+      const current=visits.filter(r=>r.status!=='Cancelado').sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)))[0]
+      matches.set(form,{visits,current})
+    }
+    return matches.get(form)
+  }}
+}
+function recordsFor(form,state) {return (state.formRecords?state:indexForms(state)).formRecords(form).visits}
+function currentRecord(form,state) {return (state.formRecords?state:indexForms(state)).formRecords(form).current}
 function visible(form,state,user) {const record=currentRecord(form,state)||recordsFor(form,state)[0],customer=record&&access.customerForRecord(record,state);return Boolean(policy.can(user,'registration.read')&&record&&access.serviceInReadScope(record,user,state)&&(!customer||access.customerReadable(customer,user,state)))}
 const ready=new WeakMap()
 const schema=[
@@ -48,9 +71,16 @@ function createStore({sql,db,env=process.env}) {
   }
   const get=async id=>(await query(`SELECT * FROM ${TABLE} WHERE id=?`,[id]))[0]
   const response=async(row,version=row.version)=>{const result=(await query(`SELECT * FROM ${RESPONSES} WHERE form_id=? AND version=?`,[row.id,version]))[0];return result?{...result,values:unseal(result.encrypted,`${row.id}:${version}`,env)}:null}
+  const links=()=>query(`SELECT id,service_id,status,token_secret FROM ${TABLE} ORDER BY updated_at DESC`)
   const list=(summary=false)=>query(`SELECT ${summary?'id, service_id, kind, status, version, reviewed_version, updated_at':'*'} FROM ${TABLE} ORDER BY updated_at DESC`)
   async function create(record,kind,actor={},state) {
-    const id=keyFor(record),existing=await get(id)||(state&&(await list()).find(row=>recordsFor(row,state).some(r=>String(r.id)===String(record.id))));if(existing)return existing
+    const id=keyFor(record),existing=await get(id)
+    if(existing)return existing
+    if(state) {
+      const indexed=indexForms(state)
+      const linked=(await list(true)).find(row=>recordsFor(row,indexed).some(r=>String(r.id)===String(record.id)))
+      if(linked)return get(linked.id)
+    }
     if(!isInstallation(record)||!contracts.texts[kind])fail('Elegí una instalación de alarma y su formulario.')
     const token=crypto.randomBytes(32).toString('base64url'),now=new Date().toISOString()
     await query(`INSERT INTO ${TABLE} (id,service_id,kind,token_hash,token_secret,status,updated_at,events) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,[id,String(record.id),kind,hash(token),seal(token,`${id}:link`,env),'open',now,JSON.stringify([{at:now,action:'created',by:actor.name||actor.id||'Agenda'}])])
@@ -62,7 +92,7 @@ function createStore({sql,db,env=process.env}) {
     if(row.attempts>80)fail('Demasiados intentos. Esperá unos minutos y volvé a intentar.',429)
     await query('DELETE FROM pignus_registration_limits WHERE bucket<?',[String(Number(bucket)-6)])
   }
-  return {query,ensure,get,list,response,create,rateLimit,env}
+  return {query,ensure,get,list,links,response,create,rateLimit,env}
 }
 async function autoCreate(previous,next,connection,kind) {
   // No historical backfill or new links on unrelated edits. Old services can
@@ -76,6 +106,7 @@ async function autoCreate(previous,next,connection,kind) {
 }
 async function notices(connection,kind,state,user,transactionQuery) {
   if(!policy.can(user,'notifications.registration'))return []
+  if(!state.formRecords)state=indexForms(state)
   const store=createStore({[kind]:connection})
   // handle() already checked the schema on the pool before opening its transaction.
   if(!transactionQuery)await store.ensure()
@@ -97,15 +128,16 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
   const inbox=method==='GET'&&(query.list==='1'||Boolean(query.legacyId))
   if(inbox&&query.notices!=='1'&&!policy.can(user,'forms.view'))fail('No tenés permiso para consultar la bandeja de formularios.',403)
   return tickets.transaction(async q=>{
-    if(method==='GET'&&kind==='sql')await q('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-    const state=method==='GET'&&formState.read
-      ? await formState.read(q.connection, inbox||query.notices==='1')
-      : await formState.load(q.connection)
+    const reading=method==='GET'||(publicRequest&&input.action==='read')
+    if (reading && formState.read && kind === 'sql')await q('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
     const store=createStore({[kind]:q.connection})
+    // A submit must still take the write lock before checking version and token.
+    let state=reading&&formState.read ? null : await formState.load(q.connection)
     if(publicRequest) {
       if(!/^[A-Za-z0-9_-]{43}$/.test(input.token||''))fail('Este enlace no está disponible. Solicitá uno nuevo a Pignus.',404)
       const [row]=await store.query(`SELECT * FROM ${TABLE} WHERE token_hash=?`,[hash(input.token)])
       if(!row)fail('Este enlace fue reemplazado o no está disponible. Solicitá el enlace vigente.',404)
+      if(!state)state=await formState.read(q.connection, false, row)
       const record=currentRecord(row,state)
       if(!record||!isInstallation(record))fail('La instalación fue cancelada o ya no admite este formulario. Contactá a Pignus.',410)
       if(row.status==='submitted')return {submitted:true}
@@ -127,6 +159,8 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       await require('./installation-experience-store.cjs').createExperienceStore({[kind]:q.connection}).enqueue(state,next)
       return {submitted:true}
     }
+    if(!state)state=indexForms(await formState.read(q.connection, inbox||query.notices==='1'))
+    else if(method==='GET')state=indexForms(state)
     if(method==='GET'&&query.notices==='1')return {items:await notices(q.connection,kind,state,user,q)}
     if(method==='GET'&&!query.id&&!query.serviceId&&!query.customerId&&!query.legacyId&&query.list!=='1')fail('Seleccioná un servicio o una cuenta.')
     if(inbox) {
@@ -158,7 +192,8 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       const total=filtered.length,pageSize=20,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(query.page)||1)))
       return {items:filtered.slice((page-1)*pageSize,page*pageSize),counts,total,page,pages,pageSize}
     }
-    let rows=(await store.list()).filter(row=>visible(row,state,user))
+    const candidates=method==='POST'?[]:query.id?[await store.get(query.id)].filter(Boolean):await store.list()
+    let rows=candidates.filter(row=>visible(row,state,user))
     if(query.customerId)rows=rows.filter(row=>recordsFor(row,state).some(r=>String(access.customerForRecord(r,state)?.customerId)===String(query.customerId)))
     if(query.serviceId)rows=rows.filter(row=>recordsFor(row,state).some(r=>String(r.id)===String(query.serviceId)))
     if(query.id)rows=rows.filter(row=>row.id===query.id)
@@ -201,8 +236,12 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
     return {items:await Promise.all(rows.map(async row=>{
       const record=currentRecord(row,state)||recordsFor(row,state)[0],revisions=[]
       let previous={}
+      const answers=row.version ? await store.query(`SELECT version,submitted_at,terms_version,encrypted FROM ${RESPONSES} WHERE form_id=? AND version<=? ORDER BY version`,[row.id,row.version]) : []
       for(let version=1;version<=row.version;version++) {
-        const answer=await store.response(row,version),values={...answer.values}
+        const answer=answers[version-1]
+        if(Number(answer?.version)!==version)fail('Falta una revisión del formulario.',503)
+        answer.values=unseal(answer.encrypted,`${row.id}:${version}`)
+        const values={...answer.values}
         const changed=version===1?[]:Object.keys(values).filter(key=>values[key]!==previous[key])
         previous=answer.values
         for(const key of secrets)if(values[key])values[key]=['cardNumber','cbu'].includes(key)?`•••• ${values[key].slice(-4)}`:'••••'
@@ -213,4 +252,4 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
     }))}
   })
 }
-module.exports={createStore,handle,autoCreate,notices,isInstallation,keyFor,visible,seal,unseal}
+module.exports={indexForms,createStore,handle,autoCreate,notices,isInstallation,keyFor,visible,seal,unseal}

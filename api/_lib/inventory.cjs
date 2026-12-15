@@ -152,7 +152,7 @@ function output(store, ctx, catalog, movements, serviceId) {
     kits, receipts: canManage ? store.receipts : [], candidates: { people: canManage ? [...people.values()] : [], vehicles: canManage ? [...vehicles.values()] : [] }, services, products }
 }
 
-async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, input, serviceId, installedFor, installedId, view, notice = false, now = new Date() }) {
+async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, input, serviceId, installedFor, installedId, view, beforeAt, beforeId, notice = false, now = new Date() }) {
   const pg = kind === 'sql'
   const canManage = user && domain.admin(user)
   if (!user?.id || !domain.eligible(user) || user.roleCode === 'inactive' || user.status === 'Inactivo') {
@@ -196,8 +196,20 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
   const at = now.toISOString()
   const actor = String(user.id)
   const own = 'person:' + actor
-  const queryMovements = 'SELECT data FROM ' + movementTable + (canManage ? '' : ' WHERE source=? OR destination=?') + ' ORDER BY created_at DESC,id'
-  const moveArgs = canManage ? [] : [own, own]
+  if (view === 'ledger') {
+    if (!canManage || method !== 'GET') domain.fail('Solo Administración puede consultar movimientos.', 403)
+    const cursor = beforeAt && beforeId ? [beforeAt, beforeAt, beforeId] : []
+    const statement = 'SELECT data FROM ' + movementTable +
+      (cursor.length ? ' WHERE (created_at < ? OR (created_at = ? AND id > ?))' : '') +
+      ' ORDER BY created_at DESC,id LIMIT 101'
+    const rows = pg ? await connection.unsafe(sqlParameters(statement), cursor) : connection.prepare(statement).all(...cursor)
+    return { movements: decode(rows.slice(0, 100)), more: rows.length > 100 }
+  }
+  const skipLedger = view === 'balances'
+  const queryMovements = 'SELECT data FROM ' + movementTable +
+    (view === 'receipts' ? " WHERE source=? AND " + (pg ? "data::jsonb->>'type'" : "json_extract(data,'$.type')") + "='confirmReturn'" :
+      canManage ? '' : ' WHERE source=? OR destination=?') + ' ORDER BY created_at DESC,id'
+  const moveArgs = view === 'receipts' ? [own] : canManage ? [] : [own, own]
   const needsOrder = method === 'POST' && input.type === 'receive' && Boolean(input.orderId)
   const hash = method === 'POST' ? digest(input) : ''
   const apply = (ctx, stateRows, commandRows, catalog, orders) => {
@@ -225,7 +237,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
         const statement = connection.prepare(saveMovement)
         for (const row of movements) statement.run(...args(row))
       }
-      const ledger = decode(connection.prepare(queryMovements).all(...moveArgs))
+      const ledger = skipLedger ? [] : decode(connection.prepare(queryMovements).all(...moveArgs))
       connection.exec('COMMIT')
       return output(store, ctx, catalog, ledger, serviceId)
     } catch (error) {
@@ -244,9 +256,13 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
     if (method === 'POST' && !commands.length) {
       await tx.unsafe(sqlParameters(saveCommand), [actor, input.commandId, hash])
       await tx.unsafe(sqlParameters(saveState), [JSON.stringify(store)])
-      for (const row of movements) await tx.unsafe(sqlParameters(saveMovement), args(row))
+      for (let i = 0; i < movements.length; i += 250) {
+        const batch = movements.slice(i, i + 250)
+        const insert = saveMovement + ',(?,?,?,?,?)'.repeat(batch.length - 1)
+        await tx.unsafe(sqlParameters(insert), batch.flatMap(args))
+      }
     }
-    return output(store, ctx, catalog, decode(await tx.unsafe(sqlParameters(queryMovements), moveArgs)), serviceId)
+    return output(store, ctx, catalog, skipLedger ? [] : decode(await tx.unsafe(sqlParameters(queryMovements), moveArgs)), serviceId)
   })
 }
 module.exports = { inventoryRequest, inventoryServiceCoverage, inventoryProductPhotoAllowed }

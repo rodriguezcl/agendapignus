@@ -1197,6 +1197,7 @@ export default function App() {
       }
     }
   }, [databaseReady, authUser, isReadOnly, serializedStateSnapshot, saveHydrationVersion])
+  const onSessionRevision = useRef(null)
   useEffect(() => {
     // Sincronización ligera de todos los módulos. Evita que dos sesiones abiertas
     // muestren indicadores, historial o agenda de revisiones diferentes.
@@ -1258,7 +1259,13 @@ export default function App() {
       if (document.visibilityState !== 'hidden') void refreshRemoteState()
     }
     void refreshRemoteState()
-    const timer = window.setInterval(refreshWhenVisible, 5000)
+    // The session heartbeat already runs every five seconds for office roles.
+    // Keep the independent cadence for technical users and explicit link events.
+    onSessionRevision.current = revision => {
+      if (revision == null || Number(revision) !== Number(stateRevisionRef.current) || remoteConflictRevisionRef.current != null) refreshWhenVisible()
+      else remoteCheckStatus.recovered()
+    }
+    const timer = authUser.roleCode === 'technician' ? window.setInterval(refreshWhenVisible, 5000) : null
     window.addEventListener('focus', refreshWhenVisible)
     window.addEventListener('pageshow', refreshWhenVisible)
     window.addEventListener('agenda-form-linked', refreshWhenVisible)
@@ -1266,6 +1273,7 @@ export default function App() {
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
       stopped = true
+      onSessionRevision.current = null
       window.clearInterval(timer)
       window.removeEventListener('focus', refreshWhenVisible)
       window.removeEventListener('pageshow', refreshWhenVisible)
@@ -1492,6 +1500,7 @@ export default function App() {
     enabled: Boolean(authUser),
     idleTimeoutMs: authUser?.roleCode === 'technician' ? TECHNICIAN_SESSION_IDLE_TIMEOUT_MS : SESSION_IDLE_TIMEOUT_MS,
     statusIntervalMs: authUser?.roleCode === 'technician' ? TECHNICIAN_SESSION_STATUS_INTERVAL_MS : SESSION_STATUS_INTERVAL_MS,
+    onRevision: authUser?.roleCode === 'technician' ? undefined : revision => onSessionRevision.current?.(revision),
     onInvalidated: endInvalidatedSession,
     onSessionUser: incoming => setAuthUser(current => current === authUser ? reconcileSessionUser(current, incoming) : current),
     onIdle: async () => {

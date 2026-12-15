@@ -10,15 +10,15 @@ function visible(row,state,user) {
   return Boolean(record && customer && access.customerReadable(customer,user,state) && access.serviceInReadScope(record,user,state))
 }
 const present=row=>({kind:row.payload.kind||'experience',id:row.id,recordId:row.service_id,customerId:row.customer_id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,sentAt:row.sent_at,sender:row.sender,attempts:row.attempts,error:row.last_error?.message||'',client:row.payload.client,account:row.payload.account,recipient:row.payload.recipient,phone:row.payload.phone,manualContact:row.payload.manualContact===true,technicians:row.payload.technicians,serviceType:row.payload.serviceType || (row.payload.kind==='registration'?'':'Instalación de alarma'),scheduledAt:row.payload.scheduledAt,omissionReason:row.payload.omissionReason,cancelledNotice:row.payload.cancelledNotice===true,history:row.history})
-async function experienceRequest({connection,kind,state,user,method,input={},query={}}) {
+async function experienceRequest({connection,kind,state,loadState,user,method,input={},query={}}) {
   if(!can(user,'accounts.view') || !can(user,'records.contact'))fail('No tenés acceso a los correos de esta cuenta.')
   await require('./tickets-http.cjs').storeFor(connection,kind).ensure()
   const store=require('./installation-experience-store.cjs').createExperienceStore({[kind]:connection});await store.ensure()
   const channel=require('./ticket-mail-channel.cjs').createMailChannelStore({[kind]:connection})
-  const configured=await channel.get()
   let active=false
   try {const runtime=await channel.runtime();active=runtime.enabled===true&&runtime.mode==='live'}catch{/* Report the paused channel without exposing credential errors. */}
   if(method==='POST') {
+    state ??= await loadState()
     if(!can(user,'customers.experience.manage'))fail('No tenés permiso para gestionar estos correos.')
     if(String(input.id||'').startsWith('whatsapp:')) {
       const whatsapp=require('./appointment-whatsapp.cjs'), whatsappStore=whatsapp.createStore({[kind]:connection})
@@ -43,6 +43,7 @@ async function experienceRequest({connection,kind,state,user,method,input={},que
     }
     if(!['needs_email','failed'].includes(row.status))fail('Este envío no admite reenviarse. Revisá su estado.',409)
     const email=emailAddress(input.email)
+    const configured=await channel.get()
     if(!email || email===emailAddress(configured.settings?.address))fail('Ingresá un correo válido del cliente, distinto al remitente.',400)
     return {item:present(await store.recipient(row,email,user)),active}
   }
@@ -52,13 +53,17 @@ async function experienceRequest({connection,kind,state,user,method,input={},que
   const whatsappActive=whatsapp.configuration().enabled
   const whatsappExperienceActive=whatsapp.configuration(process.env,'experience').enabled
   const rowActive=row=>row.channel==='whatsapp'?whatsapp.configuration(process.env,row.payload.kind,row.payload.installationType).enabled:active
-  let rows=[...(await store.list()).map(row=>({...row,channel:'email'})),...(await whatsappStore.list()).map(row=>({...row,id:`whatsapp:${row.id}`,channel:'whatsapp'}))].filter(row=>visible(row,state,user))
+  const notices=query.notices==='1'
+  if(notices&&!can(user,'notifications.experience'))return {items:[],active}
+  const [mail,phone]=await Promise.all([store.list({notices}),whatsappStore.list({notices})])
+  let rows=[...mail.map(row=>({...row,channel:'email'})),...phone.map(row=>({...row,id:`whatsapp:${row.id}`,channel:'whatsapp'}))]
+  if(notices)rows=rows.filter(row=>!['queued','retry'].includes(row.status)||!rowActive(row))
+  if(rows.length) {
+    state ??= await loadState()
+    rows=rows.filter(row=>visible(row,state,user))
+  }
   if(query.customerId)rows=rows.filter(row=>String(access.customerForRecord(recordForNotice(row,state),state)?.customerId)===String(query.customerId))
   if(query.id)rows=rows.filter(row=>row.id===query.id)
-  if(query.notices==='1') {
-    if(!can(user,'notifications.experience'))return {items:[],active}
-    rows=rows.filter(row=>['needs_email','needs_phone','failed','uncertain','draft','needs_action'].includes(row.status) || !rowActive(row) && ['queued','retry'].includes(row.status))
-  }
   return {items:rows.map(row=>({...(row.channel==='whatsapp'?whatsapp.present({...row,id:row.id.slice('whatsapp:'.length)}):present(row)),active:rowActive(row)})).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),active,whatsappActive,whatsappExperienceActive}
 }
 module.exports={visible,present,experienceRequest}

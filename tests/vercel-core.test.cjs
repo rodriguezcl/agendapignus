@@ -191,7 +191,7 @@ test('el acceso reutiliza el estado del login y recupera por F5 con una verifica
   assert.match(source, /if \(initialState\) \{[\s\S]*?applyRemoteState\(initialState\)[\s\S]*?return/)
   assert.doesNotMatch(source, /discardDailyAgenda/)
   assert.doesNotMatch(source.slice(source.indexOf('const logout = async'), source.indexOf('const requestLogout')), /\/api\/agenda\/daily\/clear/)
-  assert.match(api, /state: visibleStateForUser\(await readState\(sql\), user\)/)
+  assert.match(api, /state: visibleStateForUser\(await saveSnapshots\.forRequest\(sql\), user\)/)
   assert.match(server, /state: readStateForUser\(user\)/)
   assert.match(api, /route === '\/auth\/session'[\s\S]*?send\(res, 200, \{ user: session\.user \}\)/)
   assert.match(server, /url\.pathname === '\/api\/auth\/session'[\s\S]*?send\(res, 200, \{ user \}\)/)
@@ -755,8 +755,8 @@ test('el repositorio normalizado reconstruye el estado en una sola consulta', ()
   const reader = source.slice(source.indexOf('async function readNormalizedState'), source.indexOf('const TABLE_KEYS'))
 
   assert.equal((reader.match(/await queryRows\(/g) || []).length, 1)
-  assert.match(reader, /jsonb_agg\(original_payload order by source_position\)/)
-  assert.match(reader, /jsonb_object_agg\(preference_key, preference_value\)/)
+  assert.match(reader, /json_agg\(original_payload order by source_position\)/)
+  assert.match(reader, /json_object_agg\(preference_key, preference_value\)/)
 })
 
 test('eliminar un equipo semanal deja una excepción persistente y limpia agenda e historial', () => {

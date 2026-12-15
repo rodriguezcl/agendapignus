@@ -107,10 +107,23 @@ async function handle({ connection, kind, user, method, input = {}, formState })
   if (method === 'POST' && input.action === 'locate') return require('./sales-geocoding.cjs').locateSalesAddress(input)
   const base = native.createStore({ [kind]: connection }); await base.ensure()
   return require('./tickets-http.cjs').storeFor(connection, kind).transaction(async q => {
-    const state = await formState.load(q.connection), store = native.createStore({ [kind]: q.connection })
+    const reading = method === 'GET' || input.action === 'slots'
+    if (reading && formState.read && kind === 'sql') await q('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+    const state = reading && formState.read ? await formState.read(q.connection, false) : await formState.load(q.connection)
+    const store = native.createStore({ [kind]: q.connection })
     const owns = r => r.salesBooking && (policy.roleCode(user) === 'administrator' || String(r.salesBooking.byId) === String(user.id))
+    let links
     async function projection(r) {
-      const form = (await store.list()).find(f => f.id === native.keyFor(r) || f.service_id === String(r.id))
+      // One ordered read for all reservations. Keep the first match by either key.
+      links ??= store.links().then(rows => {
+        const byForm = new Map(), byService = new Map()
+        rows.forEach((row, index) => {
+          if (!byForm.has(row.id)) byForm.set(row.id, index)
+          if (!byService.has(row.service_id)) byService.set(row.service_id, index)
+        })
+        return record => rows[Math.min(byForm.get(native.keyFor(record)) ?? Infinity, byService.get(String(record.id)) ?? Infinity)]
+      })
+      const form = (await links)(r)
       return { id: r.id, client: r.client, address: r.address, date: r.date, time: r.time, team: r.team, status: r.status, awaitingConfirmation: r.awaitingConfirmation, form: r.form, reviewLocation: r.salesBooking.reviewLocation, link: form && r.status !== 'Cancelado' && form.status !== 'submitted' ? `/alta#${native.unseal(form.token_secret, `${form.id}:link`)}` : '' }
     }
     if (method === 'GET') return {

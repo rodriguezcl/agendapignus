@@ -6,6 +6,7 @@ const { rememberNormalizedCredentials } = require('./normalized-credential-snaps
 // Password hashes are not cached: credential changes are read on every hit.
 function createSaveSnapshotCache({ readFresh = readApplicationState } = {}) {
   let cached = null
+  let filling = null
   function remember(state) {
     if (cached && Number(cached.revision) > Number(state.revision)) return
     cached = structuredClone(state)
@@ -13,7 +14,11 @@ function createSaveSnapshotCache({ readFresh = readApplicationState } = {}) {
   }
   return {
     remember,
-    async read(sql) {
+    // Only pool reads may wait for a concurrent cold load. Never queue a
+    // transaction behind another connection while it may be holding locks.
+    // Every waiter still verifies the active revisions and gets its own copy.
+    forRequest(sql) { return this.read(sql, true) },
+    async read(sql, poolRequest = false) {
       if (storageMode() !== 'persistent') cached = null
       if (cached) {
         const statement = `select
@@ -32,10 +37,20 @@ function createSaveSnapshotCache({ readFresh = readApplicationState } = {}) {
           return state
         }
       }
-      const state = await readFresh(sql)
-      if (preparedSnapshots.has(state)) remember(state)
-      else cached = null
-      return state
+      if (poolRequest && filling) {
+        try { await filling } catch { /* validate independently below */ }
+        return this.read(sql)
+      }
+      const pending = readFresh(sql)
+      if (poolRequest) filling = pending
+      try {
+        const state = await pending
+        if (preparedSnapshots.has(state)) remember(state)
+        else cached = null
+        return state
+      } finally {
+        if (poolRequest) filling = null
+      }
     }
   }
 }

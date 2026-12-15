@@ -16,7 +16,7 @@ export function useInventory(enabled = true, serviceId, view) {
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const query = new URLSearchParams()
   if (serviceId) query.set('service', serviceId)
-  if (view) query.set('view', view)
+  if (view || serviceId) query.set('view', view || 'balances')
   const endpoint = '/api/inventory' + (query.size ? '?' + query : '')
   const scope = JSON.stringify([actorId, endpoint])
   const current = enabled && read?.scope === scope ? read : null

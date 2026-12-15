@@ -22,7 +22,7 @@ function projection(normalized) {
 }
 const queries = [projection(false), projection(true)]
 
-async function readRegistrationState(tx, user) {
+async function readRegistrationState(tx, user, form) {
   // Technician visibility also depends on the daily agenda and vehicle controls.
   if (roleCode(user) === 'technician' || storageMode() === 'shadow-read') return readApplicationState(tx)
   let normalized = false
@@ -36,6 +36,21 @@ async function readRegistrationState(tx, user) {
       }
       normalized = control?.active_model === 'normalized'
     }
+  }
+  if (form) {
+    // The token was checked in this same repeatable-read transaction. Include
+    // every linked visit so cancellations and continuations retain their order.
+    const table = normalized ? 'normalized_shadow.history_evidence' : 'pignus_work_history'
+    const payload = normalized ? 'original_payload' : 'data'
+    const order = normalized ? 'source_position' : 'created_at,id'
+    const history = await tx.unsafe(`SELECT ${payload} AS record FROM ${table}
+      WHERE ${payload}->>'id'=$1
+        OR 'service:' || (${payload}->>'id')=$2
+        OR 'journey:' || (${payload}#>>'{serviceJourney,id}')=$2
+        OR ${payload}#>>'{serviceJourney,id}' = (SELECT ${payload}#>>'{serviceJourney,id}'
+          FROM ${table} WHERE ${payload}->>'id'=$1 LIMIT 1)
+      ORDER BY ${order}`, [form.service_id, form.id])
+    return { history: history.map(row => row.record) }
   }
   const [state] = await tx.unsafe(queries[Number(normalized)])
   return { history: state.history || [], customers: state.customers || [] }
