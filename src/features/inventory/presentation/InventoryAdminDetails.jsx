@@ -45,7 +45,7 @@ export function StockDetails({ product, inventory, employees = [], vehicles = []
           <td>{row.quantity}</td><td>{row.available}</td><td>{row.reserved - returnsAt(row)}</td>
           <td>{returnsAt(row)}</td></tr>)}</tbody>
       </table></div> : <p className="inventory-empty">{counted ? 'Sin existencias en las ubicaciones de Inventario.' : 'Este producto todavía no tiene un recuento inicial.'}</p>}
-      <div className="inventory-actions"><button type="button" className="secondary" onClick={onClose}>Cerrar</button></div>
+      <div className="inventory-actions"><button title="Cerrá el detalle del stock por ubicación." type="button" className="secondary" onClick={onClose}>Cerrar</button></div>
     </div>
   </EditorModal>
 }
@@ -98,7 +98,7 @@ export function Movements({ inventory, products, locations }) {
       <td>{product ? <ProductCell product={product} id={row.productId} /> : '—'}</td><td>{row.productId ? row.quantity : '—'}</td>
       <td>{[from, to].filter(Boolean).join(' → ') || '—'}</td><td>{row.actorName}</td>
     </tr>)}</tbody></table></div> : !needed && !current?.error && <p className="inventory-empty">{filter ? 'No se encontraron movimientos con esa búsqueda.' : 'Todavía no hay movimientos registrados.'}</p>}
-    {(rows.length > pageSize || (!query && current?.more && !needed)) && <button className="secondary" type="button" onClick={() => setPageSize(pageSize + 50)}>Ver más movimientos</button>}
+    {(rows.length > pageSize || (!query && current?.more && !needed)) && <button title="Cargá más movimientos del historial de inventario." className="secondary" type="button" onClick={() => setPageSize(pageSize + 50)}>Ver más movimientos</button>}
   </section>
 }
 
@@ -119,7 +119,7 @@ export function Returns({ inventory, products, locations, onReceive }) {
     {!sorted.length && <p className="inventory-empty">No hay devoluciones pendientes para este estado.</p>}
     {sorted.map(([id, lines]) => <section key={id} className="inventory-card">
       <header className="inventory-card-header"><div><small>{locationType[locations.get(id)?.type]}</small><h3>{locations.get(id)?.name || id}</h3></div>
-        <button type="button" className="secondary" onClick={() => onReceive(lines)}>Confirmar recepción</button></header>
+        <button title="Registrá la recepción de los materiales devueltos a Central." type="button" className="secondary" onClick={() => onReceive(lines)}>Confirmar recepción</button></header>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>Producto</th><th>Servicio</th>
         <th>Desde</th><th>Por devolver</th><th>Por confirmar</th></tr></thead>
         <tbody>{lines.map(line => <tr key={line.id}><td><ProductCell product={products.get(line.productId)} id={line.productId} /></td>

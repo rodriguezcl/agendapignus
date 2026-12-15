@@ -84,8 +84,8 @@ export default function NotificationCenter({ notifications = [], onSelect, userK
         <div className="notification-heading"><h2>Notificaciones</h2><p>{count} aviso{count === 1 ? '' : 's'} activo{count === 1 ? '' : 's'}</p></div>
         <div className="notification-header-actions">
           <button type="button" className="notification-sound-toggle" aria-label={sound.enabled ? 'Silenciar' : 'Activar sonido'} title={sound.enabled ? 'Sonido activado. Silenciar nuevos avisos.' : 'Activar sonido para nuevos avisos en este navegador.'} aria-pressed={sound.enabled} onClick={sound.toggle}><Icon name={sound.enabled ? 'volume' : 'muted'} size={18} /></button>
-          <button type="button" aria-label="Probar sonido" title="Probar sonido" disabled={!sound.enabled} onClick={sound.test}><Icon name="play" size={18} /></button>
-          <button type="button" className="notification-close" aria-label="Cerrar notificaciones" title="Cerrar notificaciones" onClick={() => close(true)}><Icon name="close" size={18} /></button>
+          <button type="button" aria-label="Probar sonido" title="Escuchá el sonido de las notificaciones." disabled={!sound.enabled} onClick={sound.test}><Icon name="play" size={18} /></button>
+          <button type="button" className="notification-close" aria-label="Cerrar notificaciones" title="Cerrá el panel de notificaciones de la campana." onClick={() => close(true)}><Icon name="close" size={18} /></button>
         </div>
       </header>
       {sound.message && <p className="notification-sound-message" role="status">{sound.message}</p>}

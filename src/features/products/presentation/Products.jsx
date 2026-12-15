@@ -66,8 +66,8 @@ function StatusDialog({ products, active, onSave, onClose }) {
         : 'Los productos dejarán de ofrecerse para nuevas cargas. Los equipos y materiales ya registrados se conservan.'}</p>
       {error && <p className="products-error" role="alert">{error}</p>}
       <div className="products-form-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancelar</button>
-        <button type="button" className={active ? 'primary' : 'danger-button'} disabled={busy} onClick={changeStatus}>
+        <button title="Cerrá la confirmación sin cambiar los productos." type="button" className="secondary" disabled={busy} onClick={onClose}>Cancelar</button>
+        <button title="Confirmá el nuevo estado de los productos seleccionados." type="button" className={active ? 'primary' : 'danger-button'} disabled={busy} onClick={changeStatus}>
           {busy ? 'Guardando…' : action}
         </button>
       </div>
@@ -83,9 +83,9 @@ function ProductsPagination({ total, page, size, onPage, onSize }) {
     </select> productos</label>
     <span className="pagination-summary" aria-live="polite">{(page - 1) * size + 1}–{Math.min(page * size, total)} de {total}</span>
     <div className="pagination-controls">
-      <button type="button" className="secondary" disabled={page === 1} onClick={() => onPage(page - 1)}>Anterior</button>
+      <button title="Mostrá la página anterior del catálogo." type="button" className="secondary" disabled={page === 1} onClick={() => onPage(page - 1)}>Anterior</button>
       <span>Página {page} de {last}</span>
-      <button type="button" className="secondary" disabled={page >= last} onClick={() => onPage(page + 1)}>Siguiente</button>
+      <button title="Mostrá la página siguiente del catálogo." type="button" className="secondary" disabled={page >= last} onClick={() => onPage(page + 1)}>Siguiente</button>
     </div>
   </nav>
 }
@@ -194,25 +194,25 @@ export default function Products({ inventoryStock, stockError, catalogRef, onSto
         <option value="all">Todos</option>
       </AlphabeticalSelect></label>
       {authorized && <div className="products-catalog-actions">
-        {onStockDetails && <button type="button" className="secondary" disabled={loading} onClick={() => openDialog('initial-barcodes')}>
+        {onStockDetails && <button title="Vinculá códigos de barras con productos del catálogo." type="button" className="secondary" disabled={loading} onClick={() => openDialog('initial-barcodes')}>
           <Icon name="camera" size={16} />Carga inicial de códigos
         </button>}
-        <button type="button" className="primary" disabled={loading} onClick={newProduct}><Icon name="plus" size={16} />Nuevo producto</button>
+        <button title="Abrí el formulario para cargar un producto." type="button" className="primary" disabled={loading} onClick={newProduct}><Icon name="plus" size={16} />Nuevo producto</button>
       </div>}
     </div>
     {error ? <div className="products-feedback"><p role="alert" className="products-error">{error.message || String(error)}</p>
-      <button type="button" className="secondary" onClick={() => refresh()} disabled={loading}>Volver a intentar</button>
+      <button title="Volvé a cargar los productos del catálogo." type="button" className="secondary" onClick={() => refresh()} disabled={loading}>Volver a intentar</button>
     </div> : loading ? <p role="status">Cargando productos…</p> : <>
       {notice && <p className={notice.error ? 'products-error' : 'products-notice'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
       {authorized && selected.length > 0 && <div className="products-selection" role="group" aria-label="Acciones para los productos seleccionados">
         <strong aria-live="polite">{selected.length === 1 ? '1 producto seleccionado' : `${selected.length} productos seleccionados`}</strong>
-        {toDeactivate.length > 0 && <button type="button" className="secondary" onClick={() => openStatus(toDeactivate, false)}>
+        {toDeactivate.length > 0 && <button title="Dá de baja los productos seleccionados." type="button" className="secondary" onClick={() => openStatus(toDeactivate, false)}>
           <Icon name="pause" size={16} />Dar de baja ({toDeactivate.length})
         </button>}
-        {toReactivate.length > 0 && <button type="button" className="secondary" onClick={() => openStatus(toReactivate, true)}>
+        {toReactivate.length > 0 && <button title="Reactivá los productos que seleccionaste." type="button" className="secondary" onClick={() => openStatus(toReactivate, true)}>
           <Icon name="play" size={16} />Reactivar ({toReactivate.length})
         </button>}
-        <button type="button" className="secondary" onClick={() => setSelectedIds(new Set())}>Limpiar selección</button>
+        <button title="Quitá la selección sin cambiar los productos." type="button" className="secondary" onClick={() => setSelectedIds(new Set())}>Limpiar selección</button>
       </div>}
       <div className="products-table-wrap" tabIndex={0} role="region" aria-label="Listado de productos">
         <table className="products-table">
@@ -228,19 +228,19 @@ export default function Products({ inventoryStock, stockError, catalogRef, onSto
             {authorized && <td className="products-select-cell"><input type="checkbox" aria-label={`Seleccionar ${product.brand} ${product.model}`}
               checked={selectedIds.has(product.id)} onChange={event => select([product.id], event.target.checked)} /></td>}
             <td className="products-code">{product.model}</td>
-            <td className="products-name"><button type="button" className="products-row-detail" onClick={() => openDialog('view', product)} aria-label={`Ver ficha de ${name} (${product.model})`}>
+            <td className="products-name"><button title="Consultá la ficha completa de este producto." type="button" className="products-row-detail" onClick={() => openDialog('view', product)} aria-label={`Ver ficha de ${name} (${product.model})`}>
               <ReferencePhoto image={product.image} model={product.model} caption={product.caption} />
               <strong>{name}</strong>
             </button></td>
             <td>{EQUIPMENT_CATEGORIES[product.category]}</td>
-            {onStockDetails && <td className="inventory-product-stock">{inventoryStock ? <button type="button"
+            {onStockDetails && <td className="inventory-product-stock">{inventoryStock ? <button title="Consultá las existencias de este producto por ubicación." type="button"
               aria-label={`Ver stock por ubicación de ${name}`} onClick={() => onStockDetails(product)}>
               {inventoryStock.has(product.id) ? <><strong>{inventoryStock.get(product.id).central} disponibles en Central</strong>
                 <small>{inventoryStock.get(product.id).total} en total</small></> : <small>Sin recuento inicial</small>}
             </button> : <small>{stockError ? 'Stock no disponible' : 'Consultando stock…'}</small>}</td>}
             <td><ProductState active={product.active} /></td>
             {authorized && <td><div className="row-actions products-row-actions">
-              <button type="button" title="Editar producto" aria-label={`Editar ${product.model}`} onClick={() => openDialog('edit', product)}><Icon name="edit" size={16} /></button>
+              <button type="button" title="Abrí el editor de datos y foto de este producto." aria-label={`Editar ${product.model}`} onClick={() => openDialog('edit', product)}><Icon name="edit" size={16} /></button>
               <button type="button" title={product.active ? 'Dar de baja' : 'Reactivar'} aria-label={`${product.active ? 'Dar de baja' : 'Reactivar'} ${product.model}`}
                 onClick={() => openStatus([product], !product.active)}><Icon name={product.active ? 'pause' : 'play'} size={16} /></button>
             </div></td>}

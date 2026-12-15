@@ -1504,11 +1504,12 @@ test('el historial contextual del técnico es de solo lectura y registra quién 
   const cookie = await login('qa-tech@pignus.test')
   const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
+  const previousDay = new Date(Date.parse(today + 'T12:00:00Z') - 86400000).toISOString().slice(0,10)
   const records = [
     { id: 'qa-tech-current', date: today, time: '00:00', customerId: 'qa-customer-a', clientAccount: 'PIG-9001', client: 'PIG-9001 CLIENTE INCLUIDO QA', service: 'Service técnico', status: 'Pendiente', technicianIds: ['qa-tech'], technicians: ['QA Técnico'] },
     { id: 'qa-tech-empty-observation', date: today, time: '00:00', customerId: 'qa-customer-a', clientAccount: 'PIG-9001', client: 'PIG-9001 CLIENTE INCLUIDO QA', service: 'Service técnico', status: 'Pendiente', technicianIds: ['qa-tech'], technicians: ['QA Técnico'] },
-    { id: 'qa-tech-context', date: '2095-01-10', customerId: 'qa-customer-a', clientAccount: 'PIG-9001', client: 'PIG-9001 CLIENTE INCLUIDO QA', service: 'Service técnico', status: 'Completado', technicianIds: ['otro-tecnico'], technicians: ['Otro Técnico'], technicalObservation: 'Revisar magnético.' },
-    { id: 'qa-tech-private', date: '2095-01-10', customerId: 'qa-customer-b', clientAccount: 'PIG-9002', client: 'PIG-9002 CLIENTE EXCLUIDO QA', service: 'Service técnico', status: 'Completado', technicianIds: ['otro-tecnico'], technicians: ['Otro Técnico'] }
+    { id: 'qa-tech-context', date: previousDay, customerId: 'qa-customer-a', clientAccount: 'PIG-9001', client: 'PIG-9001 CLIENTE INCLUIDO QA', service: 'Service técnico', status: 'Completado', technicianIds: ['otro-tecnico'], technicians: ['Otro Técnico'], technicalObservation: 'Revisar magnético.' },
+    { id: 'qa-tech-private', date: previousDay, customerId: 'qa-customer-b', clientAccount: 'PIG-9002', client: 'PIG-9002 CLIENTE EXCLUIDO QA', service: 'Service técnico', status: 'Completado', technicianIds: ['otro-tecnico'], technicians: ['Otro Técnico'] }
   ]
   records.forEach(record => upsertJson(db, 'work_history', 'id', record))
   db.close()
@@ -2188,7 +2189,11 @@ test('Tickets: informe técnico se incorpora una vez y se gestiona fuera del est
   assert.equal((await api('/api/tickets',admin,{method:'POST',body:JSON.stringify({...assign,commandId:'qa-ticket-stale'})})).status,409)
   const resolved=await api('/api/tickets',admin,{method:'POST',body:JSON.stringify({id:item.id,action:'resolve',version:(await assigned.json()).ticket.version,commandId:'qa-ticket-resolve',note:'Presupuesto enviado y aceptado'})})
   assert.equal(resolved.status,200,await resolved.clone().text())
-  const saved=(await resolved.json()).ticket;assert.equal(saved.status,'Resuelto');assert.equal(saved.messages.length+saved.events.filter(event=>!event.automatic).length,3)
+  const saved=(await resolved.json()).ticket;assert.equal(saved.status,'Resuelto');const reports = saved.events.filter(event => event.action === 'service-observation')
+  assert.equal(reports.length, 1)
+  assert.equal(reports[0].sourceServiceId, record.id)
+  assert.ok(reports[0].body.includes(report.observation))
+  assert.equal(saved.messages.length + saved.events.filter(event => !event.automatic && event.action !== 'service-observation').length, 3)
   const service=(await state(admin)).history.find(r=>r.id===record.id);assert.equal(service.technicalObservation,report.observation)
   const tampered=await api('/api/history/'+record.id,admin,{method:'PATCH',body:JSON.stringify({base:service,record:{...service,followup:undefined}})});assert.equal(tampered.status,409)
 })
@@ -2251,8 +2256,18 @@ test('Tickets: agenda guarda vínculo atómico, conserva aviso al cerrar y prote
   assert.equal(detail.status,'Resuelto');assert.equal(detail.resolvedByServiceId,record.id)
   assert.equal(detail.events.filter(e=>e.action==='automatic-resolved').length,1)
   let notices=(await (await api('/api/tickets?view=notifications',admin)).json()).notifications
-  assert.ok(notices.some(n=>n.target.ticketId===ticket.id&&/resuelto/i.test(n.title)))
+  assert.ok(!notices.some(n=>n.target.ticketId===ticket.id))
+  const closureNotices = () => {
+    const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'), { readOnly: true })
+    try {
+      return db.prepare('SELECT data, read_at FROM pignus_ticket_notifications WHERE ticket_id=? AND recipient_id=?').all(ticket.id,'qa-admin')
+        .filter(row => JSON.parse(row.data).eventLabel === 'Caso resuelto')
+    } finally { db.close() }
+  }
+  assert.equal(closureNotices().length,1)
+  assert.equal(closureNotices()[0].read_at, null)
   const acknowledged=await api('/api/tickets',admin,{method:'POST',body:JSON.stringify({action:'markNotificationsRead',id:ticket.id})});assert.equal(acknowledged.status,200)
+  assert.ok(closureNotices()[0].read_at)
   notices=(await (await api('/api/tickets?view=notifications',admin)).json()).notifications
   assert.ok(!notices.some(n=>n.target.ticketId===ticket.id))
 })

@@ -57,7 +57,7 @@ export default function FollowupSummary({ record }) {
       {can('history.edit') && canWriteRecord(record, user) && (managing ? <div className="work-management">
         <label>Cómo se gestionaron los pendientes<textarea rows={2} maxLength={1000} value={note} disabled={saving} onChange={e => setNote(e.target.value)} placeholder="Indicá el ticket o la nueva visita coordinada y su fecha." /></label>
         {error && <p role="alert">{error}</p>}
-        <div className="modal-actions"><button type="button" className="secondary" title="Cerrá la gestión sin guardar." disabled={saving} onClick={() => setManaging(false)}>Cancelar</button><button type="button" className="primary" title="Registrá cómo se coordinaron los trabajos pendientes; se conserva el informe original." disabled={saving || !note.trim()} onClick={manage}>{saving ? 'Guardando…' : 'Registrar gestión'}</button></div>
+        <div className="modal-actions"><button type="button" className="secondary" title="Cerrá la gestión del seguimiento sin guardar." disabled={saving} onClick={() => setManaging(false)}>Cancelar</button><button type="button" className="primary" title="Registrá cómo se coordinaron los trabajos pendientes; se conserva el informe original." disabled={saving || !note.trim()} onClick={manage}>{saving ? 'Guardando…' : 'Registrar gestión'}</button></div>
       </div> : <button type="button" className="secondary" title="Dejá constancia de cómo se coordinó el trabajo pendiente." onClick={() => setManaging(true)}>Registrar gestión de pendientes</button>)}
     </>}
   </section> : null

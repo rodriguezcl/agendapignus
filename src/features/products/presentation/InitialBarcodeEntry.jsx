@@ -62,7 +62,7 @@ export default function InitialBarcodeEntry({ index, catalogError, refresh, link
     <div className="initial-barcode-entry">
       {confirmation && <p className="products-notice" role="status">{confirmation}</p>}
       {catalogError ? <div className="products-feedback"><p role="alert">{catalogError.message || String(catalogError)}</p>
-        <button type="button" className="secondary" onClick={refresh}>Volver a cargar el catálogo</button></div>
+        <button title="Volvé a cargar el catálogo de productos." type="button" className="secondary" onClick={refresh}>Volver a cargar el catálogo</button></div>
       : code ? <>
         <p className="initial-barcode-value">Código leído <strong>{code}</strong></p>
         <label className="initial-barcode-search">Buscar producto
@@ -76,12 +76,12 @@ export default function InitialBarcodeEntry({ index, catalogError, refresh, link
               <input type="radio" name="initial-barcode-product" checked={selectedId === product.id} onChange={() => setSelectedId(product.id)} />
               <span><strong>{name}</strong><small>{product.model}</small></span>
             </label>)}
-            {choices.length > limit && <button type="button" className="secondary" onClick={() => setLimit(limit + pageSize)}>Ver más productos</button>}
+            {choices.length > limit && <button title="Mostrá más productos para vincular con este código." type="button" className="secondary" onClick={() => setLimit(limit + pageSize)}>Ver más productos</button>}
           </div> : <p role="status">No se encontraron productos activos sin código con esa búsqueda.</p>}
         </fieldset>
         <div className="products-form-actions">
-          <button type="button" className="secondary" disabled={busy} onClick={nextScan}>Escanear otro código</button>
-          <button type="button" className="primary" disabled={busy || !selected} onClick={save}>{busy ? 'Vinculando…' : 'Vincular y continuar'}</button>
+          <button title="Iniciá la lectura de otro código de barras." type="button" className="secondary" disabled={busy} onClick={nextScan}>Escanear otro código</button>
+          <button title="Vinculá el código al producto y continuá con el siguiente." type="button" className="primary" disabled={busy || !selected} onClick={save}>{busy ? 'Vinculando…' : 'Vincular y continuar'}</button>
         </div>
       </> : available.length ? <>
         <p>Escaneá la etiqueta del producto para vincularla con un artículo del catálogo.</p>
@@ -92,7 +92,7 @@ export default function InitialBarcodeEntry({ index, catalogError, refresh, link
             <label className="initial-barcode-search">Código de barras
               <input type="text" autoComplete="off" value={manual} onChange={event => setManual(event.target.value)} />
             </label>
-            <button type="submit" className="secondary" disabled={!manual.trim()}>Usar código</button>
+            <button title="Usá este código para buscar el producto correspondiente." type="submit" className="secondary" disabled={!manual.trim()}>Usar código</button>
           </form>
         </details>
       </> : <p role="status">No hay productos activos pendientes de vincular.</p>}

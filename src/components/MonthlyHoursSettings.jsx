@@ -63,7 +63,7 @@ export default function MonthlyHoursSettings({ month, weekly, persistWeeklyConfi
       <button type="submit" className="secondary" disabled={saving} title="Agregá este período al borrador de horarios.">Agregar o actualizar período</button>
     </form>}
     {error && <p role="alert" className="field-error">{error}</p>}
-    {editable && <div className={embedded ? 'planning-form-actions' : 'modal-actions'}>{embedded && hasDraft && onDiscard && <button type="button" className="secondary" disabled={saving} onClick={onDiscard}>Descartar cambios</button>}<button type="button" className="primary" onClick={save} disabled={saving || !dirty} title="Guardá los períodos de horarios de este mes.">{saving ? 'Guardando…' : 'Guardar horarios'}</button></div>}
+    {editable && <div className={embedded ? 'planning-form-actions' : 'modal-actions'}>{embedded && hasDraft && onDiscard && <button title="Descartá los cambios de horario sin guardar." type="button" className="secondary" disabled={saving} onClick={onDiscard}>Descartar cambios</button>}<button type="button" className="primary" onClick={save} disabled={saving || !dirty} title="Guardá los períodos de horarios de este mes.">{saving ? 'Guardando…' : 'Guardar horarios'}</button></div>}
   </>
   return embedded ? <div className="planning-hours">{content}</div> : <EditorModal active title={`Horarios del mes · ${month}`} eyebrow="PLANIFICACIÓN" onClose={onClose} busy={saving} dirty={hasDraft}>{content}</EditorModal>
 }

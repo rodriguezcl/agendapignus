@@ -29,7 +29,8 @@ for (const mode of ['legacy', 'normalized']) test(`SoftGuard PostgreSQL handler 
     await pg.query("insert into pignus_preferences(key,value) values('state_revision','1') on conflict(key) do update set value='1'")
     if (mode === 'normalized') {
       await pg.exec(fs.readFileSync(path.join(root, 'supabase/proposals/normalized-shadow-v1.sql'), 'utf8'))
-      const candidate = buildShadowCandidate(initial)
+      // Snapshot the persisted order (created_at, id) used by the actual import.
+      const candidate = buildShadowCandidate(await readState(sql))
       await insertShadowCandidate(pg, candidate)
       await pg.query("update normalized_shadow.storage_control set active_model='normalized', active_revision=$1, active_fingerprint=$2 where id=1", [initial.revision, candidate.analysis.sourceFingerprint])
     }

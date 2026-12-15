@@ -26,7 +26,8 @@ test('PostgreSQL granular writes preserve hidden fields, exact permissions, CAS,
     await replaceCollections(sql, initial)
     await pg.query("insert into pignus_preferences(key,value) values('state_revision','1') on conflict(key) do update set value='1'")
     await pg.exec(fs.readFileSync(path.join(root, 'supabase/proposals/normalized-shadow-v1.sql'), 'utf8'))
-    const candidate = buildShadowCandidate(initial)
+    // Snapshot the persisted order (created_at, id) used by the actual import.
+    const candidate = buildShadowCandidate(await readState(sql))
     await insertShadowCandidate(pg, candidate)
     await pg.query("update normalized_shadow.storage_control set active_model='normalized', active_revision=$1, active_fingerprint=$2 where id=1", [initial.revision, candidate.analysis.sourceFingerprint])
     const filename = path.join(root, 'api/index.js'), compiled = new Module(filename, module)
@@ -134,7 +135,8 @@ test('role notification preferences persist through the real PATCH path and both
     await replaceCollections(sql, initial)
     await pg.query("insert into pignus_preferences(key,value) values('state_revision','1') on conflict(key) do update set value='1'")
     await pg.exec(fs.readFileSync(path.join(root, 'supabase/proposals/normalized-shadow-v1.sql'), 'utf8'))
-    const candidate = buildShadowCandidate(initial)
+    // Snapshot the persisted order (created_at, id) used by the actual import.
+    const candidate = buildShadowCandidate(await readState(sql))
     await insertShadowCandidate(pg, candidate)
     await pg.query("update normalized_shadow.storage_control set active_model='normalized', active_revision=$1, active_fingerprint=$2 where id=1", [initial.revision, candidate.analysis.sourceFingerprint])
 

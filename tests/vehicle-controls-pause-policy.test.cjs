@@ -26,8 +26,9 @@ test('pausar no exige eliminar controles ni impide conservar o corregir informes
 
 test('las notificaciones omiten controles pausados pero siguen avisando servicios ordinarios', async () => {
   const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')
-  const records = [control, { ...control, id: 'normal', vehicleControl: false, client: 'Cliente' }]
-  const options = { history: records, isAdministrator: true, today: '2026-11-30', now: Date.parse('2026-11-30T12:00:00Z') }
+  const assigned = { ...control, technicianIds: ['qa'] }
+  const records = [assigned, { ...assigned, id: 'normal', vehicleControl: false, client: 'Cliente' }]
+  const options = { history: records, user: { id: 'qa' }, isAdministrator: true, today: '2026-11-30', now: Date.parse('2026-11-30T12:00:00Z') }
   const active = selectDashboardNotifications(options)
   const paused = selectDashboardNotifications({ ...options, weekly })
   assert.ok(active.find(notice => notice.id === 'pending:overdue').soundKeys.includes(`pending:overdue:${control.id}`))

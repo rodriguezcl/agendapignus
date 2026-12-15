@@ -18,8 +18,8 @@ export default function InstallationsByAgent({ model, periodLabel, showBilling =
         <p className="dashboard-chart-period">{periodLabel} · {model.total} {model.total === 1 ? 'instalación completada' : 'instalaciones completadas'}</p>
       </div>
       {onExport && <div className="agent-installations-exports">
-        <button type="button" className="secondary" aria-label="Descargar instalaciones por agente en Excel" onClick={() => onExport('excel')}><Icon name="upload" size={15} />Excel</button>
-        <button type="button" className="secondary" aria-label="Descargar instalaciones por agente en PDF" onClick={() => onExport('pdf')}><Icon name="upload" size={15} />PDF</button>
+        <button title="Descargá el informe de instalaciones por agente en Excel." type="button" className="secondary" aria-label="Descargar instalaciones por agente en Excel" onClick={() => onExport('excel')}><Icon name="upload" size={15} />Excel</button>
+        <button title="Descargá el informe de instalaciones por agente en PDF." type="button" className="secondary" aria-label="Descargar instalaciones por agente en PDF" onClick={() => onExport('pdf')}><Icon name="upload" size={15} />PDF</button>
       </div>}
     </header>
     {model.agents.length ? model.agents.map(agent => {
@@ -47,7 +47,7 @@ export default function InstallationsByAgent({ model, periodLabel, showBilling =
                 <td>{row.client}</td><td>{row.types.join(' + ')}</td><td>{row.location}</td><td>{row.resource}</td>
                 {showBilling && <td className="agent-installations-money">{row.billedCents === null ? 'Sin asignar' : collectionMoney(row.billedCents / 100)}</td>}
                 {showActions && <td className="agent-installations-action">{canEdit(row.id) &&
-                  <button type="button" className="secondary" aria-label={`Editar datos comerciales de ${row.client}`} onClick={() => onEdit(row.id)}>
+                  <button title="Corregí el agente y el origen de la venta de esta instalación." type="button" className="secondary" aria-label={`Editar datos comerciales de ${row.client}`} onClick={() => onEdit(row.id)}>
                     <Icon name="edit" size={15} />Editar datos comerciales
                   </button>}</td>}
               </tr>)}</tbody>

@@ -173,7 +173,7 @@ export default function InventoryAdminForm({ dialog, inventory, products, comman
           <div className="inventory-kit-picker">
             <Choice label="Kit (opcional)" value={kitId} onChange={setKitId} options={inventory.kits} required={false} />
             <Units label="Kits" value={kitCount} onChange={setKitCount} />
-            <button type="button" className="secondary" disabled={!kitId} onClick={addKit}>Agregar kit</button>
+            <button title="Incorporá los productos del kit seleccionado." type="button" className="secondary" disabled={!kitId} onClick={addKit}>Agregar kit</button>
           </div>}
         <fieldset><legend>{items.length > 1 ? 'Productos' : 'Producto'}</legend>
           {type === 'receive' && !dialog.productId &&
@@ -186,18 +186,18 @@ export default function InventoryAdminForm({ dialog, inventory, products, comman
                 options={productOptions.filter(option => !items.some((other, otherIndex) => otherIndex !== index && other.productId === option.id))} />}
             <Units value={line.quantity} min={type === 'receive' && !sourceBalances.has(line.productId) ? 0 : 1} max={maxFor(line.productId)}
               onChange={quantity => changeItem(index, { quantity })} />
-            {items.length > 1 && <button type="button" className="secondary" aria-label="Quitar producto" onClick={() => {
+            {items.length > 1 && <button title="Quitá este producto de la lista antes de guardar." type="button" className="secondary" aria-label="Quitar producto" onClick={() => {
               setItems(previous => previous.filter((_, i) => i !== index)); setDirty(true)
             }}><Icon name="trash" size={16} /></button>}
           </div>)}
           {['transfer', 'createKit'].includes(type) && !allocation && !dialog.productId && items.length < productOptions.length &&
-            <button type="button" className="secondary" onClick={() => setItems(previous => [...previous, { productId: '', quantity: 1 }])}>
+            <button title="Agregá otro producto a la operación en curso." type="button" className="secondary" onClick={() => setItems(previous => [...previous, { productId: '', quantity: 1 }])}>
               <Icon name="plus" size={16} />Agregar producto</button>}
         </fieldset>
       </>}
       {error && <p className="field-error" role="alert">{error}</p>}
-      <div className="inventory-actions"><button type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
-        <button type="submit" className="primary" disabled={busy || !payload()}><Icon name="check" size={16} />{busy ? 'Guardando…' : actions[type]}</button>
+      <div className="inventory-actions"><button title="Cerrá sin registrar cambios en el inventario." type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
+        <button title={`Confirmá la operación de inventario «${actions[type]}».`} type="submit" className="primary" disabled={busy || !payload()}><Icon name="check" size={16} />{busy ? 'Guardando…' : actions[type]}</button>
       </div>
     </form>}
   </EditorModal>

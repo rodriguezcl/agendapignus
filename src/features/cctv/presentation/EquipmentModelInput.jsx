@@ -42,7 +42,7 @@ export default function EquipmentModelInput({ value, onChange, category, kind, b
     <small aria-live="polite">{matches.length > 60 && !showAll ? `60 de ${matches.length} modelos del catálogo.` : `${matches.length} modelo(s) del catálogo.`}</small>
     <ProductPhotos catalog={catalog} selected={value ? { ...snapshot, id: selectedId } : null} choices={matches} photoChoice={product => ({ ...product, detail: productName(product) })} filterKey={JSON.stringify([family, query])}
       disabled={readOnlyCatalog} onChoose={selectProduct} sourceProvided />
-    {matches.length > 60 && <button className="secondary" type="button" disabled={readOnlyCatalog} onClick={() => setShowAll(!showAll)}>{showAll ? 'Mostrar primeros 60' : 'Mostrar todos los resultados'}</button>}
+    {matches.length > 60 && <button title="Alterná entre los modelos sugeridos y el catálogo completo." className="secondary" type="button" disabled={readOnlyCatalog} onClick={() => setShowAll(!showAll)}>{showAll ? 'Mostrar primeros 60' : 'Mostrar todos los resultados'}</button>}
     {selected?.source && <a href={selected.source} target="_blank" rel="noreferrer">{isIrSource(selected.source) ? 'Ver ficha en IR Seguridad' : 'Ver ficha del producto'}</a>}
     <details><summary>Ingresar modelo manualmente</summary><label>Código del modelo<input disabled={disabled} maxLength={100} value={value || ''} onChange={event => onChange(event.target.value)} /></label></details>
   </div>

@@ -21,7 +21,7 @@ function SupportMailConfiguration() {
     return () => { current = false }
   }, [attempt])
   return <div className="data-card tickets-settings support-mail-configuration">
-    {error ? <div role="alert"><p className="field-error">{error}</p><button type="button" className="secondary" onClick={() => setAttempt(value => value + 1)}>Reintentar</button></div>
+    {error ? <div role="alert"><p className="field-error">{error}</p><button title="Volvé a cargar esta sección de configuración." type="button" className="secondary" onClick={() => setAttempt(value => value + 1)}>Reintentar</button></div>
       : areas ? <TicketMailSettings areas={areas} /> : <p role="status">Cargando configuración de correo…</p>}
   </div>
 }
@@ -56,7 +56,7 @@ export default function Configuration({ canConfigureFrozenMonths = false, canCon
   if (!active) return <p>No tenés permisos para consultar la configuración.</p>
   return <div className="configuration-page">
     <div className="configuration-tabs" role="tablist" aria-label="Secciones de configuración" onKeyDown={navigateTabs}>
-      {tabs.map(tab => <button type="button" key={tab.id} id={`configuration-tab-${tab.id}`} role="tab" aria-selected={active === tab.id} aria-controls={`configuration-panel-${tab.id}`} tabIndex={active === tab.id ? 0 : -1} onClick={() => select(tab.id)}>{tab.label}</button>)}
+      {tabs.map(tab => <button title="Abrí esta sección del módulo Configuración." type="button" key={tab.id} id={`configuration-tab-${tab.id}`} role="tab" aria-selected={active === tab.id} aria-controls={`configuration-panel-${tab.id}`} tabIndex={active === tab.id ? 0 : -1} onClick={() => select(tab.id)}>{tab.label}</button>)}
     </div>
     {tabs.map(tab => <section key={tab.id} hidden={active !== tab.id} className="configuration-panel" role="tabpanel" id={`configuration-panel-${tab.id}`} aria-labelledby={`configuration-tab-${tab.id}`} tabIndex={0}>
       {active === tab.id && <>

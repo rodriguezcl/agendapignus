@@ -67,13 +67,13 @@ export default function BudgetDetail({ id, api, onSaved, onSeen, onClose }) {
 
   return <EditorModal active title="Solicitud de presupuesto" eyebrow="PRESUPUESTOS" onClose={onClose} busy={busy} dirty={Boolean(file)}>
     {loading && <p role="status">Cargando solicitud…</p>}
-    {loadError && <div className="budget-error" role="alert">{loadError} <button type="button" className="secondary" onClick={() => setRetry(value => value + 1)}>Reintentar</button></div>}
+    {loadError && <div className="budget-error" role="alert">{loadError} <button title="Volvé a consultar los datos de la solicitud." type="button" className="secondary" onClick={() => setRetry(value => value + 1)}>Reintentar</button></div>}
     {request && <div className="budget-detail">
       <div className="budget-detail-heading"><strong>{accountLabel(request.customer)}</strong><BudgetStatus status={request.status} /></div>
       <dl className="budget-metadata">
         {request.ticket && <div><dt>Ticket de origen</dt><dd>
           {can('tickets.view') && user?.roleCode === 'administrator'
-            ? <button type="button" className="secondary" onClick={() => window.dispatchEvent(new CustomEvent('open-ticket', { detail: { ticketId: request.ticket.id } }))}>Ticket#{request.ticket.number}</button>
+            ? <button title="Abrí el ticket vinculado a esta solicitud." type="button" className="secondary" onClick={() => window.dispatchEvent(new CustomEvent('open-ticket', { detail: { ticketId: request.ticket.id } }))}>Ticket#{request.ticket.number}</button>
             : `Ticket#${request.ticket.number}`}
         </dd></div>}
         <div><dt>Tipo de servicio</dt><dd>{request.serviceType?.name || 'Sin especificar'}</dd></div>
@@ -96,7 +96,7 @@ export default function BudgetDetail({ id, api, onSaved, onSeen, onClose }) {
           <small>Hasta 3 MB.</small>
         </label>
         <div className="budget-actions">
-          <button className="primary" disabled={busy || !file}>{busy ? 'Procesando…' : 'Adjuntar PDF y procesar'}</button>
+          <button title="Procesá la solicitud con el PDF seleccionado." className="primary" disabled={busy || !file}>{busy ? 'Procesando…' : 'Adjuntar PDF y procesar'}</button>
         </div>
       </form>}
     </div>}

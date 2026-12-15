@@ -1165,7 +1165,7 @@ function stampStateServiceTrace(state, previousAgenda, previousHistory, user) {
 function managedHistoryRecord(current, proposed, user, now = new Date().toISOString(), accessState) {
   proposed = endpointPolicy.restoreServiceProposal(current, proposed, user, accessState)
   require('./api/_lib/guard-assignment-policy.cjs').assertGuardServiceAssignment({ ...current, ...proposed }, current, accessState)
-  require('./api/_lib/vehicle-control-schedule-policy.cjs').assertVehicleControlSchedule({ ...current, ...proposed }, current, accessState.agenda?.weekly)
+  require('./api/_lib/vehicle-control-schedule-policy.cjs').assertVehicleControlSchedule({ ...current, ...proposed }, current, (accessState ?? readState()).agenda?.weekly)
   if (isGranular(user)) granularWrite.assertServiceChange(current, { ...current, ...proposed }, user, accessState)
   require('./api/_lib/completed-service-policy.cjs').assertCompletedServiceChange(current, proposed)
   if (current.serviceJourney) {

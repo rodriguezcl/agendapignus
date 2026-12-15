@@ -82,7 +82,7 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange 
   const dirty = Boolean(draft && JSON.stringify(draft) !== JSON.stringify(profile?.zones || empty))
   const feedback = <>
     {loading && <p role="status">Consultando zonas…</p>}
-    {error && <div role="alert"><p>{error}</p>{(conflict || !data) && <button type="button" className="secondary" onClick={() => {
+    {error && <div role="alert"><p>{error}</p>{(conflict || !data) && <button title="Descartá el borrador y cargá la ficha vigente." type="button" className="secondary" onClick={() => {
       setDraft(null)
       setReload(value => value + 1)
     }}>{conflict ? 'Descartar borrador y actualizar' : 'Reintentar'}</button>}</div>}
@@ -97,7 +97,7 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange 
       {profile?.source === 'installation' && <p>Tomada del último informe de instalación.</p>}
       <ProfileUpdatedAt profile={profile} />
       {!loading && profile && <ZoneList profile={profile} />}
-      {data?.canEdit && <button type="button" className="secondary" disabled={loading} onClick={() => setOpen(true)}>
+      {data?.canEdit && <button title="Abrí el editor de zonas de esta cuenta." type="button" className="secondary" disabled={loading} onClick={() => setOpen(true)}>
         {profile?.zones.length ? 'Editar zonas' : 'Cargar zonas'}
       </button>}
       {profile && <AlarmZonesSection customerId={customerId} accountProfile={profile} onBusyChange={onBusyChange} />}
@@ -116,7 +116,7 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange 
         {!profile.zones.length && !draft?.length && <p>Sin zonas registradas.</p>}
         <AlarmZonesEditor key={profile.version} account value={draft || profile.zones} onChange={setDraft} disabled={busy || conflict} />
         {pending && <p>Las zonas con datos faltantes quedarán pendientes de completar.</p>}
-        <button type="submit" className="primary" disabled={busy || conflict || !dirty}>{busy ? 'Guardando…' : 'Guardar zonas'}</button>
+        <button title="Guardá la ficha de zonas de esta cuenta." type="submit" className="primary" disabled={busy || conflict || !dirty}>{busy ? 'Guardando…' : 'Guardar zonas'}</button>
       </form> : <ZoneList profile={profile} />)}
     </EditorModal>, document.querySelector('.app-shell') || document.body)}
   </>
@@ -156,7 +156,7 @@ export function AccountAlarmZoneNotice({ id, onResolved, onBusyChange }) {
       {change.confirmedAt ? <p>Actualización confirmada por {change.confirmedBy}.</p> : <>
         <label className="alarm-zone-verify"><input type="checkbox" checked={verified} disabled={busy}
           onChange={event => setVerified(event.target.checked)} />Confirmé estos cambios en SoftGuard</label>
-        <button type="button" className="primary" disabled={!verified || busy} onClick={confirm}>Registrar confirmación</button>
+        <button title="Registrá que verificaste la carga de zonas en SoftGuard." type="button" className="primary" disabled={!verified || busy} onClick={confirm}>Registrar confirmación</button>
       </>}
     </>}
   </section>

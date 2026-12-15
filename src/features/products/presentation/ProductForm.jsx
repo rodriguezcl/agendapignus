@@ -147,8 +147,8 @@ export default function ProductForm({ initial, isNew, brands, onSave, onClose })
       </fieldset>
       {error && <p className="products-error" role="alert">{error}</p>}
       <div className="products-form-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
-        <button type="submit" className="primary" disabled={busy || !dirty || (file && !preview)}><Icon name="check" size={16} />{busy ? 'Guardando…' : 'Guardar producto'}</button>
+        <button title="Cerrá la ficha sin guardar los cambios." type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
+        <button title="Guardá los datos y la foto del producto." type="submit" className="primary" disabled={busy || !dirty || (file && !preview)}><Icon name="check" size={16} />{busy ? 'Guardando…' : 'Guardar producto'}</button>
       </div>
     </form>}
   </EditorModal>

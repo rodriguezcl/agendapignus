@@ -35,8 +35,8 @@ export default function HistorySaleCorrection({ record, history, services, agent
       </fieldset>
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="modal-actions">
-        <button type="button" className="secondary" disabled={saving} onClick={requestClose}>Cancelar</button>
-        <button type="submit" className="primary" disabled={saving || !changed}>{saving ? 'Guardando…' : 'Guardar cambios'}</button>
+        <button title="Cerrá sin modificar los datos comerciales." type="button" className="secondary" disabled={saving} onClick={requestClose}>Cancelar</button>
+        <button title="Guardá el agente y el origen de la venta de esta instalación." type="submit" className="primary" disabled={saving || !changed}>{saving ? 'Guardando…' : 'Guardar cambios'}</button>
       </div>
     </form>}
   </EditorModal>

@@ -56,17 +56,17 @@ export default function BudgetCreate({ customers, assignees, serviceTypes, api, 
         {customer ? <>
           <span>Cuenta vinculada</span>
           <div className="budget-customer-choice"><strong>{accountLabel(customer)}</strong>
-            <button type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Quitar cuenta</button>
+            <button title="Quitá la cuenta vinculada a la solicitud." type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Quitar cuenta</button>
           </div>
         </> : <>
           <label htmlFor="budget-customer">Cuenta (opcional)</label>
           <input id="budget-customer" type="search" aria-label="Cuenta (opcional)" value={search} disabled={busy} placeholder="Buscar por código o nombre"
             onChange={event => setSearch(event.target.value)} />
           {search.trim() && <div className="budget-customer-results">
-            {matches.map(item => <button type="button" key={item.customerId} className="secondary" disabled={busy}
+            {matches.map(item => <button title="Vinculá esta cuenta al presupuesto que estás cargando." type="button" key={item.customerId} className="secondary" disabled={busy}
               onClick={() => chooseCustomer(item)}>{accountLabel(item)}</button>)}
             {!matches.length && <p role="status">No se encontraron cuentas.</p>}
-            <button type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Continuar sin cuenta</button>
+            <button title="Continuá la solicitud sin vincular una cuenta." type="button" className="secondary" disabled={busy} onClick={() => chooseCustomer(null)}>Continuar sin cuenta</button>
           </div>}
         </>}
       </div>
@@ -92,8 +92,8 @@ export default function BudgetCreate({ customers, assignees, serviceTypes, api, 
       </fieldset>
       {error && <p className="budget-error" role="alert">{error}</p>}
       <div className="budget-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
-        <button className="primary" disabled={busy || !ready}>{busy ? 'Guardando…' : 'Crear solicitud'}</button>
+        <button title="Cerrá el formulario sin crear la solicitud." type="button" className="secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
+        <button title="Registrá la solicitud y avisá a los responsables elegidos." className="primary" disabled={busy || !ready}>{busy ? 'Guardando…' : 'Crear solicitud'}</button>
       </div>
     </form>}
   </EditorModal>

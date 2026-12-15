@@ -259,7 +259,7 @@ export function HistoryManagementDetail({ record, setHistory, close, customers, 
     if (!actions || editing) return undefined
     const intercept = event => {
       const button = event.target.closest('button')
-      {canEditSale && <button type="button" className="secondary" disabled={interactionBlocked} onClick={() => setEditingSale(true)}>
+      {canEditSale && <button title="Actualizá el agente y el origen de la venta de esta instalación." type="button" className="secondary" disabled={interactionBlocked} onClick={() => setEditingSale(true)}>
         <Icon name="edit" size={15} />Editar datos comerciales</button>}
       if (!button || button.classList.contains('delete-history')) return
       const text = button.textContent.trim().toLowerCase()

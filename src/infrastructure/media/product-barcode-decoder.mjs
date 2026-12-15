@@ -1,4 +1,8 @@
-import { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, MultiFormatOneDReader, NotFoundException, RGBLuminanceSource } from '@zxing/library'
+import * as zxing from '@zxing/library'
+
+// Node exposes the CommonJS build under default, Vite uses the ESM exports.
+const { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, MultiFormatOneDReader, NotFoundException, RGBLuminanceSource } =
+  zxing.BarcodeFormat ? zxing : Reflect.get(zxing, 'default')
 
 export function createProductBarcodeDecoder() {
   const formats = [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,

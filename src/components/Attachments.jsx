@@ -116,7 +116,7 @@ export default function Attachments({ scope = 'service', entityId, expanded = fa
       <button title="Consultá nuevamente los adjuntos de este registro." type="button" className="secondary small" disabled={busy || disabled} onClick={() => perform(load)}>Actualizar adjuntos</button>
       {files.length > 0 ? <ul className="attachment-list">{files.map(file => <li key={file.id}>
         {file.mime.startsWith('image/') ?
-          <button className="attachment-photo-link" type="button" aria-haspopup="dialog" onClick={() => setPhotoId(file.id)}>
+          <button title="Abrí esta foto en el visor de adjuntos." className="attachment-photo-link" type="button" aria-haspopup="dialog" onClick={() => setPhotoId(file.id)}>
             {expanded && <img loading="lazy" src={fileUrl(file)} alt="" />}<span>Foto · {file.name}</span>
           </button> :
           <a href={fileUrl(file)} target="_blank" rel="noreferrer" title={`Abrí ${file.name}`}>PDF · {file.name}</a>}

@@ -29,16 +29,16 @@ export default function AttachmentPhotoViewer({ photos, photoId, photoUrl, onSel
     <div className="attachment-photo-content">
       <header>
         <p aria-live="polite"><strong>{index + 1} de {count}</strong><span>{photo.name}</span></p>
-        <button autoFocus type="button" className="secondary" onClick={onClose} aria-label="Cerrar visor"><Icon name="close" size={18} /></button>
+        <button title="Cerrá el visor y volvé a los adjuntos." autoFocus type="button" className="secondary" onClick={onClose} aria-label="Cerrar visor"><Icon name="close" size={18} /></button>
       </header>
       <div className="attachment-photo-image">
         {failedPhoto === photo.id ? <p role="status">No se pudo cargar la foto.</p> :
           <img key={photo.id} src={photoUrl(photo)} alt={photo.name} onError={() => setFailedPhoto(photo.id)} />}
       </div>
       <footer>
-        {count > 1 && <button type="button" className="secondary" onClick={() => move(-1)}>← Anterior</button>}
+        {count > 1 && <button title="Mostrá la foto anterior sin cerrar el visor." type="button" className="secondary" onClick={() => move(-1)}>← Anterior</button>}
         <a href={photoUrl(photo)} target="_blank" rel="noreferrer">Abrir original</a>
-        {count > 1 && <button type="button" className="secondary" onClick={() => move(1)}>Siguiente →</button>}
+        {count > 1 && <button title="Mostrá la foto siguiente sin cerrar el visor." type="button" className="secondary" onClick={() => move(1)}>Siguiente →</button>}
       </footer>
     </div>
   </dialog>

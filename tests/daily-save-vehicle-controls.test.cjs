@@ -10,7 +10,8 @@ let dependencies
 test.before(async () => {
   const { historyRecordForTask, taskHasContent, serviceTrace } = await import('../src/features/agenda/application/agenda-model.mjs')
   const { ticketLinkFields, ticketReferenceDetail } = await import('../src/features/agenda/application/ticket-service-draft.mjs')
-  dependencies = { historyRecordForTask, taskHasContent, serviceTrace, ticketLinkFields, ticketReferenceDetail }
+  const { legacyPreparationFields } = await import('../src/features/services/application/service-fields.mjs')
+  dependencies = { legacyPreparationFields, historyRecordForTask, taskHasContent, serviceTrace, ticketLinkFields, ticketReferenceDetail }
 })
 
 async function recordsFor(teams, onlyTaskId = null, { authUser = null, changed = [], history = [], canSaveTask = () => true } = {}) {

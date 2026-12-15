@@ -132,7 +132,10 @@ test('historial permite completar sin editar y bloquea registros fuera del alcan
   const other = render('src/features/history/presentation/HistoryManagementDetail.jsx', 'HistoryManagementDetail', { ...props, record: { ...record, technicianIds: ['other'] } }, user)
   assert.doesNotMatch(other, /Marcar completado/)
   const notes = render('src/features/history/presentation/HistoryManagementDetail.jsx', 'HistoryManagementDetail', props, userWith('history.view', 'records.read', 'planning.notes'))
-  assert.match(notes, /Editar datos/)
+  assert.doesNotMatch(notes, /Editar datos/)
+  const editor = render('src/features/history/presentation/HistoryManagementDetail.jsx', 'HistoryManagementDetail', props, userWith('history.view', 'records.read', 'history.edit'))
+  assert.match(editor, /Editar datos/)
+  assert.doesNotMatch(editor, /Marcar completado|Cancelar servicio|Eliminar registro/)
   assert.doesNotMatch(notes, /Marcar completado|Cancelar servicio|Eliminar registro/)
 })
 

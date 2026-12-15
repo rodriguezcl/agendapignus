@@ -66,7 +66,7 @@ export default function CustomerSync({ administrator, onComplete }) {
     <button className="secondary" title="Solicitá a la PC conectada que actualice los abonados desde SoftGuard." disabled={busy || !status?.configured || active} onClick={() => execute('/api/customers/sync')}><Icon name="refresh" />{active ? labels[status.job.status] : 'Sincronizar abonados'}</button>
     <button className={`secondary customer-sync-status${needsAttention ? ' customer-sync-status-alert' : ''}`} type="button" aria-label={needsAttention ? 'Estado de sincronización: requiere atención' : 'Estado de sincronización'} aria-haspopup="dialog" title={`${needsAttention ? 'Requiere atención. ' : ''}${connection}. Última sincronización correcta: ${date(status?.lastSuccess?.at)}`} onClick={() => setOpen(true)}><Icon name={needsAttention ? 'alert' : 'clock'} />Estado</button>
     {open && createPortal(<div className="modal-layer" onClick={event => { if (event.target === event.currentTarget) close() }}><div className="modal customer-sync-modal" role="dialog" aria-modal="true" aria-label="Sincronización de abonados">
-      <button className="close-modal" aria-label="Cerrar" onClick={close}><Icon name="close" /></button>
+      <button title="Cerrá el panel de sincronización de cuentas." className="close-modal" aria-label="Cerrar" onClick={close}><Icon name="close" /></button>
       <h2>Sincronización de abonados</h2>
       <p>{connection}</p><p>{status?.presenceEnabled ? 'Detección de bajas habilitada: requiere dos reportes completos consecutivos.' : 'Detección de bajas pendiente: necesita reportes completos y consecutivos del conector. Un intento fallido interrumpe esa verificación.'}</p>
       <p>Estado: <strong>{labels[status?.job?.status] || 'Sin solicitudes'}</strong></p>
@@ -77,7 +77,7 @@ export default function CustomerSync({ administrator, onComplete }) {
       {status?.job?.status === 'pending' && <p>La PC atenderá la solicitud al conectarse. Si no responde en una hora, la solicitud vence.</p>}
       {administrator && <section><h3>Conectar la PC Windows</h3><p>Generá una clave y cargala en la PC con Conectar.ps1. La clave solo permite atender solicitudes y comunicar resultados; la importación conserva sus permisos habituales.</p>
         {status?.configured && !token && <p>Generar otra clave reemplaza el acceso del conector anterior.</p>}
-        {!token ? <button className="secondary" disabled={busy || active} onClick={() => execute('/api/customers/sync/token', true)}>Generar clave de conexión</button> : <><label>Clave de conexión (se muestra una sola vez)<input readOnly value={token} autoComplete="off" onFocus={e => e.target.select()} /></label><p>Guardala únicamente en la PC del conector. Al cerrar esta ventana se oculta.</p></>}
+        {!token ? <button title="Generá el código para configurar el asistente de sincronización." className="secondary" disabled={busy || active} onClick={() => execute('/api/customers/sync/token', true)}>Generar clave de conexión</button> : <><label>Clave de conexión (se muestra una sola vez)<input readOnly value={token} autoComplete="off" onFocus={e => e.target.select()} /></label><p>Guardala únicamente en la PC del conector. Al cerrar esta ventana se oculta.</p></>}
       </section>}
       {error && <p role="alert">{error}</p>}
     </div></div>, document.body)}

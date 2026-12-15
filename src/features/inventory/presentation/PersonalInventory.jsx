@@ -25,7 +25,7 @@ function ReturnList({ groups, products, run, busy }) {
   if (!groups.length) return <p className="personal-inventory-empty">No tenés materiales pendientes de devolución.</p>
   return <div className="personal-inventory-panel">
     <div className="personal-inventory-heading"><h3>Materiales por devolver</h3>
-      <button type="button" className="primary" disabled={busy || !valid} onClick={declare}><Icon name="check" size={16} />Declarar entrega{items.length > 0 ? ' (' + items.length + ')' : ''}</button></div>
+      <button title="Informá qué materiales entregaste a Central." type="button" className="primary" disabled={busy || !valid} onClick={declare}><Icon name="check" size={16} />Declarar entrega{items.length > 0 ? ' (' + items.length + ')' : ''}</button></div>
     {groups.map(group => <details className="personal-return-group" key={group.productId}>
       <summary><InventoryProduct product={products.get(group.productId)} id={group.productId} /><span className="personal-return-counts">
         {group.pending > 0 && <strong>{group.pending} por devolver</strong>}{group.declared > 0 && <span>{group.declared} a confirmar por Depósito</span>}</span></summary>
@@ -58,11 +58,11 @@ function StockList({ balances, products, kits, run, busy, locationId }) {
     {balances.map(row => <div className="personal-inventory-line" key={row.productId}>
       <InventoryProduct product={products.get(row.productId)} id={row.productId} />
       <div className="personal-inventory-actions personal-stock-counts"><strong>{row.quantity} en custodia</strong><span>{row.available} {row.available === 1 ? 'disponible' : 'disponibles'}</span>
-        {row.available > 0 && editing !== row.productId && <button type="button" className="secondary small" disabled={busy}
+        {row.available > 0 && editing !== row.productId && <button title="Seleccioná materiales para devolver al depósito central." type="button" className="secondary small" disabled={busy}
           onClick={() => { setEditing(row.productId); setQuantity('1') }}>Devolver a Central</button>}</div>
       {editing === row.productId && <div className="personal-inventory-form"><label>Unidades para devolver<input type="number" min="1" max={row.available} inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
-        <button type="button" className="secondary" disabled={busy} onClick={() => setEditing('')}>Cancelar</button>
-        <button type="button" className="primary" disabled={busy || !Number.isSafeInteger(+quantity) || +quantity <= 0 || +quantity > row.available}
+        <button title="Cancelá la selección de materiales a devolver." type="button" className="secondary" disabled={busy} onClick={() => setEditing('')}>Cancelar</button>
+        <button title="Agregá estos materiales a tu lista de devoluciones pendientes." type="button" className="primary" disabled={busy || !Number.isSafeInteger(+quantity) || +quantity <= 0 || +quantity > row.available}
           onClick={async () => { if (await run({ type: 'requestReturn', locationId, productId: row.productId, quantity: +quantity }, 'Agregado a Mis devoluciones.')) setEditing('') }}>Agregar a Mis devoluciones</button>
       </div>}
     </div>)}
@@ -108,9 +108,9 @@ export default function PersonalInventory({ mode = 'stock', user, focusedService
   }
   return <div className="personal-inventory">
     {!focusedServiceId && <div className="personal-inventory-heading"><p>{mode === 'returns' ? 'Consultá tus pendientes y marcá lo que entregás a Depósito.' : 'Consultá tu stock y registrá los materiales que usás en cada servicio.'}</p>
-      <button type="button" className="secondary" disabled={busy || loading} onClick={refresh}><Icon name="refresh" size={16} />Actualizar</button></div>}
+      <button title="Actualizá tus existencias y devoluciones pendientes." type="button" className="secondary" disabled={busy || loading} onClick={refresh}><Icon name="refresh" size={16} />Actualizar</button></div>}
     {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'field-error' : 'personal-inventory-notice'}>{feedback.message}</p>}
-    {error && <p className="field-error" role="alert">{error.message || String(error)} <button type="button" className="secondary" onClick={refresh}>Reintentar</button></p>}
+    {error && <p className="field-error" role="alert">{error.message || String(error)} <button title="Volvé a consultar los datos de tu inventario." type="button" className="secondary" onClick={refresh}>Reintentar</button></p>}
     {loading && !inventory && <p role="status">Consultando inventario…</p>}
     {inventory && focusedServiceId && (focusedService ?
       <ServiceInventory service={focusedService} {...{ inventory, locationId, products, run, busy }} /> :

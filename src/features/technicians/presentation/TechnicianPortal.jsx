@@ -147,7 +147,7 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const selectedNotice = agendaNoticeState?.selected
   const agendaNotice = selectedNotice && <div className="technician-agenda-notice" role="status">
     <div><strong>{selectedNotice.title}</strong><p>{selectedNotice.detail}</p></div>
-    <button type="button" className="secondary" aria-label="Ocultar aviso de agenda" title="Ocultar aviso de agenda" onClick={agendaNoticeState.dismiss}><Icon name="close" size={16} /></button>
+    <button type="button" className="secondary" aria-label="Ocultar aviso de agenda" title="Ocultá el aviso de cambio en tu agenda." onClick={agendaNoticeState.dismiss}><Icon name="close" size={16} /></button>
   </div>
   useEffect(() => { const open = event => { if (can('tickets.view')) openTicket(event.detail) }; window.addEventListener('open-ticket', open); return () => window.removeEventListener('open-ticket', open) }, [can])
   const [menuOpen, setMenuOpen] = useState(false)
@@ -259,6 +259,7 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
     for (const [key, label, icon] of [['stock', 'Mi stock', 'package'], ['returns', 'Mis devoluciones', 'history']]) {
       const button = document.createElement('button')
       button.type = 'button'
+      button.title = key === 'stock' ? 'Consultá los materiales que tenés en custodia.' : 'Revisá los materiales que debés devolver a Central.'
       button.dataset.view = key
       const text = document.createElement('span')
       text.textContent = label
@@ -267,6 +268,7 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
     }
     if (can('budgets.view')) {
       const budgetsButton = document.createElement('button')
+      budgetsButton.title = 'Consultá las solicitudes de presupuesto disponibles para tu cuenta.'
       budgetsButton.type = 'button'
       budgetsButton.dataset.view = 'budgets'
       const label = document.createElement('span')
@@ -452,6 +454,7 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
           const linkedSubscriber = /^PIG-/i.test(serviceAccount) || (serviceRecord.customerId && !/^CLI-/i.test(serviceAccount))
           if (serviceUnlocked && can('service.documents.read') && alarmZoneModel.alarmService(serviceRecord) && linkedSubscriber) {
             const zones = document.createElement('button')
+            zones.title = 'Abrí la ficha de zonas del abonado de este servicio.'
             zones.type = 'button'
             zones.className = 'secondary'
             zones.textContent = 'Zonas del abonado'

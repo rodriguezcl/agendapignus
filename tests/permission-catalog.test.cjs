@@ -5,7 +5,7 @@ const custom = permissions => ({ roleCode: 'role-test', role: 'Prueba', permissi
 
 test('catalogue contains unique capabilities with known acyclic prerequisites', () => {
   assert.equal(policy.validateCatalog(), true)
-  assert.equal(policy.CATALOG.length, 167)
+  assert.equal(policy.CATALOG.length, 168)
   assert.equal(policy.MODULES.length, 19)
   assert.equal(policy.PERMISSION_GROUPS.length, 20)
   assert.equal(policy.MODULES.some(([id]) => id === 'notifications'), false)
@@ -149,7 +149,9 @@ const noticePrerequisites = {
 }
 
 test('existing granular roles inherit only notices supported by their effective task permissions', () => {
-  assert.equal(policy.NOTIFICATION_IDS.length, 12)
+  assert.equal(policy.NOTIFICATION_IDS.length, 13)
+  assert.ok(policy.NOTIFICATION_IDS.includes('notifications.materialOrders'))
+  assert.equal(policy.can(custom({ ...noticePrerequisites, 'planning.edit': false }), 'notifications.materialOrders'), false)
   const role = custom(noticePrerequisites)
   for (const id of policy.NOTIFICATION_IDS) assert.equal(policy.can(role, id), true, id)
   const noAccess = custom(Object.fromEntries(policy.NOTIFICATION_IDS.map(id => [id, true])))

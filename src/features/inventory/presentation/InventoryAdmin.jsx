@@ -55,15 +55,15 @@ export default function InventoryAdmin({ initialTab = 'products', openRequest, e
   return <section className="inventory-admin" aria-label="Inventario">
     <div className="inventory-topbar">
       <div className="inventory-shortcuts" role="group" aria-label="Pendientes de inventario">
-        <button type="button" className="secondary" onClick={() => select('orders', 'pending')}><Icon name="package" size={16} />Por pedir</button>
-        <button type="button" className="secondary" onClick={() => select('orders', 'ordered')}><Icon name="download" size={16} />Por recibir del proveedor</button>
-        <button type="button" className="secondary" onClick={() => select('returns')}><Icon name="history" size={16} />Devoluciones pendientes
+        <button title="Consultá los materiales pendientes de pedir." type="button" className="secondary" onClick={() => select('orders', 'pending')}><Icon name="package" size={16} />Por pedir</button>
+        <button title="Revisá los pedidos pendientes de recepción del proveedor." type="button" className="secondary" onClick={() => select('orders', 'ordered')}><Icon name="download" size={16} />Por recibir del proveedor</button>
+        <button title="Consultá los materiales que deben volver a Central." type="button" className="secondary" onClick={() => select('returns')}><Icon name="history" size={16} />Devoluciones pendientes
           {due > 0 && <span className="inventory-count">{due}</span>}</button>
       </div>
-      <button type="button" className="secondary" disabled={loading} onClick={() => { refresh(); catalogRef.current?.refresh() }}><Icon name="refresh" size={16} />Actualizar</button>
+      <button title="Actualizá los datos de inventario de esta sección." type="button" className="secondary" disabled={loading} onClick={() => { refresh(); catalogRef.current?.refresh() }}><Icon name="refresh" size={16} />Actualizar</button>
     </div>
     <nav className="inventory-tabs" aria-label="Secciones de Inventario">{Object.entries(tabs).map(([key, label]) =>
-      <button key={key} type="button" className={tab === key ? 'primary' : 'secondary'} aria-current={tab === key ? 'page' : undefined}
+      <button title={`Abrí la sección de inventario ${label}.`} key={key} type="button" className={tab === key ? 'primary' : 'secondary'} aria-current={tab === key ? 'page' : undefined}
         onClick={() => select(key)}>{label}</button>)}</nav>
     <label className="inventory-section-picker">Sección de Inventario<select value={tab} onChange={event => select(event.target.value)}>
       {Object.entries(tabs).sort((a, b) => a[1].localeCompare(b[1], 'es-AR')).map(([key, name]) => <option key={key} value={key}>{name}</option>)}

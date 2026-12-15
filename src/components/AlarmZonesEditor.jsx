@@ -32,10 +32,10 @@ export default function AlarmZonesEditor({ value, onChange, disabled, complete, 
       {row.sensor === 'Otro' && <label>Especificá el sensor{required && ' *'}<input aria-label={`Otro sensor de zona ${row.number}`} maxLength={120} value={row.sensorOther} required={required} onChange={event => update(row.number, 'sensorOther', event.target.value)} /></label>}
     </fieldset>})}
     
-    {removed && <div className="alarm-zone-undo" role="status">Zona {removed.number} quitada. <button type="button" className="secondary" disabled={disabled || rows.length >= zones.MAX_ZONES || rows.some(row => row.number === removed.number)} onClick={() => { onChange([...rows, removed].sort((a,b) => a.number-b.number)); setRemoved(null) }}>Deshacer</button></div>}
+    {removed && <div className="alarm-zone-undo" role="status">Zona {removed.number} quitada. <button title="Recuperá la zona que quitaste de la ficha." type="button" className="secondary" disabled={disabled || rows.length >= zones.MAX_ZONES || rows.some(row => row.number === removed.number)} onClick={() => { onChange([...rows, removed].sort((a,b) => a.number-b.number)); setRemoved(null) }}>Deshacer</button></div>}
     {account && <label>Número de la nueva zona<input type="number" min="1" max="999" step="1" disabled={disabled}
       value={requestedNumber} placeholder={String(nextNumber)} onChange={event => setRequestedNumber(event.target.value)} /></label>}
-    <button type="button" className="secondary alarm-zone-add" disabled={!canAdd} onClick={() => {
+    <button title="Agregá otra zona con el número indicado." type="button" className="secondary alarm-zone-add" disabled={!canAdd} onClick={() => {
       onChange([...rows, zones.emptyZone(nextNumber)].sort((a, b) => a.number - b.number))
       setRequestedNumber('')
     }}><Icon name="plus" size={16} />Agregar zona</button>

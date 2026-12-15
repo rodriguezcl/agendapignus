@@ -64,7 +64,7 @@ export default function CctvAccountTickets({ customer, onOpenTicket }) {
 
   return <>
     <div className="cctv-detail-toolbar"><h3>Tickets asociados</h3>
-      {canCreate && <button type="button" className="primary" disabled={creating} onClick={startTicket}><Icon name="plus" size={17} />Nuevo ticket</button>}
+      {canCreate && <button title="Creá un ticket vinculado a esta cuenta de CCTV." type="button" className="primary" disabled={creating} onClick={startTicket}><Icon name="plus" size={17} />Nuevo ticket</button>}
     </div>
     {canCreate && creating && !metadata && <p role="status">Cargando formulario de ticket…</p>}
     {createError && <p className="cctv-alert" role="alert">{createError}</p>}
@@ -74,7 +74,7 @@ export default function CctvAccountTickets({ customer, onOpenTicket }) {
       document.querySelector('.app-shell') || document.body
     )}
     {error ? <div className="cctv-alert" role="alert">{error}
-      <button type="button" className="secondary" onClick={() => load(page)}>Reintentar</button>
+      <button title="Volvé a cargar los tickets de esta cuenta." type="button" className="secondary" onClick={() => load(page)}>Reintentar</button>
     </div> : !result ? <p role="status">Cargando tickets de la cuenta…</p> : result.total === 0
       ? <p className="cctv-empty">No hay tickets asociados a esta cuenta disponibles para tu usuario.</p>
       : <>
@@ -85,14 +85,14 @@ export default function CctvAccountTickets({ customer, onOpenTicket }) {
               <td data-label="Fecha de creación">{ticketDate(ticket.createdAt)}</td>
               <td data-label="Ticket y asunto"><strong>{ticketNumber(ticket)} · {ticket.title}</strong></td>
               <td data-label="Estado">{ticketStatusLabel(ticket)}</td>
-              <td><button type="button" className="secondary" aria-label={`Ver ${ticketNumber(ticket)}`} onClick={() => onOpenTicket(ticket.id)}>Ver ticket</button></td>
+              <td><button title="Abrí el detalle del ticket de esta cuenta." type="button" className="secondary" aria-label={`Ver ${ticketNumber(ticket)}`} onClick={() => onOpenTicket(ticket.id)}>Ver ticket</button></td>
             </tr>)}</tbody>
           </table>
         </div>
         {(page > 1 || result.total > result.pageSize) && <nav className="cctv-inline-actions" aria-label="Páginas de tickets">
-          <button type="button" className="secondary" disabled={page <= 1} onClick={() => load(page - 1)}>Anterior</button>
+          <button title="Mostrá la página anterior de tickets de la cuenta." type="button" className="secondary" disabled={page <= 1} onClick={() => load(page - 1)}>Anterior</button>
           <span>Página {page} de {Math.ceil(result.total / result.pageSize)}</span>
-          <button type="button" className="secondary" disabled={page * result.pageSize >= result.total} onClick={() => load(page + 1)}>Siguiente</button>
+          <button title="Mostrá la página siguiente de tickets de la cuenta." type="button" className="secondary" disabled={page * result.pageSize >= result.total} onClick={() => load(page + 1)}>Siguiente</button>
         </nav>}
       </>}
   </>

@@ -86,7 +86,7 @@ function ManualContactItem({item,onSaved,onBusyChange,canManage}) {
     {canManage&&item.status==='needs_action'&&<form onSubmit={submit}>
       <label>Medio de contacto<AlphabeticalSelect value={contactChannel} disabled={busy} onChange={event=>setContactChannel(event.target.value)}><option value="phone">Teléfono</option><option value="whatsapp">WhatsApp</option></AlphabeticalSelect></label>
       <label className="experience-mail-verify"><input type="checkbox" checked={verified} disabled={busy} onChange={event=>setVerified(event.target.checked)}/>Contacté al cliente para ofrecerle coordinar una nueva fecha.</label>
-      <button type="submit" className="primary" disabled={busy||!verified}>{busy?'Guardando…':'Marcar como gestionado'}</button>
+      <button title="Registrá que contactaste al cliente para coordinar una nueva fecha." type="submit" className="primary" disabled={busy||!verified}>{busy?'Guardando…':'Marcar como gestionado'}</button>
     </form>}
     {error&&<p role="alert">{error}</p>}
     {item.history.filter(event=>event.action==='customer_contacted').map((event,index)=><p key={index}>Gestionado por {event.byName} · {date(event.at)} · {event.contactChannel==='whatsapp'?'WhatsApp':'Teléfono'}</p>)}

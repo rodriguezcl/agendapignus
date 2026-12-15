@@ -138,14 +138,14 @@ export default function PendingMaterialsDialog({ close, embedded = false, initia
   const Wrapper = embedded ? React.Fragment : 'div'
   return <Wrapper {...(embedded ? {} : { className: 'modal-layer' })}>
     <section className={embedded ? 'inventory-purchasing' : 'modal pending-materials-dialog'} role={embedded ? undefined : 'dialog'} aria-modal={embedded ? undefined : true} aria-label={embedded ? 'Pedidos al proveedor' : 'Materiales por pedir'}>
-      {!embedded && <><button className="close-modal" type="button" aria-label="Cerrar" disabled={busy} onClick={close}><Icon name="close" /></button>
+      {!embedded && <><button title="Cerrá el listado de materiales por pedir." className="close-modal" type="button" aria-label="Cerrar" disabled={busy} onClick={close}><Icon name="close" /></button>
       <h2 id="pending-materials-title">Materiales por pedir</h2></>}
       <div className="pending-materials-toolbar">
         <div role="group" aria-label="Estado de los materiales">
-          <button type="button" className={view === 'pending' ? 'primary' : 'secondary'} aria-pressed={view === 'pending'} onClick={() => setView('pending')}>Pendientes de pedir</button>
-          <button type="button" className={view === 'ordered' ? 'primary' : 'secondary'} aria-pressed={view === 'ordered'} onClick={() => setView('ordered')}>Pedidos al proveedor</button>
+          <button title="Mostrá los artículos pendientes de pedir al proveedor." type="button" className={view === 'pending' ? 'primary' : 'secondary'} aria-pressed={view === 'pending'} onClick={() => setView('pending')}>Pendientes de pedir</button>
+          <button title="Mostrá los artículos con número de pedido asignado." type="button" className={view === 'ordered' ? 'primary' : 'secondary'} aria-pressed={view === 'ordered'} onClick={() => setView('ordered')}>Pedidos al proveedor</button>
         </div>
-        <button type="button" className="secondary" disabled={busy || loading} onClick={reload}><Icon name="refresh" size={16} />Actualizar</button>
+        <button title="Volvé a cargar el listado de materiales del proveedor." type="button" className="secondary" disabled={busy || loading} onClick={reload}><Icon name="refresh" size={16} />Actualizar</button>
       </div>
       {loading && <p role="status">Cargando materiales…</p>}
       {error && <p className="field-error" role="alert">{error}</p>}
@@ -155,7 +155,7 @@ export default function PendingMaterialsDialog({ close, embedded = false, initia
           <label>Número de pedido del proveedor
             <input required maxLength={100} disabled={busy || loading} value={number} onChange={event => setNumber(event.target.value)} />
           </label>
-          <button className="primary" disabled={busy || loading || !selected.length || !number.trim()}>
+          <button title="Registrá el número de pedido para los artículos seleccionados." className="primary" disabled={busy || loading || !selected.length || !number.trim()}>
             {busy ? 'Registrando…' : selected.length ? `Registrar pedido (${selected.length})` : 'Registrar pedido'}
           </button>
         </form>}

@@ -80,7 +80,7 @@ function AssignStock({ inventory, service, locationId, products, run, busy }) {
         {(inventory.kits || []).filter(item => item.items.length && item.items.every(component => available.some(row => row.productId === component.productId && row.available >= component.quantity))).map(item => <option key={'kit:' + item.id} value={'kit:' + item.id}>Kit · {item.name}</option>)}
       </AlphabeticalSelect></label>
       <label>Unidades<input type="number" min="1" max={maximum} inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
-      <button type="button" className="secondary" disabled={busy || !valid} onClick={assign}>
+      <button title="Vinculá materiales de tu stock con este servicio." type="button" className="secondary" disabled={busy || !valid} onClick={assign}>
         <Icon name="plus" size={16} />Asignar al servicio</button>
     </div>
   </details>
@@ -104,7 +104,7 @@ function Handover({ locations, rows, service, products, run, busy }) {
         <option value="">Seleccionar colaborador</option>{colleagues.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
       </AlphabeticalSelect></label>
       <label>Unidades<input type="number" min="1" max={row?.quantity} inputMode="numeric" value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
-      <button type="button" className="secondary" disabled={busy || !row || !toId || !Number.isSafeInteger(+quantity) || +quantity < 1 || +quantity > row.quantity}
+      <button title="Confirmá el cambio de custodia de los materiales." type="button" className="secondary" disabled={busy || !row || !toId || !Number.isSafeInteger(+quantity) || +quantity < 1 || +quantity > row.quantity}
         onClick={() => run({ type: 'handover', serviceId: service.id, allocationId, toId, quantity: +quantity }, 'Traspaso registrado.')}>Registrar traspaso</button>
     </div>
   </details>
@@ -120,7 +120,7 @@ export default function ServiceInventory({ service, inventory, locationId, produ
     {rows.length ? <>
       {!isClosed && <Handover {...{ service, rows, products, run, busy }} locations={inventory.locations} />}
       <SettlementChecks {...{ rows, products, selected }} onChange={(id, value) => changeChecked(setSelected, id, value)} disabled={busy} intermediate={service.intermediate} />
-      <button type="button" className="primary" disabled={busy || !validSettlement(rows, selected)}
+      <button title="Confirmá qué cantidades se instalaron y cuáles quedaron sin usar." type="button" className="primary" disabled={busy || !validSettlement(rows, selected)}
         onClick={() => run({ type: 'settle', serviceId: service.id, items: settlementItems(rows, selected) }, 'Rendición de materiales registrada.')}>
         <Icon name="check" size={16} />Confirmar cantidades</button>
     </> : <p>No tenés materiales pendientes de rendir en este servicio.</p>}

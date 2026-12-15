@@ -31,7 +31,7 @@ export default function InstalledMaterials({ scope, id }) {
     <h3>Materiales instalados</h3>
     {!current ? <p role="status">Consultando instalaciones…</p> : current.error ? <>
       <p role="alert">No se pudieron consultar los materiales instalados.</p>
-      <button type="button" className="secondary small" onClick={() => setRetry(n => n + 1)}>Reintentar</button>
+      <button title="Volvé a consultar los materiales instalados." type="button" className="secondary small" onClick={() => setRetry(n => n + 1)}>Reintentar</button>
     </> : current.items.length ? <ul className="service-materials-summary-lines">
       {current.items.map(item => <li key={item.id}>
         <div><strong>{item.name}</strong>{item.model && <small>{item.model}</small>}

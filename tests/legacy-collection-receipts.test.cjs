@@ -104,6 +104,9 @@ test('legacy partial proposals retain the canonical collection and new records c
   assert.deepEqual(restoreServiceProposal(current, proposed, historyUser).collection, current.collection)
   const forged = { id: 'new', collection: { status: 'pending', receipt: receipt('forged'), receipts: [receipt('forged')] } }
   assert.deepEqual(restoreServiceProposal(null, forged, historyUser), { id: 'new', collection: { status: 'pending' } })
+  assert.deepEqual(restoreServiceProposal(null, { ...forged, materials: [] }, historyUser), { id: 'new', collection: { status: 'pending' } })
+  assert.throws(() => restoreServiceProposal(null, { ...forged, materials: [{ productId: 'p', quantity: 1 }] }, historyUser),
+    { statusCode: 409, code: 'SERVICE_MATERIAL_HISTORY' })
 })
 
 test('restoration follows record identity after reordering and does not hide prohibited visible collection changes', () => {

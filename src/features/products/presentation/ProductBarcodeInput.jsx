@@ -63,11 +63,11 @@ export default function ProductBarcodeInput({ onScan, disabled = false, autoFocu
 
   return <div className="product-barcode-input">
     <div className="product-camera-actions">
-      <button type="button" className="secondary small" autoFocus={autoFocus} aria-expanded={open} disabled={disabled}
+      <button title="Abrí o cerrá la cámara para escanear códigos de barras." type="button" className="secondary small" autoFocus={autoFocus} aria-expanded={open} disabled={disabled}
         onClick={() => { setFeedback(null); setStarting(!open); setOpen(!open) }}>
         <Icon name={open ? 'close' : 'camera'} size={16} />{open ? 'Cerrar cámara' : 'Abrir cámara'}
       </button>
-      {open && !single && feedback?.message && <button type="button" className="secondary small" onClick={countAgain}>
+      {open && !single && feedback?.message && <button title="Permití que el lector vuelva a contar el mismo código." type="button" className="secondary small" onClick={countAgain}>
         Volver a contar este código
       </button>}
     </div>

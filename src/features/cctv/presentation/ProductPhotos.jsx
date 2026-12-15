@@ -36,20 +36,20 @@ export default function ProductPhotos({ catalog, selected, choices = [], photoCh
         {!sourceProvided && reference.source && <a href={reference.source} target="_blank" rel="noreferrer">Ver ficha del producto</a>}
       </div>
     </div> : selected?.model && <small>Sin imagen de referencia para este modelo.</small>}
-    {onChoose && <button ref={toggle} type="button" className="secondary" aria-expanded={open} aria-controls={galleryId}
+    {onChoose && <button title="Mostrá u ocultá las fotos de referencia del catálogo." ref={toggle} type="button" className="secondary" aria-expanded={open} aria-controls={galleryId}
       disabled={disabled} onClick={() => { setOpen(!open); setPage(0) }}>{open ? 'Ocultar imágenes' : 'Elegir por imagen'}</button>}
     {onChoose && <div id={galleryId} hidden={!open}>
       {open && (illustrated.length ? <>
         <div className="cctv-photo-grid">{illustrated.slice(start, start + PAGE_SIZE).map(({ choice, photo }) =>
-          <button type="button" key={choice.id} className="cctv-photo-choice" disabled={disabled || choice.disabled}
+          <button title="Elegí este producto por su foto de referencia." type="button" key={choice.id} className="cctv-photo-choice" disabled={disabled || choice.disabled}
             aria-pressed={selected?.id === choice.id} onClick={() => { onChoose(choice.id); setOpen(false); toggle.current?.focus() }}>
             <ProductThumbnail image={photo.image} model={choice.model} caption={photo.caption} />
             <span><strong>{choice.model}</strong>{photo.caption && <small>{photo.caption}</small>}{choice.detail && <small>{choice.detail}</small>}</span>
           </button>)}</div>
         {lastPage > 0 && <div className="cctv-photo-pages">
-          <button type="button" className="secondary" disabled={disabled || currentPage === 0} onClick={() => setPage(currentPage - 1)}>Anterior</button>
+          <button title="Mostrá la página anterior de imágenes del catálogo." type="button" className="secondary" disabled={disabled || currentPage === 0} onClick={() => setPage(currentPage - 1)}>Anterior</button>
           <small aria-live="polite">{start + 1}–{Math.min(start + PAGE_SIZE, illustrated.length)} de {illustrated.length} con imagen</small>
-          <button type="button" className="secondary" disabled={disabled || currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>Siguiente</button>
+          <button title="Mostrá la página siguiente de imágenes del catálogo." type="button" className="secondary" disabled={disabled || currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>Siguiente</button>
         </div>}
       </> : <small>No hay imágenes de referencia para esta selección.</small>)}
     </div>}

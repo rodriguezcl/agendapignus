@@ -66,8 +66,8 @@ export default function Budgets({ initialRequestId = '', sourceTicket, openReque
         </AlphabeticalSelect>
       </label>
       <div className="budget-actions">
-        <button type="button" className="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}><Icon name="refresh" />Actualizar</button>
-        <button type="button" className="primary" disabled={!data} onClick={() => { setNotice(''); setCreating(true) }}><Icon name="plus" />Nueva solicitud</button>
+        <button title="Volvé a cargar el listado de solicitudes." type="button" className="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}><Icon name="refresh" />Actualizar</button>
+        <button title="Abrí el formulario de solicitud de presupuesto." type="button" className="primary" disabled={!data} onClick={() => { setNotice(''); setCreating(true) }}><Icon name="plus" />Nueva solicitud</button>
       </div>
     </div>
     {notice && <p className="budget-notice" role="status">{notice}</p>}
@@ -83,7 +83,7 @@ export default function Budgets({ initialRequestId = '', sourceTicket, openReque
           <td data-label="Solicitada por">{item.createdBy.name}</td>
           <td data-label="Responsables">{item.assignees.map(person => person.name).join(', ')}</td>
           <td data-label="Estado"><BudgetStatus status={item.status} /></td>
-          <td><button type="button" className="secondary" onClick={() => { setNotice(''); setSelectedId(item.id) }}>Ver solicitud</button></td>
+          <td><button title="Consultá los datos y documentos de esta solicitud." type="button" className="secondary" onClick={() => { setNotice(''); setSelectedId(item.id) }}>Ver solicitud</button></td>
         </tr>)}</tbody>
       </table>
       {!visible.length && !error && <p className="budget-empty" role="status">{loading ? 'Cargando solicitudes…' : filter ? 'No hay solicitudes con este estado.' : 'Todavía no hay solicitudes de presupuesto.'}</p>}

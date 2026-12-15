@@ -55,10 +55,10 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
     <header>
       <h3>Materiales del servicio</h3>
       <div className="service-material-picker-actions">
-        <button type="button" className="secondary small" aria-expanded={picker === 'search'} onClick={() => setPicker(picker === 'search' ? null : 'search')}>
+        <button title="Mostrá u ocultá el buscador de productos para este servicio." type="button" className="secondary small" aria-expanded={picker === 'search'} onClick={() => setPicker(picker === 'search' ? null : 'search')}>
           <Icon name={picker === 'search' ? 'close' : 'plus'} size={15} />{picker === 'search' ? 'Cerrar búsqueda' : 'Agregar producto'}
         </button>
-        <button type="button" className="secondary small" aria-expanded={picker === 'scan'} onClick={() => setPicker(picker === 'scan' ? null : 'scan')}>
+        <button title="Abrí o cerrá el escáner de productos del servicio." type="button" className="secondary small" aria-expanded={picker === 'scan'} onClick={() => setPicker(picker === 'scan' ? null : 'scan')}>
           {picker === 'scan' ? 'Cerrar escáner' : 'Escanear productos'}
         </button>
       </div>
@@ -83,7 +83,7 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
           </label>
           {managed ? <div className="service-material-to-order"><span>Asignadas a este servicio</span><output>{stock}</output>
             <small>{central} disponibles en Central</small>
-            {toReserve > 0 && serviceId && user?.roleCode === 'administrator' && <button type="button" className="secondary small"
+            {toReserve > 0 && serviceId && user?.roleCode === 'administrator' && <button title="Reservá para este servicio las unidades disponibles en Central." type="button" className="secondary small"
               disabled={reserving || orders?.loading} onClick={() => reserve(line.productId, toReserve)}>Reservar {toReserve}</button>}
             {!serviceId && <small>Guardá el servicio para reservar unidades.</small>}
           </div> : <label>En stock

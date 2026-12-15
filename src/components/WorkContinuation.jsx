@@ -60,7 +60,7 @@ export function LinkHistoryVisits({ record, history, services, onSave, close, on
     </fieldset>
     {error && <p className="field-error" role="alert">{error}</p>}
     {discardDialog}
-    <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={() => requestClose()}>Volver</button>
-      <button type="button" className="primary" disabled={!selected.length || busy} onClick={submit}>{busy ? 'Vinculando…' : 'Confirmar vinculación'}</button></div>
+    <div className="modal-actions"><button title="Volvé al paso anterior sin vincular la jornada." type="button" className="secondary" disabled={busy} onClick={() => requestClose()}>Volver</button>
+      <button title="Vinculá esta jornada con el trabajo seleccionado." type="button" className="primary" disabled={!selected.length || busy} onClick={submit}>{busy ? 'Vinculando…' : 'Confirmar vinculación'}</button></div>
   </section></div>
 }

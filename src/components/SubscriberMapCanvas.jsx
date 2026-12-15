@@ -67,6 +67,7 @@ export default function SubscriberMapCanvas({ rows, mode, selected, onSelect, fi
         const heading = document.createElement('b'); heading.textContent = item.rows.length > 1 ? `${item.rows.length} abonados en esta referencia` : 'Abonado'; popup.append(heading)
         for (const row of item.rows) {
           const button = document.createElement('button'); button.type = 'button'
+          button.title = 'Abrí la ficha de esta cuenta en el mapa.'
           button.textContent = `${row.customer.account} · ${row.customer.name}`
           button.addEventListener('click', () => { onSelectRef.current(row); marker.closePopup() }); popup.append(button)
           const quality = document.createElement('small'); quality.textContent = MAP_QUALITY[row.quality]; popup.append(quality)

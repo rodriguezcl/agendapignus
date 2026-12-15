@@ -7,7 +7,7 @@ const root = path.join(__dirname, '..')
 
 test('equipos mensuales usa desplegable múltiple, no listado Ctrl, y conserva actualización existente', () => {
   const source = frontendSource()
-  const modal = source.split('{monthlySetup &&')[1].split('Guardar equipos del mes')[0]
+  const modal = source.split("{activeTab === 'weeklyTeams' && monthlySetup &&")[1].split('<ConfigurationHistoryPanel')[0]
   assert.match(modal, /<TeamTechniciansField/)
   assert.match(modal, /technicians=\{monthlyEligibleTechnicians\(activeTechs\)\}/)
   assert.match(modal, /onChange=\{memberIds => updateMonthlyTeam\(index, memberIds\)\}/)

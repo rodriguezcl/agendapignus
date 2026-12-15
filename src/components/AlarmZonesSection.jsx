@@ -36,7 +36,7 @@ export default function AlarmZonesSection({ customerId, recordId, onBusyChange, 
   }
   const status = item => item.report.softguard?.completedAt
     ? <p className="alarm-zone-status">Carga en SoftGuard confirmada por {item.report.softguard.completedByName} · {dateTime(item.report.softguard.completedAt)}</p>
-    : <div className="alarm-zone-management"><strong>Pendiente de cargar en SoftGuard</strong><p>Estos datos fueron informados por el técnico. La carga en SoftGuard se realiza manualmente.</p>{can('customers.softguard.resolve') && <><label className="alarm-zone-verify"><input type="checkbox" checked={Boolean(verified[item.recordId])} disabled={busy} onChange={event => setVerified({ ...verified, [item.recordId]: event.target.checked })} /><span>Verifiqué que estas zonas ya están cargadas en SoftGuard.</span></label><button type="button" className="primary" disabled={busy || !verified[item.recordId]} onClick={() => confirm(item)}>{busy ? 'Guardando…' : 'Confirmar zonas cargadas'}</button></>}</div>
+    : <div className="alarm-zone-management"><strong>Pendiente de cargar en SoftGuard</strong><p>Estos datos fueron informados por el técnico. La carga en SoftGuard se realiza manualmente.</p>{can('customers.softguard.resolve') && <><label className="alarm-zone-verify"><input type="checkbox" checked={Boolean(verified[item.recordId])} disabled={busy} onChange={event => setVerified({ ...verified, [item.recordId]: event.target.checked })} /><span>Verifiqué que estas zonas ya están cargadas en SoftGuard.</span></label><button title="Registrá que esta ficha ya se cargó en SoftGuard." type="button" className="primary" disabled={busy || !verified[item.recordId]} onClick={() => confirm(item)}>{busy ? 'Guardando…' : 'Confirmar zonas cargadas'}</button></>}</div>
   const render = item => <div key={item.recordId} className="alarm-zone-saved">
     <p><strong>{item.client}</strong> · Servicio del {item.date?.split('-').reverse().join('/')}</p>
     <AlarmZoneReport report={item.report} />
@@ -44,7 +44,7 @@ export default function AlarmZonesSection({ customerId, recordId, onBusyChange, 
   </div>
   const feedback = <>
     {loading && <p role="status">Consultando historial de zonas…</p>}
-    {error && <p role="alert">{error} <button type="button" className="secondary" disabled={busy} onClick={() => setRetry(value => value+1)}>Actualizar zonas</button></p>}
+    {error && <p role="alert">{error} <button title="Volvé a consultar las fichas de zonas pendientes." type="button" className="secondary" disabled={busy} onClick={() => setRetry(value => value+1)}>Actualizar zonas</button></p>}
   </>
   if (accountProfile) {
     const current = accountProfile.source === 'installation' && reports.find(item =>

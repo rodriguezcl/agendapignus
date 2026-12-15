@@ -10,7 +10,7 @@ function evaluateUxQuality() {
   const systemState = read('src/components/ui/SystemState.jsx')
   const sources = `${app}\n${css}\n${systemState}`
   const checks = [
-    ['Usabilidad', 5, /historyPageSize/, app, 'Historial paginado'],
+    ['Usabilidad', 5, /function HistorySegment\([\s\S]*?records\.slice\(offset, offset \+ pageSize\)[\s\S]*?navigate\(currentPage \+ 1\)/, app, 'Historial paginado'],
     ['Usabilidad', 5, /technician-quick-actions/, app, 'Acciones técnicas directas'],
     ['Usabilidad', 5, /empty-state/, sources, 'Estados vacíos explicativos'],
     ['Usabilidad', 5, /expandedServiceCardsRef/, app, 'Detalle progresivo'],

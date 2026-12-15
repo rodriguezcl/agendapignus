@@ -39,7 +39,7 @@ export default function ServiceCompletionCorrection({ record: currentRecord, onS
       <p>Esta acción no confirma pagos ni cierra tickets vinculados.</p>
       {record.collectionCancellation?.automatic && <p>El importe anulado automáticamente quedará en revisión en Cobranzas.</p>}
       {error && <p className="field-error" role="alert">{error}</p>}
-      <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={requestClose}>Volver</button><button type="submit" className="primary" disabled={busy || !reason.trim() || confirmed.length !== types.length}>{busy ? 'Guardando…' : 'Confirmar corrección y completar'}</button></div>
+      <div className="modal-actions"><button title="Volvé al servicio sin guardar la corrección." type="button" className="secondary" disabled={busy} onClick={requestClose}>Volver</button><button title="Guardá el resultado corregido y su motivo." type="submit" className="primary" disabled={busy || !reason.trim() || confirmed.length !== types.length}>{busy ? 'Guardando…' : 'Confirmar corrección y completar'}</button></div>
     </form>}
   </EditorModal>
 }

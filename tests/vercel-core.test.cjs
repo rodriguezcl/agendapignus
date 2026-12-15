@@ -317,7 +317,7 @@ test('el técnico no puede informar un servicio sin observación', async () => {
 
   const report = fs.readFileSync(path.resolve(__dirname, '../src/components/TechnicianReportModal.jsx'), 'utf8')
   assert.match(report, /<RequiredLabel>Observación<\/RequiredLabel>/)
-  assert.match(report, /: Boolean\(observation\.trim\(\)\)/)
+  assert.match(report, /zonesValid && Boolean\(observation\.trim\(\)\) && !linkedTicketsLoading/)
   assert.match(report, /disabled=\{!valid \|\| busy\}/)
   assert.doesNotMatch(report, /Observación técnica \(opcional\)/)
 })
@@ -565,7 +565,7 @@ test('el técnico y la agenda compartida reciben únicamente efectivo y formular
   assert.match(source, /technicianExtras\.form && <p><b>Formulario:<\/b>/)
 
   const localServer = fs.readFileSync(path.resolve(__dirname, '../server.cjs'), 'utf8')
-  assert.match(localServer, /monthlyFee: _monthlyFee[\s\S]*?if \(!cashPayment\)[\s\S]*?delete visible\.paymentMethod[\s\S]*?if \(!handwrittenForm\) delete visible\.form/)
+  assert.match(localServer, /return require\('\.\/api\/_lib\/core\.cjs'\)\.technicianSafeRecord\(record, user\)/)
 })
 
 test('permite copiar un servicio individual de la agenda diaria', () => {
@@ -797,7 +797,7 @@ test('las agendas diaria y semanal renderizan directamente el estado de cada ser
   assert.match(source, /<TaskStatusBadge task=\{task\} date=\{day\} history=\{operationalHistory\} weekly \/>/)
   assert.doesNotMatch(source, /appendTaskStatusElement/)
   assert.match(polishStyles, /\.daily-agenda-task-status \{[\s\S]*?grid-column: 1;[\s\S]*?grid-row: 2;/)
-  assert.match(weeklyStyles, /:not\(\.agenda-task-status\)/)
+  assert.match(weeklyStyles, /\.week-task-summary > \.weekly-agenda-task-status \{\s*display: flex;/)
 })
 
 test('los servicios cerrados no ofrecen guardado y una finalización anticipada puede liberar agenda hoy', () => {
@@ -868,18 +868,18 @@ test('los horarios predeterminados cambian desde septiembre sin alterar servicio
   assert.match(source, /const createTeam = \(index, source, day\)[\s\S]*?tasks: defaultServiceTasksForDate\(day, weekly\)/)
 })
 
-test('cada equipo reserva una hora mínima y oculta turnos vacíos incompatibles', () => {
+test('cada equipo reserva un mínimo de 15 minutos y oculta turnos vacíos incompatibles', () => {
   const source = frontendSource()
   const help = fs.readFileSync(path.resolve(__dirname, '../src/HelpCenter.jsx'), 'utf8')
   const scheduling = fs.readFileSync(path.resolve(__dirname, '../src/domain/agenda/service-scheduling.mjs'), 'utf8')
-  assert.match(scheduling, /MINIMUM_SERVICE_RESERVATION_MINUTES = 60/)
+  assert.match(scheduling, /MINIMUM_SERVICE_RESERVATION_MINUTES = 15/)
   assert.match(scheduling, /Math\.max\([\s\S]*MINIMUM_SERVICE_RESERVATION_MINUTES/)
   assert.match(source, /removeUnavailableDefaultSlots\(\(team\.tasks \|\| \[\]\)\.map/)
   assert.match(source, /minimumServiceGapConflicts\(occupancyTeams\)/)
   assert.match(source, /No se puede reasignar porque/)
   assert.match(source, /className="task-schedule-alert" role="alert"/)
   assert.match(source, /separación operativa mínima/)
-  assert.match(help, /reserva operativa mínima de 60 minutos/)
+  assert.match(help, /reserva operativa mínima de 15 minutos/)
 })
 
 test('jornada laboral y horarios mensuales tienen permisos y editores separados', () => {
@@ -1245,7 +1245,7 @@ test('un planificador puede actualizar la ficha pendiente vinculada a la agenda 
 
 test('la interfaz ofrece equipos semanales editables, permisos por función e importación confirmada y reversible', () => {
   const source = frontendSource()
-  const weeklyToggle = source.slice(source.indexOf('const toggleWeeklyTech'), source.indexOf('const updateTask', source.indexOf('const toggleWeeklyTech')))
+  const weeklyToggle = source.slice(source.indexOf('const toggleWeeklyTech'), source.indexOf('const addTeam = day', source.indexOf('const toggleWeeklyTech')))
   const weeklyMemberSave = source.slice(source.indexOf('const persistMemberSelection'), source.indexOf('const toggleWeeklyTech'))
   assert.match(weeklyToggle, /activeTechs\.find\(item => item\.name === technician\)/)
   assert.doesNotMatch(weeklyToggle, /destinationTeam|movedTask/)
@@ -1273,7 +1273,7 @@ test('el ABM de vehículos integra estado, permisos, seguro privado y campos req
   assert.match(source, /\['vehicles', 'Flota', 'Administrar la flota de la empresa'\]/)
   assert.equal(NAVIGATION_ITEMS.find(item => item.id === 'vehicles')?.label, 'Flota')
   assert.equal(NAVIGATION_ITEMS.find(item => item.id === 'vehicles')?.icon, 'vehicle')
-  assert.match(source, /function Vehicles\(\{ history = \[\], vehicles, setVehicles, setNotice, ask, isAdministrator, stateRevision, refreshRemoteState, editRequest, onEditRequestHandled \}\)/)
+  assert.match(source, /function Vehicles\(\{ history = \[\], weekly = \{\}, persistWeeklyConfiguration, vehicles, setVehicles, setNotice, ask, isAdministrator, stateRevision, refreshRemoteState, editRequest, onEditRequestHandled \}\)/)
   for (const label of ['Marca', 'Modelo', 'Año', 'Kilometraje', 'Matrícula']) assert.match(source, new RegExp(`<RequiredLabel>${label}<\\/RequiredLabel>`))
   assert.match(source, /Ya existe un vehículo con esa matrícula/)
   assert.match(source, /Seguro vigente \(PDF\)/)
@@ -1318,7 +1318,7 @@ test('las agendas comparten las ubicaciones de instalación y distinguen reserva
   assert.doesNotMatch(source, /daily-unmonitored-zone/)
   assert.match(source, />Reservar nuevo abonado<\/button>/)
   assert.match(source, /onReserveSubscriber=\{serviceCode\(serviceForTask\(task\)\) === 'alarm-installation' \? beginSubscriberReservation : undefined\}/)
-  assert.match(source, /onReserveSubscriber=\{serviceCode\(serviceForWeeklyTask\(task\)\) === 'alarm-installation'/)
+  assert.match(source, /const selectedService = serviceForWeeklyTask\(task\)[\s\S]*?onReserveSubscriber=\{serviceCode\(selectedService\) === 'alarm-installation' \? beginDraftSubscriberReservation : undefined\}/)
   assert.match(source, /const exact = availableCustomers\.find\(customer => \[customer\.account, `\$\{customer\.account\} \$\{customer\.name\}`\]/)
   assert.doesNotMatch(source, /const exact = availableCustomers\.find\(customer => \[customer\.account, customer\.name/)
   assert.match(source, />Agregar cliente CLI<\/button>/)
@@ -1330,7 +1330,7 @@ test('las agendas comparten las ubicaciones de instalación y distinguen reserva
   const { selectDashboardNotifications } = await import('../src/domain/dashboard/dashboard-notifications.mjs')
   const notifications = selectDashboardNotifications({ history: [{ id: 'pending-pig', subscriberReservation: true, date: '2026-10-20', status: 'Pendiente' }], today: '2026-10-20', isAdministrator: true })
   assert.ok(notifications.some(notification => notification.id === 'reservation:pending-pig'))
-  assert.match(source, /subscriberReservation \? customers.filter\(customer => customerKind\(customer\) === 'subscriber'\) : customers/)
+  assert.match(functionSource('CustomerAutocomplete'), /customers\.filter\(customer => customer\.softguardPresence\?\.status !== 'inactive' && \(!subscriberReservation \|\| customerKind\(customer\) === 'subscriber'\)\)/)
   assert.match(source, /subscriberReservation=\{record.subscriberReservation\}/)
   assert.match(source, /kind: 'client'/)
   assert.match(fs.readFileSync(path.resolve(__dirname, '../src/features/dashboard/presentation/Dashboard.jsx'), 'utf8'), /zoneOf\(record\) !== 'no-monitoreada'/)

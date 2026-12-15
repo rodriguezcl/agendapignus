@@ -23,7 +23,7 @@ export default function HistorySegments({ records, filters, ...props }) {
   return <div className="history-segments">
     <HistorySegment {...props} id="current" title="Actuales y anteriores" description={`Hasta el ${dateLabel} inclusive`}
       records={current} filterKey={filterKey} shortcut={future.length > 0 &&
-        <button type="button" className="secondary" onClick={() => focusSection(futureRef.current)}>
+        <button title="Consultá los servicios previstos para fechas futuras." type="button" className="secondary" onClick={() => focusSection(futureRef.current)}>
           <Icon name="calendar" size={16} />Ver futuros ({future.length})
         </button>} />
     <HistorySegment {...props} id="future" title="Futuros" description={`Después del ${dateLabel}`}
@@ -64,9 +64,9 @@ function HistorySegment({ id, title, description, records, filterKey, sectionRef
           {[25, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}
         </select> registros</label>}
         {management && <span>{offset + 1}–{offset + visible.length} de {records.length}</span>}
-        <button type="button" className="secondary" disabled={currentPage <= 1} onClick={() => navigate(currentPage - 1)}>Anterior</button>
+        <button title="Mostrá la página anterior de este grupo de servicios." type="button" className="secondary" disabled={currentPage <= 1} onClick={() => navigate(currentPage - 1)}>Anterior</button>
         <span>Página {currentPage} de {pageCount}{!management && ` · ${records.length} servicios`}</span>
-        <button type="button" className="secondary" disabled={currentPage >= pageCount} onClick={() => navigate(currentPage + 1)}>Siguiente</button>
+        <button title="Mostrá la página siguiente de este grupo de servicios." type="button" className="secondary" disabled={currentPage >= pageCount} onClick={() => navigate(currentPage + 1)}>Siguiente</button>
       </nav>}
   </section>
 }

@@ -15,7 +15,7 @@ function frontendSources(entry = path.resolve(__dirname, '../../src/main.jsx')) 
     const add = value => {
       if (typeof value !== 'string' || !value.startsWith('.')) return
       const dependency = path.resolve(path.dirname(file), value)
-      if (/\.(jsx?|mjs)$/.test(dependency)) dependencies.push(dependency)
+      if (/\.(jsx?|[cm]js)$/.test(dependency)) dependencies.push(dependency)
     }
     const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] })
     traverse(ast, {

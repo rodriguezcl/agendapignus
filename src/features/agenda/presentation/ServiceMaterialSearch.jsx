@@ -20,7 +20,7 @@ export default function ServiceMaterialSearch({ mode, onSelect }) {
 
   if (error) return <div className="service-materials-search" role="alert">
     <span>{error}</span>
-    <button type="button" className="secondary" onClick={refresh}>Reintentar</button>
+    <button title="Volvé a cargar el catálogo de materiales." type="button" className="secondary" onClick={refresh}>Reintentar</button>
   </div>
   if (mode === 'scan') return <div className="service-materials-search" aria-busy={loading}>
     {loading ? <small role="status">Cargando catálogo…</small> :
@@ -39,7 +39,7 @@ export default function ServiceMaterialSearch({ mode, onSelect }) {
       <small role="status">{matches.length ? `${matches.length} resultado${matches.length === 1 ? '' : 's'}` : 'No se encontraron productos activos.'}</small>
       {matches.length > 0 && <ul className="service-materials-results">
         {matches.slice(0, limit).map(({ product, name }) => <li key={product.id}>
-          <button type="button" aria-label={`Agregar ${product.model} · ${name}`} onClick={() => {
+          <button title="Agregá una unidad de este producto al servicio." type="button" aria-label={`Agregar ${product.model} · ${name}`} onClick={() => {
             onSelect(product, name)
             setQuery('')
             setLimit(pageSize)
@@ -49,7 +49,7 @@ export default function ServiceMaterialSearch({ mode, onSelect }) {
           </button>
         </li>)}
       </ul>}
-      {matches.length > limit && <button type="button" className="secondary small" onClick={() => setLimit(limit + pageSize)}>Ver más resultados</button>}
+      {matches.length > limit && <button title="Cargá más productos que coincidan con la búsqueda." type="button" className="secondary small" onClick={() => setLimit(limit + pageSize)}>Ver más resultados</button>}
     </>}
   </div>
 }

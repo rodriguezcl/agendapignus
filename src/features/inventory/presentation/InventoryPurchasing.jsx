@@ -18,7 +18,7 @@ export default function InventoryPurchasing({ inventory, onCommand, initialView 
     const remaining = remainingFor(order, row)
     const received = row.quantity - remaining
     return <div className="inventory-order-receipt"><small>{received} de {row.quantity} recibidas</small>
-      {remaining > 0 && <button type="button" className="secondary small" disabled={!inventory || !product}
+      {remaining > 0 && <button title="Indicá qué materiales llegaron en este pedido." type="button" className="secondary small" disabled={!inventory || !product}
         onClick={() => { setLine({ order, row, product, remaining }); setQuantity(String(remaining)); setError(''); setMessage('') }}>Recibir</button>}</div>
   }
   async function receive(event) {
@@ -39,8 +39,8 @@ export default function InventoryPurchasing({ inventory, onCommand, initialView 
         <p><strong>{line.row.name}</strong><br/>Pedido {line.order.number} · {line.row.client}</p>
         <label>Unidades recibidas en Central<input type="number" required min="1" max={line.remaining} step="1" value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
         {error && <p role="alert" className="field-error">{error}</p>}
-        <div className="products-form-actions"><button type="button" className="secondary" disabled={busy} onClick={() => setLine(null)}>Cancelar</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Guardando…' : 'Registrar recepción'}</button></div>
+        <div className="products-form-actions"><button title="Cerrá sin registrar la recepción del pedido." type="button" className="secondary" disabled={busy} onClick={() => setLine(null)}>Cancelar</button>
+          <button title="Confirmá las cantidades recibidas del proveedor." type="submit" className="primary" disabled={busy}>{busy ? 'Guardando…' : 'Registrar recepción'}</button></div>
       </form>
     </EditorModal>}
   </>

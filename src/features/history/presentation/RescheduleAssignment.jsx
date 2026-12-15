@@ -63,7 +63,7 @@ export default function RescheduleAssignment({ record, assign, disabled, onBusyC
   return <section className="reschedule-assignment" aria-label="Responsable de la reprogramación">
     {!editing ? <div className="reschedule-assignment-overview">
       <div><b>Responsable de la reprogramación</b><p>{assignment?.name || 'Sin asignar'}</p></div>
-      {assign && <button type="button" className="secondary" disabled={disabled} onClick={() => { setError(''); setEditing(true) }}>
+      {assign && <button title="Elegí quién se hará cargo de la reprogramación." type="button" className="secondary" disabled={disabled} onClick={() => { setError(''); setEditing(true) }}>
         {assignment ? 'Cambiar responsable' : 'Asignar responsable'}
       </button>}
     </div> : <form onSubmit={save}>
@@ -79,11 +79,11 @@ export default function RescheduleAssignment({ record, assign, disabled, onBusyC
         'Al asignar un responsable, solo esa persona verá el aviso en la campana.'}</small>
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="reschedule-assignment-buttons">
-        {!loading && !options ? <button type="button" className="secondary" disabled={disabled} onClick={() => { setError(''); setAttempt(value => value + 1) }}>Reintentar</button> :
-          <button className="primary" type="submit" disabled={disabled || !options || selected === options.assigneeId}>
+        {!loading && !options ? <button title="Volvé a cargar las opciones de responsables." type="button" className="secondary" disabled={disabled} onClick={() => { setError(''); setAttempt(value => value + 1) }}>Reintentar</button> :
+          <button title="Guardá el responsable de la reprogramación." className="primary" type="submit" disabled={disabled || !options || selected === options.assigneeId}>
             {saving.current ? 'Guardando…' : 'Guardar responsable'}
           </button>}
-        <button type="button" className="secondary" disabled={saving.current} onClick={() => { setEditing(false); setOptions(null); setError('') }}>Cancelar</button>
+        <button title="Cerrá el selector sin cambiar el responsable." type="button" className="secondary" disabled={saving.current} onClick={() => { setEditing(false); setOptions(null); setError('') }}>Cancelar</button>
       </div>
     </form>}
   </section>

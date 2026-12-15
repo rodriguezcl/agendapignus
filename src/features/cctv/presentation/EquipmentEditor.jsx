@@ -70,16 +70,16 @@ export function EquipmentEditor({ value = [], onChange, readOnly = false, disabl
           </div>
           <label>Observaciones<textarea aria-label="Observaciones" disabled={disabled} maxLength="3000" rows="3" value={item.notes || ''} onChange={event => update(item.id, { notes: event.target.value })} /></label>
           <div className="cctv-editor-toolbar" role="group" aria-label={`Acciones del equipo ${index + 1}`}>
-            <button type="button" disabled={disabled || index === 0} onClick={() => change(reorderEquipment(items, item.id, -1))} aria-label={`Subir ${item.label || kindLabel}`}>Subir</button>
-            <button type="button" disabled={disabled || index === items.length - 1} onClick={() => change(reorderEquipment(items, item.id, 1))} aria-label={`Bajar ${item.label || kindLabel}`}>Bajar</button>
-            <button type="button" disabled={disabled} onClick={() => remove(item)}>Quitar equipo</button>
+            <button title="Mové este equipo un lugar hacia arriba." type="button" disabled={disabled || index === 0} onClick={() => change(reorderEquipment(items, item.id, -1))} aria-label={`Subir ${item.label || kindLabel}`}>Subir</button>
+            <button title="Mové este equipo un lugar hacia abajo." type="button" disabled={disabled || index === items.length - 1} onClick={() => change(reorderEquipment(items, item.id, 1))} aria-label={`Bajar ${item.label || kindLabel}`}>Bajar</button>
+            <button title="Quitá este equipo de la lista de la ficha." type="button" disabled={disabled} onClick={() => remove(item)}>Quitar equipo</button>
           </div>
         </div>}
       </details>
     })}</div>
     {!readOnly && <>
-      {removed && <div className="cctv-editor-undo" role="status"><span>Se quitó: {removed}.</span><button type="button" disabled={disabled || items.length >= schema.MAX_EQUIPMENT_ITEMS} onClick={restore}>Deshacer eliminación</button></div>}
-      <div className="cctv-equipment-add"><label>Agregar equipo de<AlphabeticalSelect aria-label="Agregar equipo de" disabled={disabled} value={category} onChange={event => setCategory(event.target.value)}>{Object.entries(schema.EQUIPMENT_CATEGORIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</AlphabeticalSelect></label><button type="button" disabled={disabled || items.length >= schema.MAX_EQUIPMENT_ITEMS} onClick={() => change([...items, newEquipmentItem(category)])}>+ Agregar equipo</button><span>{items.length} / {schema.MAX_EQUIPMENT_ITEMS} equipos</span></div>
+      {removed && <div className="cctv-editor-undo" role="status"><span>Se quitó: {removed}.</span><button title="Recuperá el equipo que acabás de quitar." type="button" disabled={disabled || items.length >= schema.MAX_EQUIPMENT_ITEMS} onClick={restore}>Deshacer eliminación</button></div>}
+      <div className="cctv-equipment-add"><label>Agregar equipo de<AlphabeticalSelect aria-label="Agregar equipo de" disabled={disabled} value={category} onChange={event => setCategory(event.target.value)}>{Object.entries(schema.EQUIPMENT_CATEGORIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</AlphabeticalSelect></label><button title="Agregá un equipo a la categoría seleccionada." type="button" disabled={disabled || items.length >= schema.MAX_EQUIPMENT_ITEMS} onClick={() => change([...items, newEquipmentItem(category)])}>+ Agregar equipo</button><span>{items.length} / {schema.MAX_EQUIPMENT_ITEMS} equipos</span></div>
     </>}
   </section>
 }

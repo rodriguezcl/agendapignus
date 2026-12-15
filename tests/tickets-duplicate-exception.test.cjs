@@ -157,7 +157,11 @@ for (const engine of ['sqlite', 'postgres']) test(`Tickets ${engine}: excepción
       assert.ok((await store.query(santos, c.state, { scope: 'mine', customerId: c.customerId })).items.some(item => item.id === merged.id))
       await store.run(admin, c.state, command('resolve', { id: merged.id, version: merged.version, note: 'Se verificó el funcionamiento del sistema' }))
       const notices = (await store.query(santos, c.state, { mode: 'notifications' })).notifications
-      assert.ok(notices.some(notice => notice.target.ticketId === merged.id && notice.title.includes('Caso resuelto')))
+      assert.ok(!notices.some(notice => notice.target.ticketId === merged.id), 'El cierre no deja pendientes en la campana')
+      const persisted = await env.query('SELECT data FROM pignus_ticket_notifications WHERE ticket_id=? AND recipient_id=?', [merged.id, santos.id])
+      const closures = persisted.map(row => JSON.parse(row.data)).filter(notice => notice.eventLabel === 'Caso resuelto')
+      assert.equal(closures.length, 1)
+      assert.equal(closures[0].target.ticketId, merged.id)
     })
 
     await t.test('una fusión posterior a la consulta exige revisar el principal antes de aportar desde la vista previa o el informe', async () => {

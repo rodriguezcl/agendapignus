@@ -160,19 +160,19 @@ export function PlanimetryEditor({ value, equipment = [], onChange, readOnly = f
       photoChoice={item => ({ ...item, detail: [productName(catalog.find(item) || item), item.label, item.location, `${availableUnits(item)} por ubicar`].filter(Boolean).join(' · '), disabled: !availableUnits(item) })}
       disabled={disabled || drawing.elements.length >= schema.MAX_DRAWING_ELEMENTS} onChoose={id => changeTool('inventory', id)} />}
     {!readOnly && <div className="cctv-editor-toolbar" role="group" aria-label="Herramientas del plano">
-      <button type="button" disabled={disabled} aria-pressed={tool === 'select'} onClick={() => changeTool('select')}>Seleccionar / mover</button>
-      {Object.entries(schema.DRAWING_TYPES).filter(([type]) => type !== 'equipment').map(([type, label]) => <button key={type} type="button" disabled={disabled} aria-pressed={tool === type} onClick={() => changeTool(type)}>+ {label}</button>)}
-      <button type="button" disabled={locked || !undoCount} onClick={() => restore(undo, redo)}>Deshacer</button>
-      <button type="button" disabled={locked || !redoCount} onClick={() => restore(redo, undo)}>Rehacer</button>
-      <button type="button" disabled={locked} aria-pressed={snap} onClick={() => setSnap(!snap)}>Ajustar a cuadrícula</button>
+      <button title="Seleccioná un elemento del plano para editarlo." type="button" disabled={disabled} aria-pressed={tool === 'select'} onClick={() => changeTool('select')}>Seleccionar / mover</button>
+      {Object.entries(schema.DRAWING_TYPES).filter(([type]) => type !== 'equipment').map(([type, label]) => <button title="Elegí qué tipo de elemento dibujar o colocar." key={type} type="button" disabled={disabled} aria-pressed={tool === type} onClick={() => changeTool(type)}>+ {label}</button>)}
+      <button title="Deshacé el último cambio que hiciste en el plano." type="button" disabled={locked || !undoCount} onClick={() => restore(undo, redo)}>Deshacer</button>
+      <button title="Volvé a aplicar el cambio que acabás de deshacer." type="button" disabled={locked || !redoCount} onClick={() => restore(redo, undo)}>Rehacer</button>
+      <button title="Activá o desactivá el ajuste a la cuadrícula." type="button" disabled={locked} aria-pressed={snap} onClick={() => setSnap(!snap)}>Ajustar a cuadrícula</button>
     </div>}
     <div className="cctv-editor-toolbar" role="group" aria-label="Zoom del plano">
-      <button type="button" disabled={zoom === 100} onClick={() => setZoom(zoom - 25)} aria-label="Alejar plano">−</button>
-      <button type="button" disabled={zoom === 100} onClick={() => setZoom(100)} aria-label="Restablecer zoom">{zoom}%</button>
-      <button type="button" disabled={zoom === 200} onClick={() => setZoom(zoom + 25)} aria-label="Acercar plano">+</button>
-      {!readOnly && <button type="button" disabled={disabled} aria-pressed={tool === 'pan'} onClick={() => changeTool(tool === 'pan' ? 'select' : 'pan')}>Desplazar vista</button>}
+      <button title="Reducí la ampliación para ver más del plano." type="button" disabled={zoom === 100} onClick={() => setZoom(zoom - 25)} aria-label="Alejar plano">−</button>
+      <button title="Volvé a mostrar el plano a su tamaño original." type="button" disabled={zoom === 100} onClick={() => setZoom(100)} aria-label="Restablecer zoom">{zoom}%</button>
+      <button title="Aumentá la ampliación para ver más detalle." type="button" disabled={zoom === 200} onClick={() => setZoom(zoom + 25)} aria-label="Acercar plano">+</button>
+      {!readOnly && <button title="Desplazá la vista para recorrer el plano." type="button" disabled={disabled} aria-pressed={tool === 'pan'} onClick={() => changeTool(tool === 'pan' ? 'select' : 'pan')}>Desplazar vista</button>}
     </div>
-    {!locked && tool !== 'select' && tool !== 'move' && tool !== 'pan' && <button className="cctv-plan-keyboard-add" type="button" onClick={() => {
+    {!locked && tool !== 'select' && tool !== 'move' && tool !== 'pan' && <button title="Colocá un elemento en el centro del plano." className="cctv-plan-keyboard-add" type="button" onClick={() => {
       if (!isSegment(tool)) placeAt({ x: 500, y: 325 })
       else if (drawing.elements.length < schema.MAX_DRAWING_ELEMENTS) {
         const element = { id: makeId(), type: tool, x: 350, y: 325, x2: 650, y2: tool === 'area' ? 475 : 325, label: tool === 'area' ? 'Área' : '' }
@@ -233,10 +233,10 @@ export function PlanimetryEditor({ value, equipment = [], onChange, readOnly = f
           {['x', 'y', ...(isSegment(selected.type) ? ['x2', 'y2'] : [])].map(coordinate => <label key={coordinate}>{({ x: 'Posición X', y: 'Posición Y', x2: 'Final X', y2: 'Final Y' })[coordinate]}<input type="number" min="0" max={coordinate.startsWith('x') ? 1000 : 650} disabled={disabled} value={selected[coordinate]} onChange={event => { if (event.target.value !== '' && event.target.validity.valid) updateSelected({ [coordinate]: Number(event.target.value) }) }} /></label>)}
           {!isSegment(selected.type) && <label>Orientación (°)<input type="number" min="0" max="360" disabled={disabled} value={selected.rotation || 0} onChange={event => { if (event.target.value !== '' && event.target.validity.valid) updateSelected({ rotation: Number(event.target.value) }) }} /></label>}
         </div>
-        <div className="cctv-editor-toolbar"><button type="button" disabled={disabled} onClick={() => changeTool('move')}>Mover con un toque</button><button type="button" disabled={disabled || !canDuplicate} onClick={duplicateSelected}>Duplicar elemento</button><button type="button" disabled={disabled} onClick={() => { commit(removeDrawingElement(drawing, selectedId)); setSelectedId(''); changeTool('select') }}>Quitar elemento</button></div>
+        <div className="cctv-editor-toolbar"><button title="Mové el elemento seleccionado a otra posición." type="button" disabled={disabled} onClick={() => changeTool('move')}>Mover con un toque</button><button title="Creá una copia del elemento seleccionado." type="button" disabled={disabled || !canDuplicate} onClick={duplicateSelected}>Duplicar elemento</button><button title="Quitá el elemento seleccionado del plano." type="button" disabled={disabled} onClick={() => { commit(removeDrawingElement(drawing, selectedId)); setSelectedId(''); changeTool('select') }}>Quitar elemento</button></div>
       </>}
     </div>}
-    <div className="cctv-editor-footer"><span>{drawing.elements.length} / {schema.MAX_DRAWING_ELEMENTS} elementos · Plano orientativo, sin escala.</span>{allowDownload && <button type="button" disabled={disabled || Boolean(parsed.error) || !drawing.elements.length} onClick={exportSvg}>Descargar plano SVG</button>}</div>
+    <div className="cctv-editor-footer"><span>{drawing.elements.length} / {schema.MAX_DRAWING_ELEMENTS} elementos · Plano orientativo, sin escala.</span>{allowDownload && <button title="Descargá el dibujo del plano en formato SVG." type="button" disabled={disabled || Boolean(parsed.error) || !drawing.elements.length} onClick={exportSvg}>Descargar plano SVG</button>}</div>
     <p className="cctv-editor-help" role="status" aria-live="polite">{message}</p>
   </section>
 }
