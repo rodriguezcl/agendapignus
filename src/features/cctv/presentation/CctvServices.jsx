@@ -72,7 +72,8 @@ const serialize = value => JSON.stringify(value)
 export const rebaseCctvDrafts = ({ drafts, baseline, dossier, savedSection }) => {
   const latest = draftsFor(dossier), nextDrafts = {}, nextBaseline = {}
   for (const section of Object.keys(latest)) {
-    const replace = section === savedSection || (savedSection === 'equipment' && section === 'cameras') || serialize(drafts[section]) === serialize(baseline[section])
+    const technicalSaved = savedSection === 'technical' && ['plans', 'equipment', 'cameras'].includes(section)
+    const replace = technicalSaved || section === savedSection || (savedSection === 'equipment' && section === 'cameras') || serialize(drafts[section]) === serialize(baseline[section])
     nextDrafts[section] = structuredClone(replace ? latest[section] : drafts[section])
     nextBaseline[section] = structuredClone(replace ? latest[section] : baseline[section])
   }
@@ -202,6 +203,23 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
   const cameraDraft = drafts.cameras.value
   const cameraCountChanged = cameraDraft !== baseline.current.cameras.value
   const inventoryCameras = schema.inventoryCameraCount(drafts.equipment)
+  const equipmentChanged = cameraCountChanged || serialize(drafts.equipment) !== serialize(baseline.current.equipment)
+  const technicalSaveDisabled = saveDisabled || (drafts.plans.file ? !drafts.plans.title.trim() : !equipmentChanged)
+  const selectPlan = file => {
+    if (!file) return edit('plans', emptyPlan())
+    const title = file.fileName.replace(/\.[^.]+$/, '').trim().slice(0, 160) || 'Plano'
+    edit('plans', { file, title })
+  }
+  const saveTechnical = event => {
+    event.preventDefault()
+    if (technicalSaveDisabled) return
+    if (!equipmentChanged) return save('addPlan', drafts.plans, 'plans')
+    return save('saveEquipment', {
+      items: drafts.equipment,
+      ...(cameraCountChanged && { cameraCount: cameraDraft === '' ? null : Number(cameraDraft) }),
+      ...(drafts.plans.file && drafts.plans)
+    }, 'technical')
+  }
   const saveAccountFields = async (command, onSuccess, message) => {
     if (saveDisabled || busyRef.current) return
     busyRef.current = true; setBusy(true); setError(''); setNotice('')
@@ -332,32 +350,33 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
           <h4>Historial de mantenimiento</h4>
           <ActivityTimeline entries={(dossier.activity || []).filter(item => item.action === 'saveMaintenance')} colors={colorByAuthor} customerId={customerId} canDownload={canDownload} />
         </>}
-        {tab === 'plans' && <>
-          <section className="cctv-technical-section" aria-labelledby={`${tabId}-equipment-heading`}>
-            <div className="cctv-technical-heading">
-              <h3 id={`${tabId}-equipment-heading`}>Ficha técnica</h3>
-              <a href={`#${tabId}-plan-heading`}>Ir al plano</a>
-            </div>
-            {canEdit ? <form className="cctv-form" onSubmit={event => submit(event, 'saveEquipment', { items: drafts.equipment, ...(cameraCountChanged && { cameraCount: cameraDraft === '' ? null : Number(cameraDraft) }) }, 'equipment')}>
-              <label>Cantidad de cámaras<input type="number" min="0" step="1" max={Number.MAX_SAFE_INTEGER} disabled={disabled} value={cameraDraft}
-                placeholder={String(inventoryCameras ?? 'Sin informar')} onChange={event => edit('cameras', { value: event.target.value })} /></label>
+        {tab === 'plans' && <section className="cctv-technical-section" aria-labelledby={`${tabId}-technical-heading`}>
+          <h3 id={`${tabId}-technical-heading`}>Ficha técnica y planimetría</h3>
+          {canEdit ? <form className="cctv-form" onSubmit={saveTechnical}>
+            <label className="cctv-camera-count">Cantidad de cámaras
+              <input type="number" min="0" step="1" max={Number.MAX_SAFE_INTEGER} disabled={disabled} value={cameraDraft}
+                placeholder={String(inventoryCameras ?? 'Sin informar')} onChange={event => edit('cameras', { value: event.target.value })} />
               {inventoryCameras !== null && <small>Según los equipos de la ficha: {inventoryCameras}.</small>}
+            </label>
+            <CctvFileField label="Adjuntar plano" value={drafts.plans.file} onChange={selectPlan} onBusyChange={setFileBusy} disabled={disabled} allowImages />
+            {drafts.plans.file && <>
+              <label>Nombre del plano<input required disabled={disabled} maxLength={160} value={drafts.plans.title} onChange={event => edit('plans', { title: event.target.value })} /></label>
+              <label>Notas (opcional)<textarea disabled={disabled} rows={3} maxLength={10000} value={drafts.plans.notes} onChange={event => edit('plans', { notes: event.target.value })} /></label>
+            </>}
+            <details className="cctv-history">
+              <summary>Equipos instalados ({drafts.equipment.length})</summary>
               <EquipmentEditor value={drafts.equipment} onChange={items => edit('equipment', items)} disabled={disabled} />
-              <button title="Guardá el inventario de equipos de esta cuenta." className="primary" disabled={saveDisabled || (!cameraCountChanged && serialize(drafts.equipment) === serialize(baseline.current.equipment))}><Icon name="check" />Guardar ficha técnica</button>
-            </form> : <><p>Cantidad de cámaras: {dossier.cameraCount ?? inventoryCameras ?? 'Sin informar'}</p><EquipmentEditor value={dossier.equipment || []} readOnly /></>}
-            <details className="cctv-history"><summary>Historial de la ficha técnica</summary><ActivityTimeline entries={(dossier.activity || []).filter(item => item.action === 'saveEquipment')} colors={colorByAuthor} /></details>
-          </section>
-          <section className="cctv-technical-section" aria-labelledby={`${tabId}-plan-heading`}>
-            <h3 id={`${tabId}-plan-heading`} tabIndex={-1}>Planimetría</h3>
-            {canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'addPlan', drafts.plans, 'plans')}><fieldset disabled={disabled}>
-              <label>Nombre del plano<input required maxLength={160} value={drafts.plans.title} onChange={event => edit('plans', { title: event.target.value })} /></label>
-              <label>Notas (opcional)<textarea aria-label="Notas (opcional)" rows={3} maxLength={10000} value={drafts.plans.notes} onChange={event => edit('plans', { notes: event.target.value })} /></label>
-              <CctvFileField label="Archivo del plano" value={drafts.plans.file} onChange={file => edit('plans', { file })} onBusyChange={setFileBusy} disabled={disabled} allowImages />
-              <button title="Guardá el archivo como nueva versión del plano." className="primary" disabled={saveDisabled || !drafts.plans.title.trim() || !drafts.plans.file}><Icon name="check" />Guardar nueva versión</button>
-            </fieldset></form>}
-            <h4>Versiones guardadas</h4><div className="cctv-entries">{[...(dossier.plans || [])].reverse().map((item, index) => <PlanVersion key={item.id} item={item} version={item.version || (dossier.plans.length - index)} colors={colorByAuthor} customerId={customerId} canDownload={canDownload} />)}{!dossier.plans?.length && <p className="cctv-empty">Todavía no hay planos guardados.</p>}</div>
-          </section>
-        </>}
+            </details>
+            <button type="submit" className="primary" disabled={technicalSaveDisabled}><Icon name="check" />Guardar ficha técnica</button>
+          </form> : <p>Cantidad de cámaras: {dossier.cameraCount ?? inventoryCameras ?? 'Sin informar'}</p>}
+          <h4>Versiones guardadas</h4>
+          <div className="cctv-entries">
+            {[...(dossier.plans || [])].reverse().map((item, index) => <PlanVersion key={item.id} item={item} version={item.version || (dossier.plans.length - index)} colors={colorByAuthor} customerId={customerId} canDownload={canDownload} />)}
+            {!dossier.plans?.length && <p className="cctv-empty">Todavía no hay planos guardados.</p>}
+          </div>
+          {!canEdit && <EquipmentEditor value={dossier.equipment || []} readOnly />}
+          <details className="cctv-history"><summary>Historial de la ficha técnica</summary><ActivityTimeline entries={(dossier.activity || []).filter(item => item.action === 'saveEquipment' || item.action === 'addPlan')} colors={colorByAuthor} /></details>
+        </section>}
         {tab === 'improvements' && <><h3>Mejoras propuestas</h3>{canEdit && <form className="cctv-form" onSubmit={event => submit(event, 'addImprovement', drafts.improvements, 'improvements')}><fieldset disabled={disabled}><label>Mejora propuesta<input required maxLength={160} value={drafts.improvements.title} onChange={event => edit('improvements', { title: event.target.value })} /></label><label>Detalle<textarea aria-label="Detalle" required rows={4} maxLength={10000} value={drafts.improvements.description} onChange={event => edit('improvements', { description: event.target.value })} /></label><label>Prioridad<AlphabeticalSelect aria-label="Prioridad" value={drafts.improvements.priority} onChange={event => edit('improvements', { priority: event.target.value })}>{['Normal', 'Alta', 'Baja'].map(priority => <option key={priority}>{priority}</option>)}</AlphabeticalSelect></label><button title="Agregá esta propuesta a la lista de mejoras." className="primary" disabled={saveDisabled || !drafts.improvements.title.trim() || !drafts.improvements.description.trim()}><Icon name="plus" />Agregar mejora</button></fieldset></form>}<div className="cctv-entries">{[...(dossier.improvements || [])].sort((left, right) => Number(Boolean(left.completed)) - Number(Boolean(right.completed)) || String(right.at || '').localeCompare(String(left.at || ''))).map(item => <Entry key={item.id} item={item} colors={colorByAuthor} className={item.completed ? 'cctv-completed' : ''}><div className="cctv-improvement-title"><label className="cctv-check"><input type="checkbox" checked={Boolean(item.completed)} disabled={!canEdit || saveDisabled} aria-label={`${item.completed ? 'Marcar pendiente' : 'Marcar realizada'}: ${item.title}`} onChange={event => save('toggleImprovement', { id: item.id, completed: event.target.checked })} /><strong>{item.completed ? <s>{item.title}</s> : item.title}</strong></label><span className="cctv-badge">{item.priority || 'Normal'}</span></div><p className="cctv-text">{item.description}</p>{item.completed && <p className="cctv-completion">Realizada por {item.completedBy?.name || 'Usuario registrado'} · {cctvTimestamp(item.completedAt)}</p>}</Entry>)}{!dossier.improvements?.length && <p className="cctv-empty">Todavía no hay mejoras propuestas.</p>}</div></>}
       </section>
     </>}
@@ -409,5 +428,16 @@ export function CctvFileField({ value, onChange, onBusyChange, disabled, allowIm
     catch (cause) { if (alive.current) setError(cause.message) }
     finally { if (input.current) input.current.value = ''; onBusyChange?.(false) }
   }
-  return <div className="cctv-file-field"><label>{label}<input ref={input} type="file" accept={allowImages ? '.pdf,.jpg,.jpeg,.png,.webp' : '.pdf'} disabled={disabled} onChange={choose} /></label><small>{allowImages ? 'PDF, JPG, PNG o WEBP' : 'PDF'} · Hasta 3 MB</small>{value && <div className="cctv-inline-actions"><span>{value.fileName}</span><button title="Quitá este archivo antes de guardar la ficha." type="button" className="secondary" disabled={disabled} onClick={() => { onChange(null); setError('') }}>Quitar archivo del borrador</button></div>}{error && <p className="field-error" role="alert">{error}</p>}</div>
+  const planSelected = allowImages && value
+  return <div className="cctv-file-field">
+    {planSelected ? <strong>Plano seleccionado</strong> : <>
+      <label>{label}<input ref={input} type="file" accept={allowImages ? '.pdf,.jpg,.jpeg,.png,.webp' : '.pdf'} disabled={disabled} onChange={choose} /></label>
+      <small>{allowImages ? 'PDF, JPG, PNG o WEBP' : 'PDF'} · Hasta 3 MB</small>
+    </>}
+    {value && <div className="cctv-inline-actions">
+      <span>{value.fileName}</span>
+      <button title="Quitá este archivo antes de guardar la ficha." type="button" className="secondary" disabled={disabled} onClick={() => { onChange(null); setError('') }}>Quitar archivo del borrador</button>
+    </div>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+  </div>
 }

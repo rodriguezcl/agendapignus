@@ -155,6 +155,22 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.equal(await count(), 0)
       await env.store.run(admin, state, command('saveEquipment', { items, cameraCount: null }, 5))
       assert.equal(await count(), 3)
+      const payload = { items, cameraCount: 58, title: 'Acceso', notes: 'Planta baja', file: fileFor() }
+      await rejects(() => env.store.run(admin, state, command('saveEquipment', { ...payload, title: '' }, 6)), 400)
+      assert.equal(await count(), 3)
+      const combined = command('saveEquipment', payload, 6)
+      const saved = await env.store.run(admin, state, combined)
+      assert.equal(saved.dossier.version, 7)
+      assert.equal(await count(), 58)
+      assert.deepEqual(saved.dossier.equipment, next.dossier.equipment)
+      assert.deepEqual(saved.dossier.plans.slice(0, 2), next.dossier.plans)
+      const plan = saved.dossier.plans[2]
+      assert.equal(plan.version, 3)
+      assert.equal(plan.notes, payload.notes)
+      assert.equal(saved.dossier.activity.at(-1).details.planId, plan.id)
+      assert.deepEqual((await env.store.attachment(admin, state, 'a', plan.file.id)).data, pdf)
+      const replay = await env.store.run(admin, state, combined)
+      assert.deepEqual(replay.dossier.plans, saved.dossier.plans)
     } finally { await env.close() }
   })
 

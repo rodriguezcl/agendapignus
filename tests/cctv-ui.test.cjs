@@ -56,7 +56,7 @@ test('cada solapa describe su contenido al seleccionarla, también en una ficha 
   }
 })
 
-test('ambos accesos abren una misma solapa con el inventario y el plano en formularios independientes', () => {
+test('ambos accesos muestran una sola ficha con cantidad de cámaras, adjunto y un único guardado', () => {
   for (const entry of ['plans', 'equipment']) {
     const { document } = render(entry)
     const [panel] = nodes(document, node => node.attribs?.role === 'tabpanel')
@@ -65,11 +65,14 @@ test('ambos accesos abren una misma solapa con el inventario y el plano en formu
     assert.equal(active[0].children[0].data, 'Ficha técnica y planimetría')
     assert.equal(active[0].attribs['aria-controls'], panel.attribs.id)
     const forms = nodes(panel, node => node.name === 'form')
-    assert.equal(forms.length, 2)
-    for (const [index, label] of ['Guardar ficha técnica', 'Guardar nueva versión'].entries()) {
-      const buttons = nodes(forms[index], node => node.name === 'button' && node.children.some(child => child.data === label))
-      assert.equal(buttons.length, 1, label)
-    }
+    assert.equal(forms.length, 1)
+    const inputs = nodes(forms[0], node => node.name === 'input')
+    assert.deepEqual(inputs.slice(0, 2).map(node => node.attribs.type), ['number', 'file'])
+    assert.equal(inputs[1].attribs.accept, '.pdf,.jpg,.jpeg,.png,.webp')
+    const submits = nodes(forms[0], node => node.name === 'button' && node.attribs.type !== 'button')
+    assert.equal(submits.length, 1)
+    assert.ok(submits[0].children.some(child => child.data === 'Guardar ficha técnica'))
+    assert.equal(nodes(panel, node => node.attribs?.class === 'cctv-technical-section').length, 1)
   }
 })
 
@@ -343,4 +346,12 @@ test('guardar una sección limpia su borrador, renueva los apartados intactos y 
   assert.deepEqual(savedPlan.drafts.plans, baseline.plans)
   assert.deepEqual(savedPlan.drafts.equipment, unsavedEquipment)
   assert.deepEqual(savedPlan.baseline.equipment, baseline.equipment)
+  const combined = ui.rebaseCctvDrafts({
+    drafts: { ...drafts, equipment: unsavedEquipment, cameras: { value: '058' }, plans: { ...drafts.plans, file: draftFile } },
+    baseline, dossier: { ...dossier, cameraCount: 58 }, savedSection: 'technical'
+  })
+  assert.deepEqual(combined.drafts.equipment, dossier.equipment)
+  assert.deepEqual(combined.drafts.cameras, { value: '58' })
+  assert.deepEqual(combined.drafts.plans, baseline.plans)
+  assert.deepEqual(combined.drafts.news, drafts.news)
 })

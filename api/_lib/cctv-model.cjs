@@ -24,7 +24,7 @@ function validateCommand(input) {
   if (!['addNews', 'saveMaintenance', 'addPlan', 'addImprovement', 'toggleImprovement', 'saveEquipment'].includes(input.action)) fail('La acción solicitada no está disponible.')
   if (!object(input.payload)) fail('Los datos de la acción no son válidos.')
   if (Object.hasOwn(input.payload, 'files') || Object.hasOwn(input.payload, 'attachments')) fail('Cada aporte admite un único archivo.')
-  if (input.payload.file != null && !['addNews', 'saveMaintenance', 'addPlan'].includes(input.action)) fail('Esta acción no admite archivos.')
+  if (input.payload.file != null && !['addNews', 'saveMaintenance', 'addPlan', 'saveEquipment'].includes(input.action)) fail('Esta acción no admite archivos.')
   return { customerId, commandId, expectedVersion: input.expectedVersion, action: input.action, payload: input.payload }
 }
 
@@ -32,6 +32,12 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
   const dossier = structuredClone(current), payload = command.payload, author = authorFor(user)
   let summary, details
   const entry = fields => ({ id: randomUUID(), at, author: { ...author }, ...fields })
+  const appendPlan = () => {
+    if (!file || payload.drawing != null) fail('Adjuntá el plano terminado como imagen o PDF.')
+    const plan = entry({ title: text(payload.title, 'Título', 160, true), notes: text(payload.notes, 'Observaciones del plano', 10000), version: dossier.plans.length + 1, file })
+    dossier.plans.push(plan)
+    return plan
+  }
   switch (command.action) {
     case 'addNews': {
       const news = entry({ title: text(payload.title, 'Título', 160, true), body: text(payload.body, 'Novedad', 20000, true), ...(file ? { file } : {}) })
@@ -50,9 +56,8 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
       break
     }
     case 'addPlan': {
-      if (!file || payload.drawing != null) fail('Adjuntá el plano terminado como imagen o PDF.')
-      const plan = entry({ title: text(payload.title, 'Título', 160, true), notes: text(payload.notes, 'Observaciones del plano', 10000), version: dossier.plans.length + 1, file })
-      dossier.plans.push(plan); summary = `Plano versión ${plan.version}: ${plan.title}`; details = { planId: plan.id, version: plan.version }
+      const plan = appendPlan()
+      summary = `Plano versión ${plan.version}: ${plan.title}`; details = { planId: plan.id, version: plan.version }
       break
     }
     case 'addImprovement': {
@@ -84,6 +89,12 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
         dossier.cameraCount = count
       }
       dossier.equipment = items; summary = 'Actualizó el equipamiento instalado'
+      if (file) {
+        const plan = appendPlan()
+        details.planId = plan.id
+        details.version = plan.version
+        summary = `Actualizó la ficha técnica y adjuntó el plano (versión ${plan.version}): ${plan.title}`
+      }
       break
     }
   }

@@ -12,7 +12,7 @@ function validateCctvAttachment(file, action) {
   if (!data.length || data.length > MAX_FILE_BYTES || data.toString('base64') !== file.data) fail('El archivo está vacío o su codificación no es válida.')
   const mimeType = detectedMime(data)
   const pdfOnly = action === 'addNews' || action === 'saveMaintenance'
-  const allowed = pdfOnly ? ['application/pdf'] : action === 'addPlan' ? ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] : []
+  const allowed = pdfOnly ? ['application/pdf'] : ['addPlan', 'saveEquipment'].includes(action) ? ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] : []
   if (!allowed.includes(mimeType) || mimeType !== (file.mimeType || file.mime)) {
     fail(pdfOnly ? 'En esta sección solo se admiten archivos PDF.' : 'El contenido debe coincidir con un archivo PDF, JPG, PNG o WEBP.')
   }
