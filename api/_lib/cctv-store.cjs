@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const model = require('./cctv-model.cjs')
-const { inventoryCameraCount } = require('../../shared/cctv-schema.cjs')
+const { inventoryCameraCount, planSeries } = require('../../shared/cctv-schema.cjs')
 const { validateCctvAttachment, attachmentMetadata } = require('./cctv-attachments.cjs')
 
 const TABLES = ['pignus_cctv_dossiers', 'pignus_cctv_attachments', 'pignus_cctv_commands', 'pignus_cctv_plan_uploads']
@@ -126,6 +126,30 @@ function createCctvStore({ sql, db }) {
       return { ...access().presentCctvCustomer(customer, user), updatedAt: row?.updated_at || null, pendingImprovements: Number(row?.pending_improvements || 0), equipmentCount: Number(row?.equipment_count || 0), cameraCount }
     }) }
   }
+  async function servicePlans(user, state, ids, includePlans) {
+    const matches = access().assignedCctvCustomers(user, state, ids)
+    const customers = [...new Set(matches.values())]
+    if (!customers.length) return { services: [] }
+    const { download } = access().cctvCapabilities(user)
+    await ensure()
+    const json = pg ? 'data::jsonb' : 'data'
+    const rows = await query(`SELECT customer_id, ${json} ->> 'cameraCount' AS camera_count,
+      CASE WHEN equipment_count > 0 AND (${json} ->> 'cameraCount') IS NULL THEN ${json} ->> 'equipment' END AS inventory,
+      ${json} ->> 'plans' AS plans FROM pignus_cctv_dossiers WHERE customer_id IN (${customers.map(() => '?').join(',')})`, customers)
+    const summaries = new Map(rows.map(row => {
+      const cameraCount = row.camera_count != null ? Number(row.camera_count) : inventoryCameraCount(row.inventory ? JSON.parse(row.inventory) : [])
+      const current = planSeries(JSON.parse(row.plans || '[]')).map(series => series.at(-1))
+        .filter(plan => (download && plan.file?.id) || plan.drawing?.elements?.length)
+      const summary = { cameraCount, planCount: current.length }
+      if (includePlans) summary.plans = current.map(({ id, title, notes, version, file, drawing }) => ({
+        id, title, notes, version, ...(download && file && { file }), ...(drawing?.elements?.length && { drawing })
+      }))
+      return [row.customer_id, summary]
+    }))
+    return { services: Array.from(matches, ([serviceId, customerId]) => ({
+      serviceId, customerId, ...(summaries.get(customerId) || { cameraCount: null, planCount: 0 })
+    })) }
+  }
   async function detail(user, state, customerId) {
     const customer = access().assertCctvAccess(user, state, customerId)
     await ensure()
@@ -168,7 +192,7 @@ function createCctvStore({ sql, db }) {
     if (!row) model.fail('No se encontró el adjunto de esta cuenta.', 404, 'CCTV_ATTACHMENT_NOT_FOUND')
     return { fileName: row.file_name, mimeType: row.mime_type, byteSize: Number(row.byte_size), data: Buffer.from(row.content) }
   }
-  return { ensure, list, detail, run, attachment }
+  return { ensure, list, detail, servicePlans, run, attachment }
 }
 
 module.exports = { createCctvStore, SCHEMA, TABLES }

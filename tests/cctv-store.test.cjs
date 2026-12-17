@@ -37,6 +37,37 @@ async function environment(engine) {
 }
 
 for (const engine of ['sqlite', 'postgres']) {
+  test(`CCTV ${engine}: Mis servicios solo ofrece planos vigentes del objetivo asignado`, async () => {
+    const env = await environment(engine), state = fixture()
+    const service = state.history[0]
+    state.history.push(
+      { ...service, id: 'other', customerId: 'b', technicianIds: ['other'] },
+      { ...service, id: 'unconfirmed', awaitingConfirmation: true },
+      { ...service, id: 'off', customerId: 'off' },
+      { ...service, id: 'legacy', customerId: undefined, clientAccount: 'PIG-a' }
+    )
+    try {
+      const query = (ids, full = false, user = tech) => env.store.servicePlans(user, state, ids, full)
+      const ids = ['work', 'other', 'unconfirmed', 'off', 'missing']
+      assert.deepEqual((await query(ids)).services, [{ customerId: 'a', serviceId: 'work', cameraCount: null, planCount: 0 }])
+      const initial = await env.store.run(admin, state, command('savePlans', { plans: [{ title: 'Norte', file: fileFor() }], cameraCount: 0, items: [] }))
+      const original = initial.dossier.plans[0]
+      assert.equal((await query(ids)).services[0].cameraCount, 0)
+      await env.store.run(admin, state, command('savePlans', {
+        items: [{ ...equipment, id: 'cam', kind: 'ip_camera', details: {}, quantity: 3 }], cameraCount: null,
+        plans: [{ previousId: original.id, title: 'Norte actualizado', file: fileFor() }, { title: 'Sur', file: fileFor() }]
+      }, 1))
+      assert.deepEqual((await query(ids)).services, [{ customerId: 'a', serviceId: 'work', cameraCount: 3, planCount: 2 }])
+      assert.equal((await query(['legacy'])).services[0].customerId, 'a')
+      const { services } = await query(['work'], true)
+      assert.deepEqual(services[0].plans.map(p => [p.title, p.version]), [['Norte actualizado', 2], ['Sur', 1]])
+      assert.ok(!JSON.stringify(services).includes(original.file.id))
+      assert.deepEqual((await env.store.attachment(tech, state, 'a', services[0].plans[0].file.id)).data, pdf)
+      await rejects(() => query(ids, false, { ...tech, status: 'Inactivo' }), 403)
+      service.technicianIds = []
+      assert.deepEqual((await query(['work'], true)).services, [])
+    } finally { await env.close() }
+  })
   test(`CCTV ${engine}: planos independientes y revisiones en un guardado atómico`, async () => {
     const env = await environment(engine), state = fixture()
     const plan = title => ({ title, file: fileFor() })

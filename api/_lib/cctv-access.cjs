@@ -49,4 +49,18 @@ function presentCctvCustomer(customer, user) {
   }
   return result
 }
-module.exports = { assertCctvAccess, listCctvCustomers, cctvCapabilities, canEditCctvContact, cctvContactPhone, presentCctvCustomer }
+function assignedCctvCustomers(user, state, serviceIds) {
+  if (!activeActor(user, state) || !policy.can(user, 'cctv.view')) fail('No tenés permiso para consultar Servicios de CCTV.')
+  const requested = new Set(serviceIds)
+  const matches = new Map()
+  for (const record of state.history || []) {
+    if (!requested.has(String(record.id)) || record.vehicleControl || record.awaitingConfirmation || record.subscriberReservation) continue
+    if (!record.technicianIds?.some(id => sameId(id, user.id)) || !read.serviceReadable(record, user, state)) continue
+    const customer = read.customerForRecord(record, state)
+    if (customer?.cctvService === true && customer.customerId != null && read.customerReadable(customer, user, state)) {
+      matches.set(String(record.id), String(customer.customerId))
+    }
+  }
+  return matches
+}
+module.exports = { assertCctvAccess, listCctvCustomers, assignedCctvCustomers, cctvCapabilities, canEditCctvContact, cctvContactPhone, presentCctvCustomer }

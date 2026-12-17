@@ -1,0 +1,53 @@
+.tech-plans, .tech-plans > span, .tech-plan-heading, .tech-plan-tools, .tech-plan-tools > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tech-plans, .tech-plan-heading, .tech-plan-tools { justify-content: space-between; }
+.tech-plans, .tech-plan-tools { flex-wrap: wrap; }
+.tech-plans {
+  padding: 12px;
+  margin-block: 12px;
+  font-size: 14px;
+  color: var(--ap-text, #243041);
+  background: var(--ap-surface-alt, #f7f8fa);
+  border: 1px solid var(--ap-border, #d9dfe7);
+  border-radius: 8px;
+}
+.tech-plans > span { flex-wrap: wrap; }
+.tech-plans > span svg { color: var(--ap-accent, #976d00); }
+.tech-plans small, .tech-plan-heading small { color: var(--ap-muted, #516071); }
+.tech-plans button.secondary { width: auto; flex: 0 1 auto; }
+.tech-plan-dialog {
+  width: min(980px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  background: var(--ap-surface, white);
+  color: var(--ap-text, #243041);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ap-border, #d9dfe7);
+  margin: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+.tech-plan-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.tech-plan-dialog::backdrop { background: rgb(14 22 32 / 55%); }
+.tech-plan-heading > div { overflow-wrap: anywhere; }
+.tech-plan-heading small { display: block; margin-top: 4px; }
+.tech-plan-dialog button.secondary { min-width: 44px; min-height: 44px; width: auto; padding: 8px; flex: none; }
+.tech-plan-dialog select {
+  width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--ap-border, #d9dfe7); border-radius: 7px;
+  background-color: var(--ap-surface, #fff); color: inherit; font: inherit; font-size: 16px;
+}
+.tech-plan-tools { font-size: 14px; }
+.tech-plan-tools button.secondary { font-size: 20px; }
+.tech-plan-notes { margin: 0; max-height: 12dvh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tech-plan-viewport { min-height: 90px; overflow: auto; overscroll-behavior: contain; background: white; border: 1px solid var(--ap-border, #d9dfe7); }
+.tech-plan-viewport img, .tech-plan-viewport canvas { display: block; max-width: none; height: auto; }
+@media (max-width: 520px) {
+  .tech-plans button.secondary { width: 100%; }
+  .tech-plan-dialog { padding: 12px; }
+  .tech-plan-tools > div { gap: 5px; }
+}
