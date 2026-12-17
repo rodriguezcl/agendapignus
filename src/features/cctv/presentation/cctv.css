@@ -77,11 +77,21 @@
 .cctv-panel h4 { font-size: 15px; }
 .cctv-technical-section { display: grid; gap: 16px; min-width: 0; }
 .cctv-camera-count { width: min(100%, 280px); }
-.cctv-technical-section .cctv-file-field { max-width: 560px; }
-.cctv-technical-section input[type="file"]::file-selector-button {
-  cursor: pointer; font: inherit; font-weight: 600; color: inherit; margin-right: 10px; padding: 6px 12px;
-  background: var(--ap-surface, #fff); border: 1px solid var(--ap-border, #d6dde5); border-radius: 6px;
+.cctv-plan-uploads, .cctv-plan-draft { display: grid; gap: 12px; min-width: 0; }
+.cctv-plan-uploads input[hidden] { display: none; }
+.cctv-plan-draft {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  padding: 14px; border: 1px solid var(--ap-border, #d6dde5); border-radius: 8px; background: var(--ap-surface, #fff);
 }
+.cctv-plan-source, .cctv-plan-draft .field-error { grid-column: 1 / -1; }
+.cctv-plan-source { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.cctv-plan-source strong, .cctv-plan-uploads .field-error { overflow-wrap: anywhere; }
+.cctv-plan-source button { white-space: nowrap; }
+.cctv-plan-draft > label { align-content: start; }
+.cctv-plan-draft > label:last-child { grid-column: 1 / -1; }
+.cctv-plan-series { min-width: 0; }
+.cctv-plan-series h4 { overflow-wrap: anywhere; }
+.cctv-plan-series > details { margin: 4px 0 0 14px; }
 .cctv-data-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 0; padding: 4px 0 16px; }
 .cctv-data-grid > div { display: grid; gap: 6px; min-width: 0; }
 .cctv-data-grid dt { color: var(--ap-muted, #65758a); font-size: 12px; }

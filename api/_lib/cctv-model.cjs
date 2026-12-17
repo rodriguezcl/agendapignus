@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto')
-const { validateEquipmentItems } = require('../../shared/cctv-schema.cjs')
+const { validateEquipmentItems, MAX_PLAN_UPLOADS, planSeries } = require('../../shared/cctv-schema.cjs')
 
 const fail = (message, statusCode = 400, code = 'CCTV_INPUT_INVALID') => { throw Object.assign(new Error(message), { statusCode, code }) }
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -21,10 +21,22 @@ function validateCommand(input) {
   const commandId = text(input.commandId, 'Identificador de operación', 200, true)
   if (!/^[\w.-]+$/.test(commandId)) fail('El identificador de operación no es válido.')
   if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0) fail('Indicá la versión actual de la ficha.')
-  if (!['addNews', 'saveMaintenance', 'addPlan', 'addImprovement', 'toggleImprovement', 'saveEquipment'].includes(input.action)) fail('La acción solicitada no está disponible.')
+  if (!['addNews', 'saveMaintenance', 'addPlan', 'addImprovement', 'toggleImprovement', 'saveEquipment', 'stagePlan', 'savePlans'].includes(input.action)) fail('La acción solicitada no está disponible.')
   if (!object(input.payload)) fail('Los datos de la acción no son válidos.')
   if (Object.hasOwn(input.payload, 'files') || Object.hasOwn(input.payload, 'attachments')) fail('Cada aporte admite un único archivo.')
-  if (input.payload.file != null && !['addNews', 'saveMaintenance', 'addPlan', 'saveEquipment'].includes(input.action)) fail('Esta acción no admite archivos.')
+  if (input.payload.file != null && !['addNews', 'saveMaintenance', 'addPlan', 'saveEquipment', 'stagePlan'].includes(input.action)) fail('Esta acción no admite archivos.')
+  const { plans } = input.payload
+  if (input.action === 'stagePlan' && (!input.payload.file || !Number.isInteger(input.payload.index) || input.payload.index < 0 || input.payload.index >= MAX_PLAN_UPLOADS)) fail('Seleccioná un archivo válido para adjuntar.')
+  if (input.action === 'savePlans') {
+    if (!Array.isArray(plans) || !plans.length || plans.length > MAX_PLAN_UPLOADS) fail(`Seleccioná de 1 a ${MAX_PLAN_UPLOADS} planos.`)
+    for (const plan of plans) {
+      if (!object(plan) || plan.drawing != null || Boolean(plan.file) === Boolean(plan.uploadId)) fail('Cada plano requiere un único archivo.')
+      if (plan.uploadId != null && (typeof plan.uploadId !== 'string' || !/^[a-f0-9]{64}$/.test(plan.uploadId))) fail('El identificador del adjunto no es válido.')
+      text(plan.title, 'Nombre del plano', 160, true)
+      text(plan.notes, 'Notas del plano', 10000)
+      if (plan.previousId != null && typeof plan.previousId !== 'string') fail('Seleccioná una versión vigente.')
+    }
+  } else if (plans != null) fail('Esta acción no admite una lista de planos.')
   return { customerId, commandId, expectedVersion: input.expectedVersion, action: input.action, payload: input.payload }
 }
 
@@ -76,7 +88,12 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
       summary = `${payload.completed ? 'Completó' : 'Reabrió'} la mejora: ${improvement.title}`
       break
     }
+    case 'savePlans':
     case 'saveEquipment': {
+      if (command.action === 'savePlans' && !Object.hasOwn(payload, 'items') && !Object.hasOwn(payload, 'cameraCount')) {
+        details = {}
+        break
+      }
       let items
       if (!Array.isArray(payload.items)) fail('Indicá la lista completa de equipos para guardarla.')
       try { items = validateEquipmentItems(payload.items) } catch (error) { fail(error.message) }
@@ -89,7 +106,7 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
         dossier.cameraCount = count
       }
       dossier.equipment = items; summary = 'Actualizó el equipamiento instalado'
-      if (file) {
+      if (command.action === 'saveEquipment' && file) {
         const plan = appendPlan()
         details.planId = plan.id
         details.version = plan.version
@@ -97,6 +114,25 @@ function applyCctvCommand(current, command, user, file = null, at = new Date().t
       }
       break
     }
+    default: fail('La acción no modifica la ficha.')
+  }
+  if (command.action === 'savePlans') {
+    const latest = new Map(planSeries(current.plans).map(series => [series.at(-1).id, series.at(-1)]))
+    details.plans = payload.plans.map((draft, index) => {
+      const previous = latest.get(draft.previousId)
+      if (draft.previousId && !previous) fail('Elegí un plano vigente de esta cuenta. Solo se admite una actualización por plano en cada guardado.')
+      if (previous) latest.delete(previous.id)
+      const plan = entry({
+        title: draft.title.trim(), notes: (draft.notes || '').trim(), file: file[index],
+        version: previous ? Number(previous.version || 1) + 1 : 1
+      })
+      if (!plan.file) fail('Falta el archivo del plano.')
+      plan.seriesId = previous ? previous.seriesId || previous.id : plan.id
+      if (previous) plan.previousId = previous.id
+      dossier.plans.push(plan)
+      return { planId: plan.id, seriesId: plan.seriesId, version: plan.version, title: plan.title }
+    })
+    summary = details.plans.length === 1 ? `Guardó el plano ${details.plans[0].title} · Versión ${details.plans[0].version}` : `Guardó ${details.plans.length} planos`
   }
   dossier.version += 1; dossier.updatedAt = at
   dossier.activity.push(entry({ action: command.action, summary, details }))

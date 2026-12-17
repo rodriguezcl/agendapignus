@@ -69,11 +69,28 @@ test('ambos accesos muestran una sola ficha con cantidad de cámaras, adjunto y 
     const inputs = nodes(forms[0], node => node.name === 'input')
     assert.deepEqual(inputs.slice(0, 2).map(node => node.attribs.type), ['number', 'file'])
     assert.equal(inputs[1].attribs.accept, '.pdf,.jpg,.jpeg,.png,.webp')
+    assert.ok(Object.hasOwn(inputs[1].attribs, 'multiple'))
     const submits = nodes(forms[0], node => node.name === 'button' && node.attribs.type !== 'button')
     assert.equal(submits.length, 1)
     assert.ok(submits[0].children.some(child => child.data === 'Guardar ficha técnica'))
     assert.equal(nodes(panel, node => node.attribs?.class === 'cctv-technical-section').length, 1)
   }
+})
+
+test('las revisiones se agrupan debajo del plano vigente sin mezclar planos independientes', () => {
+  const data = fixture(false, true)
+  const first = data.dossier.plans[0]
+  data.dossier.plans.push(
+    { ...first, id: 'independent', title: 'Otro sector', file: { id: 'otro', fileName: 'otro.pdf' } },
+    { ...first, id: 'revision', seriesId: first.id, previousId: first.id, version: 2, file: { id: 'nuevo', fileName: 'nuevo.pdf' } }
+  )
+  const { document, html } = render('plans', data)
+  assert.match(html, /Planos guardados \(2\)/)
+  const groups = nodes(document, node => node.attribs?.class === 'cctv-plan-series')
+  assert.equal(groups.length, 2)
+  assert.deepEqual(nodes(groups[1], n => n.name === 'a').map(n => n.attribs.download), ['nuevo.pdf', 'plano.pdf'])
+  assert.equal(nodes(groups[0], n => n.name === 'details').length, 0)
+  assert.equal(nodes(groups[1], n => n.name === 'details').length, 1)
 })
 
 test('la consulta de novedades permite descargar sin mostrar opciones de edición', () => {
@@ -294,7 +311,7 @@ test('los nombres accesibles de selectores y observaciones no dependen del conte
   assert.equal(type.length, 1)
 })
 
-const cleanDrafts = () => ({ news: { title: '', body: '', file: null }, plans: { title: '', notes: '', file: null }, cameras: { value: '' }, improvements: { title: '', description: '', priority: 'Normal' }, maintenance: { observation: 'Observación original', nextDate: '', file: null }, equipment: [{ id: 'old', model: 'Equipo original' }] })
+const cleanDrafts = () => ({ news: { title: '', body: '', file: null }, plans: [], cameras: { value: '' }, improvements: { title: '', description: '', priority: 'Normal' }, maintenance: { observation: 'Observación original', nextDate: '', file: null }, equipment: [{ id: 'old', model: 'Equipo original' }] })
 
 test('actualizar un conflicto conserva la novedad sin guardar y renueva el inventario que no se había editado', () => {
   const baseline = cleanDrafts(), drafts = structuredClone(baseline)
@@ -324,7 +341,7 @@ test('un inventario modificado se conserva completo al revisar un conflicto, sin
 test('guardar una sección limpia su borrador, renueva los apartados intactos y conserva otras ediciones', () => {
   const baseline = cleanDrafts(), drafts = structuredClone(baseline)
   drafts.news = { title: 'Novedad enviada', body: 'Observación', file: null }
-  drafts.plans = { ...drafts.plans, title: 'Plano todavía sin guardar', notes: 'Mantener' }
+  drafts.plans = [{ id: 'one', title: 'Plano todavía sin guardar', notes: 'Mantener', previousId: '' }]
   const dossier = { equipment: [{ id: 'server', model: 'Inventario actual' }], maintenance: { observation: 'Observación vigente', nextDate: '2027-01-05' } }
   const result = ui.rebaseCctvDrafts({ drafts, baseline, dossier, savedSection: 'news' })
   assert.deepEqual(result.drafts.news, baseline.news)
@@ -347,7 +364,7 @@ test('guardar una sección limpia su borrador, renueva los apartados intactos y 
   assert.deepEqual(savedPlan.drafts.equipment, unsavedEquipment)
   assert.deepEqual(savedPlan.baseline.equipment, baseline.equipment)
   const combined = ui.rebaseCctvDrafts({
-    drafts: { ...drafts, equipment: unsavedEquipment, cameras: { value: '058' }, plans: { ...drafts.plans, file: draftFile } },
+    drafts: { ...drafts, equipment: unsavedEquipment, cameras: { value: '058' }, plans: [{ ...drafts.plans[0], file: draftFile }] },
     baseline, dossier: { ...dossier, cameraCount: 58 }, savedSection: 'technical'
   })
   assert.deepEqual(combined.drafts.equipment, dossier.equipment)

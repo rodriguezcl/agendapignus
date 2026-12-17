@@ -56,3 +56,34 @@ test('el límite conjunto evita enviar un archivo y esquema que el servidor no p
   const { cctvRepository } = await import('../src/infrastructure/repositories/cctv-repository.mjs')
   assert.throws(() => cctvRepository.save({ payload: { body: 'á'.repeat(2_200_000) } }), /demasiado grandes/)
 })
+
+test('los planos pequeños viajan juntos y los grandes se preparan antes de confirmar toda la ficha', async () => {
+  const { cctvRepository } = await import('../src/infrastructure/repositories/cctv-repository.mjs')
+  const plan = (title, size) => ({ title, previousId: '', file: new File([new Uint8Array(size)], title + '.pdf', { type: 'application/pdf' }) })
+  const batch = { action: 'savePlans', customerId: 'a', commandId: 'intento', expectedVersion: 0, payload: { items: [], cameraCount: 12, plans: [plan('PB', 35), plan('PA', 66)] } }
+  const received = [], oldFetch = globalThis.fetch
+  let failSecond = false
+  globalThis.fetch = async (url, { body }) => {
+    assert.ok(Buffer.byteLength(body) <= 4300000)
+    const cmd = JSON.parse(body)
+    received.push(cmd)
+    if (failSecond && cmd.payload.index === 1) throw new Error('Sin conexión')
+    return { ok: true, json: async () => ({ uploadId: 'temp-' + cmd.payload.index }) }
+  }
+  try {
+    await cctvRepository.save(batch)
+    assert.equal(received.length, 1)
+    assert.deepEqual(received.pop().payload.plans.map(p => p.file.fileName), ['PB.pdf', 'PA.pdf'])
+    batch.payload.plans = [plan('PB', 2100000), plan('PA', 2100000)]
+    failSecond = true
+    await assert.rejects(cctvRepository.save(batch), /PA.pdf.*Sin conexión/)
+    assert.deepEqual(received.map(cmd => cmd.action), ['stagePlan', 'stagePlan'])
+    received.length = 0
+    failSecond = false
+    await cctvRepository.save(batch)
+    assert.deepEqual(received.map(cmd => cmd.action), ['stagePlan', 'stagePlan', 'savePlans'])
+    assert.deepEqual(received.at(-1).payload.plans.map(p => p.uploadId), ['temp-0', 'temp-1'])
+    assert.equal(received.at(-1).payload.cameraCount, 12)
+    assert.ok(received.every(cmd => cmd.commandId === batch.commandId))
+  } finally { globalThis.fetch = oldFetch }
+})

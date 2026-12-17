@@ -37,6 +37,65 @@ async function environment(engine) {
 }
 
 for (const engine of ['sqlite', 'postgres']) {
+  test(`CCTV ${engine}: planos independientes y revisiones en un guardado atómico`, async () => {
+    const env = await environment(engine), state = fixture()
+    const plan = title => ({ title, file: fileFor() })
+    try {
+      const first = command('savePlans', { items: [equipment], cameraCount: 58, plans: [plan('Acceso'), plan('Patio')] })
+      const { dossier } = await env.store.run(admin, state, first)
+      assert.equal(dossier.version, 1)
+      assert.equal(dossier.cameraCount, 58)
+      assert.equal(dossier.equipment.length, 1)
+      const [a, b] = dossier.plans
+      assert.deepEqual(dossier.plans.map(p => p.version), [1, 1])
+      assert.notEqual(a.seriesId, b.seriesId)
+      assert.equal(dossier.activity.length, 1)
+      for (const item of dossier.plans) assert.deepEqual((await env.store.attachment(admin, state, 'a', item.file.id)).data, pdf)
+      for (const bad of [
+        [], [plan('')], [plan('Sin guardar'), { ...plan('Error'), file: fileFor(Buffer.from('no PDF')) }],
+        [{ ...plan('Revisión'), previousId: 'otra-cuenta' }],
+        [1, 2].map(n => ({ ...plan('Revisión ' + n), previousId: a.id })),
+        Array.from({ length: 11 }, () => plan('Demasiados'))
+      ]) await rejects(() => env.store.run(admin, state, command('savePlans', { items: [], cameraCount: 0, plans: bad }, 1)), 400)
+      assert.deepEqual((await env.store.detail(admin, state, 'a')).dossier, dossier)
+      assert.equal((await env.query('SELECT id FROM pignus_cctv_attachments')).length, 2)
+      const mix = command('savePlans', { plans: [{ ...plan('Entrada'), previousId: a.id }, plan('Garaje')] }, 1)
+      const saved = (await env.store.run(admin, state, mix)).dossier
+      assert.deepEqual(saved.plans.map(p => p.version), [1, 1, 2, 1])
+      assert.equal(saved.plans[2].seriesId, a.id)
+      assert.equal(saved.plans[2].previousId, a.id)
+      assert.equal(saved.cameraCount, 58)
+      assert.deepEqual(saved.equipment, dossier.equipment)
+      assert.deepEqual((await env.store.run(admin, state, mix)).dossier, saved)
+      await rejects(() => env.store.run(admin, state, command('savePlans', mix.payload, 2)), 400)
+      await rejects(() => env.store.run(admin, state, command('savePlans', mix.payload, 1)), 409)
+    } finally { await env.close() }
+  })
+
+  test(`CCTV ${engine}: los archivos temporales se confirman juntos, aislados por usuario, cuenta y operación`, async () => {
+    const env = await environment(engine), state = fixture()
+    try {
+      const batch = command('savePlans', { plans: [] })
+      const stage = index => env.store.run(admin, state, { ...batch, action: 'stagePlan', payload: { index, file: fileFor() } })
+      const { uploadId } = await stage(0)
+      assert.equal((await stage(0)).uploadId, uploadId)
+      await rejects(() => env.store.attachment(admin, state, 'a', uploadId), 404)
+      batch.payload.plans = [{ title: 'PB', uploadId }, { title: 'PA', uploadId: '0'.repeat(64) }]
+      await rejects(() => env.store.run(admin, state, batch), 400)
+      assert.equal((await env.store.detail(admin, state, 'a')).dossier.version, 0)
+      batch.payload.plans[1].uploadId = (await stage(1)).uploadId
+      await rejects(() => env.store.run(admin, state, { ...batch, customerId: 'b' }), 400)
+      await rejects(() => env.store.run(admin, state, { ...batch, commandId: randomUUID() }), 400)
+      await rejects(() => env.store.run({ ...admin, id: 'other' }, state, batch), 400)
+      assert.equal((await env.query('SELECT id FROM pignus_cctv_plan_uploads')).length, 2)
+      const { dossier } = await env.store.run(admin, state, batch)
+      assert.equal(dossier.plans.length, 2)
+      assert.deepEqual((await env.store.attachment(admin, state, 'a', uploadId)).data, pdf)
+      await stage(0)
+      assert.deepEqual((await env.store.run(admin, state, batch)).dossier, dossier)
+      assert.equal((await env.query('SELECT id FROM pignus_cctv_plan_uploads')).length, 0)
+    } finally { await env.close() }
+  })
   test(`CCTV ${engine}: expediente independiente, cuentas canónicas y permisos de consulta/edición`, async () => {
     const env = await environment(engine), state = fixture(), original = structuredClone(state)
     try {
@@ -171,6 +230,14 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.deepEqual((await env.store.attachment(admin, state, 'a', plan.file.id)).data, pdf)
       const replay = await env.store.run(admin, state, combined)
       assert.deepEqual(replay.dossier.plans, saved.dossier.plans)
+      const updated = await env.store.run(admin, state, command('savePlans', { plans: [
+        { title: 'Sector anterior', previousId: oldPlan.id, file: fileFor() },
+        { title: 'Nuevo sector', file: fileFor() }
+      ] }, 7))
+      assert.deepEqual(updated.dossier.plans[0], oldPlan)
+      assert.equal(updated.dossier.plans[3].seriesId, oldPlan.id)
+      assert.equal(updated.dossier.plans[3].version, 2)
+      assert.equal(updated.dossier.plans[4].version, 1)
     } finally { await env.close() }
   })
 
@@ -193,8 +260,8 @@ for (const engine of ['sqlite', 'postgres']) {
       const disabled = structuredClone(state); disabled.customers[0].cctvService = false
       await rejects(() => env.store.attachment(admin, disabled, 'a', attachment.id), 404)
       if (engine === 'postgres') {
-        const tables = await env.query("SELECT relname,relrowsecurity FROM pg_class WHERE relname IN ('pignus_cctv_dossiers','pignus_cctv_attachments','pignus_cctv_commands')")
-        assert.equal(tables.length, 3); assert.ok(tables.every(row => row.relrowsecurity))
+        const tables = await env.query("SELECT relname,relrowsecurity FROM pg_class WHERE relname IN ('pignus_cctv_dossiers','pignus_cctv_attachments','pignus_cctv_commands','pignus_cctv_plan_uploads')")
+        assert.equal(tables.length, 4); assert.ok(tables.every(row => row.relrowsecurity))
         for (const table of tables) assert.equal((await env.query("SELECT has_table_privilege('anon',?,'SELECT') AS allowed", [table.relname]))[0].allowed, false)
       }
     } finally { await env.close() }

@@ -5,8 +5,10 @@ const model = require('./cctv-model.cjs')
 const { inventoryCameraCount } = require('../../shared/cctv-schema.cjs')
 const { validateCctvAttachment, attachmentMetadata } = require('./cctv-attachments.cjs')
 
-const TABLES = ['pignus_cctv_dossiers', 'pignus_cctv_attachments', 'pignus_cctv_commands']
+const TABLES = ['pignus_cctv_dossiers', 'pignus_cctv_attachments', 'pignus_cctv_commands', 'pignus_cctv_plan_uploads']
 const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS pignus_cctv_plan_uploads (id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, uploaded_by TEXT NOT NULL, command_id TEXT NOT NULL, file_name TEXT NOT NULL, mime_type TEXT NOT NULL, byte_size INTEGER NOT NULL CHECK(byte_size>0 AND byte_size<=3145728), digest TEXT NOT NULL, content BLOB NOT NULL, expires_at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS pignus_cctv_upload_expiry ON pignus_cctv_plan_uploads (expires_at)',
   'CREATE TABLE IF NOT EXISTS pignus_cctv_dossiers (customer_id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version>=0), updated_at TEXT, pending_improvements INTEGER NOT NULL DEFAULT 0, equipment_count INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS pignus_cctv_attachments (customer_id TEXT NOT NULL REFERENCES pignus_cctv_dossiers(customer_id), id TEXT NOT NULL, file_name TEXT NOT NULL, mime_type TEXT NOT NULL, byte_size INTEGER NOT NULL CHECK(byte_size>0 AND byte_size<=3145728), digest TEXT NOT NULL, content BLOB NOT NULL, created_at TEXT NOT NULL, uploaded_by TEXT NOT NULL, PRIMARY KEY(customer_id,id))',
   'CREATE TABLE IF NOT EXISTS pignus_cctv_commands (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES pignus_cctv_dossiers(customer_id), fingerprint TEXT NOT NULL, result_version INTEGER NOT NULL, created_at TEXT NOT NULL)',
@@ -18,7 +20,7 @@ const parse = row => row ? JSON.parse(row.data) : null
 
 // The command is a generator so the SQLite transaction executes synchronously:
 // no asynchronous callback can read or modify its partially written state.
-function* writeCommand(command, user, file, hash, pg) {
+function* writeCommand(command, user, files, hash, pg) {
   if (pg) {
     yield ['SELECT pg_advisory_xact_lock(hashtext(?))', [`cctv-command:${command.commandId}`]]
     yield ['SELECT pg_advisory_xact_lock(hashtext(?))', [`cctv-customer:${command.customerId}`]]
@@ -32,13 +34,35 @@ function* writeCommand(command, user, file, hash, pg) {
   }
   if (current.version !== command.expectedVersion) throw Object.assign(new Error('Esta ficha cambió desde otra sesión. Actualizala antes de volver a guardar.'), { statusCode: 409, code: 'CCTV_VERSION_CONFLICT', currentVersion: current.version })
   const at = new Date().toISOString()
-  const dossier = model.applyCctvCommand(current, command, user, attachmentMetadata(file), at)
+  // Resolve temporary uploads only after checking for replay. A successful
+  // command consumes its uploads, even when the browser missed its response.
+  const metadata = files.map(attachmentMetadata)
+  const staged = command.payload.plans?.filter(plan => plan.uploadId).map(plan => plan.uploadId) || []
+  const scope = [command.customerId, String(user.id), command.commandId, at, ...staged]
+  const where = `customer_id=? AND uploaded_by=? AND command_id=? AND expires_at>? AND id IN (${staged.map(() => '?').join(',')})`
+  if (staged.length) {
+    const uploads = yield [`SELECT id,file_name,mime_type,byte_size FROM pignus_cctv_plan_uploads
+      WHERE ${where}${pg ? ' FOR UPDATE' : ''}`, scope]
+    if (uploads.length !== staged.length) model.fail('Faltan archivos de la carga. Volvé a guardar la ficha.')
+    for (const row of uploads) {
+      const index = command.payload.plans.findIndex(plan => plan.uploadId === row.id)
+      metadata[index] = { id: row.id, fileName: row.file_name, mimeType: row.mime_type, byteSize: Number(row.byte_size) }
+    }
+  }
+  const dossier = model.applyCctvCommand(current, command, user, command.action === 'savePlans' ? metadata : metadata[0], at)
   const counts = [dossier.improvements.filter(item => !item.completed).length, dossier.equipment.reduce((sum, item) => sum + item.quantity, 0)]
   if (rows.length) {
     const saved = yield ['UPDATE pignus_cctv_dossiers SET version=?,updated_at=?,pending_improvements=?,equipment_count=?,data=? WHERE customer_id=? AND version=? RETURNING customer_id', [dossier.version, at, ...counts, JSON.stringify(dossier), command.customerId, command.expectedVersion]]
     if (!saved.length) model.fail('La ficha cambió durante el guardado. Actualizala para continuar.', 409, 'CCTV_VERSION_CONFLICT')
   } else yield ['INSERT INTO pignus_cctv_dossiers (customer_id,version,updated_at,pending_improvements,equipment_count,data) VALUES (?,?,?,?,?,?)', [command.customerId, dossier.version, at, ...counts, JSON.stringify(dossier)]]
-  if (file) yield ['INSERT INTO pignus_cctv_attachments (customer_id,id,file_name,mime_type,byte_size,digest,content,created_at,uploaded_by) VALUES (?,?,?,?,?,?,?,?,?)', [command.customerId, file.id, file.fileName, file.mimeType, file.byteSize, file.digest, file.data, at, String(user.id)]]
+  for (const file of files) {
+    if (file) yield ['INSERT INTO pignus_cctv_attachments (customer_id,id,file_name,mime_type,byte_size,digest,content,created_at,uploaded_by) VALUES (?,?,?,?,?,?,?,?,?)', [command.customerId, file.id, file.fileName, file.mimeType, file.byteSize, file.digest, file.data, at, String(user.id)]]
+  }
+  if (staged.length) {
+    yield [`INSERT INTO pignus_cctv_attachments (customer_id,id,file_name,mime_type,byte_size,digest,content,created_at,uploaded_by)
+      SELECT customer_id,id,file_name,mime_type,byte_size,digest,content,?,uploaded_by FROM pignus_cctv_plan_uploads WHERE ${where}`, [at, ...scope]]
+    yield [`DELETE FROM pignus_cctv_plan_uploads WHERE ${where}`, scope]
+  }
   yield ['INSERT INTO pignus_cctv_commands (id,actor_id,customer_id,fingerprint,result_version,created_at) VALUES (?,?,?,?,?,?)', [command.commandId, String(user.id), command.customerId, hash, dossier.version, at]]
   return dossier
 }
@@ -54,7 +78,7 @@ function createCctvStore({ sql, db }) {
   }
   const query = pg ? (statement, values = []) => sql.unsafe(sqlParameters(statement), values) : sqliteQuery
   async function ensure() {
-    if (pg) return ensureCommittedSchema(sql, 'cctv-services-v1', async tx => {
+    if (pg) return ensureCommittedSchema(sql, 'cctv-services-v2', async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('cctv-services-schema-v1'))")
       for (const statement of SCHEMA) await tx.unsafe(statement.replace('content BLOB', 'content BYTEA'))
       for (const table of TABLES) {
@@ -112,10 +136,28 @@ function createCctvStore({ sql, db }) {
     const customer = access().assertCctvAccess(user, state, input?.customerId, { write: true })
     const command = model.validateCommand(input)
     if (command.customerId !== String(customer.customerId)) model.fail('La cuenta no es válida.')
-    const file = validateCctvAttachment(command.payload.file, command.action)
+    if (command.action === 'stagePlan') {
+      const file = validateCctvAttachment(command.payload.file, 'addPlan')
+      const { customerId, commandId } = command
+      const actor = String(user.id)
+      const uploadId = fingerprint([customerId, actor, commandId, command.payload.index, file.digest, file.fileName])
+      await ensure()
+      const now = Date.now()
+      await query('DELETE FROM pignus_cctv_plan_uploads WHERE expires_at<=?', [new Date(now).toISOString()])
+      await query(`INSERT INTO pignus_cctv_plan_uploads (id,customer_id,uploaded_by,command_id,file_name,mime_type,byte_size,digest,content,expires_at)
+        SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM pignus_cctv_commands WHERE id=?)
+        ON CONFLICT (id) DO NOTHING`, [uploadId, customerId, actor, commandId, file.fileName, file.mimeType, file.byteSize, file.digest, file.data, new Date(now + 3600000).toISOString(), commandId])
+      return { uploadId }
+    }
+    const files = command.action === 'savePlans'
+      ? command.payload.plans.map(plan => {
+          try { return validateCctvAttachment(plan.file, 'addPlan') }
+          catch (error) { error.message = `${plan.title}: ${error.message}`; throw error }
+        })
+      : [validateCctvAttachment(command.payload.file, command.action)]
     const hash = fingerprint(command)
     await ensure()
-    const dossier = await runGenerator(writeCommand(command, user, file, hash, pg))
+    const dossier = await runGenerator(writeCommand(command, user, files, hash, pg))
     return { customer: access().presentCctvCustomer(customer, user), dossier, capabilities: access().cctvCapabilities(user) }
   }
   async function attachment(user, state, customerId, attachmentId) {

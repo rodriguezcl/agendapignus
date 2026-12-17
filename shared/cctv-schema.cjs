@@ -2,6 +2,19 @@ const DRAWING_WIDTH = 1000
 const DRAWING_HEIGHT = 650
 const MAX_DRAWING_ELEMENTS = 200
 const MAX_EQUIPMENT_ITEMS = 100
+const MAX_PLAN_UPLOADS = 10
+
+// Older entries have no reliable relationship to one another. Preserve each
+// original ID and version until a user explicitly chooses a plan to update.
+function planSeries(plans = []) {
+  const groups = new Map()
+  for (const plan of plans) {
+    const key = plan.seriesId || plan.id
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(plan)
+  }
+  return [...groups.values()]
+}
 const DRAWING_TYPES = Object.freeze({ camera: 'Cámara', recorder: 'Grabador', alarm: 'Alarma', barrier: 'Barrera infrarroja', fence: 'Cerco eléctrico', equipment: 'Otro equipo', line: 'Línea', text: 'Texto', wall: 'Pared', door: 'Puerta', window: 'Ventana', cable: 'Cableado', area: 'Área' })
 const DRAWING_SEGMENTS = Object.freeze(['line', 'wall', 'door', 'window', 'cable', 'area'])
 const EQUIPMENT_SYMBOLS = ['camera', 'recorder', 'alarm', 'barrier', 'fence', 'equipment']
@@ -139,4 +152,4 @@ function inventoryCameraCount(equipment = []) {
   return cameras.length ? cameras.reduce((sum, item) => sum + Number(item.quantity ?? 1), 0) : null
 }
 
-module.exports = { DRAWING_WIDTH, DRAWING_HEIGHT, MAX_DRAWING_ELEMENTS, MAX_EQUIPMENT_ITEMS, DRAWING_TYPES, DRAWING_SEGMENTS, CCTV_SYMBOL_KINDS, EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS, FIELD_DEFINITIONS, DETAILS_BY_KIND, equipmentFields, defaultDrawing, drawingTypeForEquipment, equipmentSymbolFields, validateDrawing, validateEquipmentItems, inventoryCameraCount }
+module.exports = { MAX_PLAN_UPLOADS, planSeries, DRAWING_WIDTH, DRAWING_HEIGHT, MAX_DRAWING_ELEMENTS, MAX_EQUIPMENT_ITEMS, DRAWING_TYPES, DRAWING_SEGMENTS, CCTV_SYMBOL_KINDS, EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS, FIELD_DEFINITIONS, DETAILS_BY_KIND, equipmentFields, defaultDrawing, drawingTypeForEquipment, equipmentSymbolFields, validateDrawing, validateEquipmentItems, inventoryCameraCount }
