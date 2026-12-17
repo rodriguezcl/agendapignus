@@ -44,7 +44,7 @@ async function scanExpiredMonthlyMeetings(sql, loadedHistory) {
 const { writeProfessionalPdf } = require('../scripts/professional-pdf.cjs')
 const { installationReportTable } = require('./_lib/subscription-report.cjs')
 const { isAlarmInstallationSale } = require('../shared/installation-sale.cjs')
-const { createAddressResolver, completionAddresses } = require('../shared/installation-address.cjs')
+const { createContactResolver, completionContacts } = require('../shared/installation-address.cjs')
 const { database, readAuditSummaries, replaceCollections } = require('./_lib/database.cjs')
 const { readApplicationRevision: readRevision, readApplicationState: readState, readApplicationTechnicianState } = require('./_lib/storage-router.cjs')
 const { coordinateStateWrite } = require('./_lib/state-write-coordinator.cjs')
@@ -745,15 +745,15 @@ async function handleExport(req, res, sql, user) {
   const category = String(req.query.category || 'residencial')
   const format = String(req.query.format || 'excel')
   const isRetirement = category === 'retirements'
-  const state = isGranular(user) ? await readState(sql) : await require('./_lib/export-state.cjs').readApplicationExportState(sql, { month, technicianId: user.roleCode === 'technician' ? user.id : null, recoverAddresses: !isRetirement })
-  const resolveAddress = createAddressResolver(state.customers)
+  const state = isGranular(user) ? await readState(sql) : await require('./_lib/export-state.cjs').readApplicationExportState(sql, { month, technicianId: user.roleCode === 'technician' ? user.id : null, recoverAddresses: !isRetirement, includePhone: !isRetirement })
+  const resolveContact = createContactResolver(state.customers)
   const records = state.history.filter(record => {
     if (isGranular(user) && !granularRead.serviceExportable(record, user, state)) return false
     if (record.status !== 'Completado') return false
     if (!record.date?.startsWith(month) || (!isGranular(user) && user.roleCode === 'technician' && !record.technicianIds?.some(id => String(id) === String(user.id)))) return false
     if (isRetirement) return record.status === 'Completado' && normalizedServiceName(record.service).includes('retiro de equipo')
     return !record.subscriberReservation && isAlarmInstallationSale(record, state.services)
-  }).map(record => isRetirement ? record : resolveAddress(record)).filter(record => {
+  }).map(record => isRetirement ? record : resolveContact(record)).filter(record => {
     if (isRetirement) return true
     const installationCategory = alarmCategory(record)
     return installationCategory !== 'no-monitoreada' && (category === 'all' || installationCategory === category)
@@ -878,7 +878,7 @@ async function handleTechnicianStatus(req, res, sql, user) {
       const now = new Date().toISOString()
       const next = { ...record, technicalStatus: type, technicalObservation: String(observation || '').trim() || (completingVehicleControl ? 'Control semanal del vehículo informado.' : ''), technicalReportedAt: now, technicalReportedById: user.id, technicalReportedByName: user.name || user.email || 'Técnico', completedAt: type === 'Completado' ? now : record.completedAt, status: ['Completado', 'Avance registrado', 'Cancelado'].includes(type) ? type : 'Requiere revisión', technicianRequest: ['Completado', 'Avance registrado', 'Cancelado'].includes(type) ? '' : type, ...(vehicleChange ? { vehicleMileage: vehicleChange.mileage, vehiclePhotoUrl: `/api/vehicle-control/photo/${encodeURIComponent(String(record.id))}`, vehicleControlReportedAt: now } : {}) }
       if (type === 'Completado') require('./_lib/work-completion.cjs').applyResults(record, next, workResults, user, now)
-      if (type === 'Completado') Object.assign(next, completionAddresses(currentState)(next, record))
+      if (type === 'Completado') Object.assign(next, completionContacts(currentState)(next, record))
       Object.assign(next, require('./_lib/alarm-zones.cjs').reportZones(next, type === 'Completado' && next.status !== 'Completado' ? 'Avance registrado' : type, alarmZones, user, now))
       if (followup != null) next.followup = require('./_lib/followups.cjs').createFollowup(record, followup, user, currentState, now)
       if (next.workCompletion?.items.some(item => item.status === 'pending') && ticketResolution?.resolved) throw new Error('El reclamo no puede resolverse mientras haya trabajos pendientes.')
@@ -946,7 +946,7 @@ function managedHistoryRecord(current, proposed, user, now, accessState) {
     const { completedAt: _discardedCompletion, ...withoutCompletion } = next
     next = withoutCompletion
   }
-  next = completionAddresses(accessState)(next, current)
+  next = completionContacts(accessState)(next, current)
   return require('./_lib/installation-sale.cjs').applyHistorySale(next, current, accessState)
 }
 

@@ -29,7 +29,7 @@ function prepareCompletionCorrection(current, input, user, now = new Date().toIS
       corrections: [...(before.workCompletion?.corrections || []), correction] }
   }
   delete after.workCompletion.management
-  Object.assign(after, require('../../shared/installation-address.cjs').completionAddresses(current)(after, before))
+  Object.assign(after, require('../../shared/installation-address.cjs').completionContacts(current)(after, before))
   if (zones.installation(before)) {
     const validated = zones.validateZones(input.alarmZones ?? before.alarmZones?.zones, true)
     if (!before.alarmZones?.complete || JSON.stringify(validated) !== JSON.stringify(before.alarmZones.zones)) Object.assign(after, zones.reportZones(before, 'Completado', validated, user, now))

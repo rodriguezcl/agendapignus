@@ -48,6 +48,19 @@ test('residenciales y período vacío se pueden consultar sin descargar', () => 
   assert.doesNotMatch(render('residencial'), /DOCTA PRUEBA|NOBU PRUEBA/)
   assert.match(render('all', []), /No hay instalaciones completadas/)
 })
+test('Contacto en todas las instalaciones y por ubicación muestra el teléfono del cierre o el recuperado', () => {
+  const { createContactResolver } = require('../shared/installation-address.cjs')
+  const resolve = createContactResolver([{ customerId: '1', account: 'PIG-7105', phone: '3512222222' }])
+  const base = { ...records[0], clientAccount: 'PIG-7105', customerId: '1', phone: '-', reservationOriginal: { phone: '3519999999' } }
+  const rows = [base, { ...base, id: 'otra', installationPhoneAtCompletion: '3511111111' }].map(resolve)
+  for (const category of ['all', 'residencial']) {
+    const html = render(category, rows)
+    assert.match(html, /<td>3512222222<\/td>/)
+    assert.match(html, /<td>3511111111<\/td>/)
+    assert.doesNotMatch(html, /3519999999/)
+  }
+})
+
 test('dashboard abre el modal desde todas las categorías con el mismo listado y período del indicador', () => {
   const source = require('node:fs').readFileSync(path.join(__dirname, '../src/features/dashboard/presentation/Dashboard.jsx'), 'utf8').split('function DashboardStatusView(')[1]
   assert.match(source, /setLocationDetail\('all'\)/)

@@ -15,11 +15,11 @@ function assertServiceCanBeCompleted(record, now = new Date().toISOString()) {
 }
 
 function normalizeHistoryCompletionTimes(history = [], previousHistory = [], now = new Date().toISOString(), { allowEarlyCompletion = false, customers, services } = {}) {
-  const completionAddress = require('../../shared/installation-address.cjs').completionAddresses({ customers, services })
+  const completionContact = require('../../shared/installation-address.cjs').completionContacts({ customers, services })
   const previousById = new Map((previousHistory || []).map(record => [String(record.id), record]))
   return (history || []).map(record => {
     const previous = previousById.get(String(record.id))
-    record = completionAddress(record, previous)
+    record = completionContact(record, previous)
     const wasCompleted = serviceIsCompleted(previous)
     const isCompleted = serviceIsCompleted(record)
     if (!isCompleted) {

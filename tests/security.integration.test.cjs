@@ -1604,14 +1604,14 @@ test('ordena las instalaciones por fecha en Excel y PDF', async () => {
   cleanupDb.close()
 })
 
-test('el reporte recupera las reservas PIG históricas y conserva el domicilio al completar una instalación', async () => {
+test('el reporte recupera las reservas PIG históricas y conserva domicilio y teléfono al completar una instalación', async () => {
   const cookie = await login('qa-admin@pignus.test')
   const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
   const service = db.prepare('SELECT data FROM services').all().map(row => JSON.parse(row.data)).find(row => row.code === 'alarm-installation')
-  const customer = { account: 'PIG-998877', customerId: 'qa-address', name: 'PRUEBA DOMICILIO', address: 'Calle Definitiva 854' }
+  const customer = { account: 'PIG-998877', customerId: 'qa-address', name: 'PRUEBA DOMICILIO', address: 'Calle Definitiva 854', phone: '3511111111' }
   const record = { id: 'qa-address-new', date: '2024-06-10', status: 'Pendiente', serviceId: service.id, service: service.name,
     customerId: customer.customerId, clientAccount: customer.account, client: customer.account + ' ' + customer.name,
-    installationZone: 'residencial', reservationOriginal: { address: 'Domicilio provisorio' }, address: 'Domicilio provisorio' }
+    installationZone: 'residencial', reservationOriginal: { address: 'Domicilio provisorio', phone: '3519999999' }, address: 'Domicilio provisorio', phone: '-' }
   try {
     upsertJson(db, 'customers', 'account', customer)
     upsertJson(db, 'work_history', 'id', record)
@@ -1621,14 +1621,16 @@ test('el reporte recupera las reservas PIG históricas y conserva el domicilio a
       method: 'PATCH', body: JSON.stringify({ base, record: { ...base, status: 'Completado' } })
     })
     assert.equal(saved.status, 200, await saved.clone().text())
-    upsertJson(db, 'customers', 'account', { ...customer, address: 'Calle Posterior 942' })
+    upsertJson(db, 'customers', 'account', { ...customer, address: 'Calle Posterior 942', phone: '3512222222' })
     const url = '/api/history/export?month=2024-06&category=residencial'
     const excel = await api(url, cookie)
     assert.equal(excel.status, 200)
     const html = await excel.text()
     assert.match(html, /Calle Definitiva 854/)
     assert.match(html, /Calle Posterior 942/)
-    assert.doesNotMatch(html, /Domicilio provisorio|-, Córdoba/)
+    assert.match(html, /Calle Definitiva 854<\/td><td[^>]*>3511111111/)
+    assert.match(html, /Calle Posterior 942<\/td><td[^>]*>3512222222/)
+    assert.doesNotMatch(html, /Domicilio provisorio|-, Córdoba|3519999999/)
     const pdf = await api(url + '&format=pdf', cookie)
     assert.equal(pdf.status, 200)
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
@@ -1636,7 +1638,9 @@ test('el reporte recupera las reservas PIG históricas y conserva el domicilio a
     const text = (await (await doc.getPage(1)).getTextContent()).items.map(item => item.str).join(' ').replace(/\s+/g,' ')
     assert.match(text, /Calle Definitiva 854/)
     assert.match(text, /Calle Posterior 942/)
-    assert.doesNotMatch(text, /Domicilio provisorio|-, Córdoba/)
+    assert.match(text, /3511111111/)
+    assert.match(text, /3512222222/)
+    assert.doesNotMatch(text, /Domicilio provisorio|-, Córdoba|3519999999/)
     await doc.destroy()
   } finally {
     db.prepare('DELETE FROM work_history WHERE id IN (?, ?)').run(record.id, 'qa-address-old')

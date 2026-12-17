@@ -16,7 +16,7 @@ const { rebuildWeeklyFromHistory, dedupeAgendaTeams } = require('./scripts/rebui
 const { writeProfessionalPdf } = require('./scripts/professional-pdf.cjs')
 const { installationReportTable } = require('./api/_lib/subscription-report.cjs')
 const { isAlarmInstallationSale } = require('./shared/installation-sale.cjs')
-const { createAddressResolver, completionAddresses } = require('./shared/installation-address.cjs')
+const { createContactResolver, completionContacts } = require('./shared/installation-address.cjs')
 const { fetchNationalHolidays, validHolidayYear } = require('./api/_lib/holidays.cjs')
 const { vehicleControlIsOpen, vehicleControlWindowLabel } = require('./api/_lib/vehicle-control-window.cjs')
 const { ensureVehicleControlService } = require('./api/_lib/vehicle-control-service.cjs')
@@ -1190,7 +1190,7 @@ function managedHistoryRecord(current, proposed, user, now = new Date().toISOStr
     const { completedAt: _discardedCompletion, ...withoutCompletion } = next
     next = withoutCompletion
   }
-  next = completionAddresses(accessState)(next, current)
+  next = completionContacts(accessState)(next, current)
   next = require('./api/_lib/installation-sale.cjs').applyHistorySale(next, current, accessState)
   const state = readState()
   const linked = require('./api/_lib/journey-identity.cjs').synchronizeJourneyIdentity({ ...state, history: state.history.map(record => String(record.id) === String(current.id) ? next : record) }, state)
@@ -1665,14 +1665,14 @@ function exportHistory(res, month, category, technicianId = null, format = 'exce
   // "all" permite obtener un único reporte mensual sin perder los reportes por ubicación.
   const isAllCategories = category === 'all'
   const services = rows('services')
-  const resolveAddress = createAddressResolver(() => exportState?.customers || rows('customers'))
+  const resolveContact = createContactResolver(() => exportState?.customers || rows('customers'))
   const records = rows('work_history').filter(record => {
     if (isGranular(user) && !granularRead.serviceExportable(record, user, exportState)) return false
     if (record.status !== 'Completado') return false
     if (!record.date?.startsWith(month) || (technicianId && !record.technicianIds?.some(id => String(id) === String(technicianId)))) return false
     if (isRetirementExport) return record.status === 'Completado' && normalizedServiceName(record.service).includes('retiro de equipo')
     return !record.subscriberReservation && isAlarmInstallationSale(record, services)
-  }).map(record => isRetirementExport ? record : resolveAddress(record)).filter(record => {
+  }).map(record => isRetirementExport ? record : resolveContact(record)).filter(record => {
     if (isRetirementExport) return true
     const installationCategory = alarmCategory(record)
     return installationCategory !== 'no-monitoreada' && (isAllCategories || installationCategory === category)
@@ -2760,7 +2760,7 @@ const server = http.createServer((req, res) => {
       const now = new Date().toISOString()
       const updated = { ...record, technicalStatus: type, technicalObservation: String(observation || '').trim() || (completingVehicleControl ? 'Control semanal del vehículo informado.' : ''), technicalReportedAt: now, technicalReportedById: user.id, technicalReportedByName: user.name || user.email || 'Técnico', completedAt: type === 'Completado' ? now : record.completedAt, status: ['Completado', 'Avance registrado', 'Cancelado'].includes(type) ? type : 'Requiere revisión', technicianRequest: ['Completado', 'Avance registrado', 'Cancelado'].includes(type) ? '' : type, ...(vehicleChange ? { vehicleMileage: vehicleChange.mileage, vehiclePhotoUrl: `/api/vehicle-control/photo/${encodeURIComponent(String(record.id))}`, vehicleControlReportedAt: now } : {}) }
       if (type === 'Completado') require('./api/_lib/work-completion.cjs').applyResults(record, updated, workResults, user, now)
-      if (type === 'Completado') Object.assign(updated, completionAddresses(priorState)(updated, record))
+      if (type === 'Completado') Object.assign(updated, completionContacts(priorState)(updated, record))
       Object.assign(updated, require('./api/_lib/alarm-zones.cjs').reportZones(updated, type === 'Completado' && updated.status !== 'Completado' ? 'Avance registrado' : type, alarmZones, user, now))
       if (followup != null) updated.followup = require('./api/_lib/followups.cjs').createFollowup(record, followup, user, readState(), now)
       if (updated.workCompletion?.items.some(item => item.status === 'pending') && ticketResolution?.resolved) throw new Error('El reclamo no puede resolverse mientras haya trabajos pendientes.')
