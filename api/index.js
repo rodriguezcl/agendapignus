@@ -1192,6 +1192,10 @@ async function handleCollectionManagement(req, res, sql, user) {
     const { prepareCollectionReceipt } = require('./_lib/collection-receipts.cjs')
     const { postgresCollectionReceiptStore } = require('./_lib/collection-receipt-store.cjs')
     if (input.action !== 'assign') await postgresCollectionReceiptStore(sql).ensure()
+    if (input.action === 'stageReceipt') {
+      const { stageReceipt } = require('./_lib/collection-receipts.cjs')
+      return send(res, 200, await stageReceipt(await saveSnapshots.forRequest(sql), input, user, postgresCollectionReceiptStore(sql)))
+    }
     const result = await sql.begin(async transaction => {
       await transaction`set local lock_timeout = '5s'`
       await transaction`set local statement_timeout = '25s'`
@@ -1205,6 +1209,7 @@ async function handleCollectionManagement(req, res, sql, user) {
       const receipt = input.action === 'assign' ? {} : await prepareCollectionReceipt(current, command, user, store, now)
       const correction = manageCollection(current, command, user, now, receipt)
       if (receipt.file) await store.put(correction.before.id, receipt.file)
+      for (const file of receipt.files || []) await store.put(correction.before.id, file)
       const revision = Number(locked[0]?.value || 0) + 1
       await persistStateCollections(transaction, current, correction.state, revision, undefined, { collectionCorrectionIds: correction.recordIds })
       await appendAudit(transaction, [auditEntry(user, collectionDomain.collectionAuditAction(input.action), 'Servicio / historial', String(correction.before.id), correction.before, correction.after)])

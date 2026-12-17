@@ -173,6 +173,7 @@ async function assertFits(page, name) {
             const prepared = await prepareCollectionReceipt(state, input, user, store, now)
             const result = manageCollection(state, input, user, now, prepared)
             if (prepared.file) await store.put(input.recordId, prepared.file)
+            for (const file of prepared.files || []) await store.put(input.recordId, file)
             return route.fulfill({ json: { ok: true, state: result.state } })
           } catch (error) {
             console.error(`Synthetic collection command rejected (${input.action}): ${error.message}`)
@@ -206,7 +207,7 @@ async function assertFits(page, name) {
       for (const id of ['transfer', 'debit', 'credit']) {
         dialog = await open(page, id)
         assert(await dialog.getByRole('button', { name: 'Confirmar pago', exact: true }).isDisabled(), `${id}: noncash confirmation requires evidence`)
-        assert.equal(await dialog.locator('.collection-receipt-input').getAttribute('multiple'), null, 'Only one receipt can be selected')
+        assert.equal(await dialog.locator('.collection-receipt-input').getAttribute('multiple'), '', 'Several receipts can be selected')
         await close(page)
       }
 
@@ -249,7 +250,7 @@ async function assertFits(page, name) {
       const originalPreviewUrl = await dialog.locator('.collection-receipt-review').getAttribute('href')
       assert.match(originalPreviewUrl, /^blob:https:\/\/receipt-qa\.test\//, 'Review link uses a local temporary blob rather than uploading the draft')
       assert.equal(await dialog.locator('.collection-receipt-review').getAttribute('target'), '_blank')
-      await dialog.getByRole('button', { name: 'Quitar selección', exact: true }).click()
+      await dialog.getByRole('button', { name: /^Quitar selección/ }).click()
       assert(await confirm.isDisabled(), 'Removing the draft makes noncash confirmation unavailable again')
       assert.equal(await page.evaluate(url => window.__receiptObjectUrls.has(url), originalPreviewUrl), false, 'Removing a draft revokes its temporary preview URL')
       await dialog.locator('.collection-receipt-input').setInputFiles(imageFile('foto-comprobante.png'))
@@ -261,7 +262,7 @@ async function assertFits(page, name) {
       await dialog.getByRole('alert').filter({ hasText: 'Fallo simulado' }).waitFor()
       const failed = commands.at(-1)
       assert.equal(failed.action, 'confirm')
-      assert(failed.receipt.data.startsWith('data:image/'), 'Receipt is sent with the confirmation command')
+      assert(failed.receipts[0].data.startsWith('data:image/'), 'Receipt is sent with the confirmation command')
       assert.equal(files.size, 0, 'Failure does not leave an orphan file in the synthetic store')
       assert.notEqual((await savedRecord(page, 'transfer')).collection?.status, 'confirmed')
       assert(await dialog.locator('.collection-receipt-preview').isVisible(), 'Failed save retains the selected receipt')
@@ -271,7 +272,7 @@ async function assertFits(page, name) {
       await dialog.waitFor({ state: 'detached' })
       const transferred = await savedRecord(page, 'transfer')
       assert.equal(transferred.collection.status, 'confirmed')
-      assert.equal(commands.at(-1).receipt.id, failed.receipt.id, 'Retry retains the same selected receipt')
+      assert.equal(commands.at(-1).receipts[0].id, failed.receipts[0].id, 'Retry retains the same selected receipt')
       assert(transferred.collection.receipt?.id, 'Saved record references its persisted receipt')
       assert.equal(files.size, 1)
       assert.equal(await page.evaluate(url => window.__receiptObjectUrls.has(url), retryPreviewUrl), false, 'Closing a saved editor revokes its draft URL')
@@ -289,14 +290,21 @@ async function assertFits(page, name) {
       assert.equal(attached.amount, historicalBefore.amount)
       const originalReceiptId = attached.collection.receipt.id
       dialog = await open(page, 'historical')
-      await dialog.locator('.collection-receipt-input').setInputFiles(pdfFile('comprobante-reemplazado.pdf'))
-      await dialog.locator('.collection-receipt-draft').waitFor()
-      await dialog.getByRole('button', { name: 'Reemplazar comprobante', exact: true }).click()
+      await dialog.locator('.collection-receipt-input').setInputFiles([pdfFile('adicional.pdf'), imageFile('quitar.png')])
+      await dialog.locator('.collection-receipt-draft').nth(1).waitFor()
+      await dialog.getByRole('button', { name: /Quitar selección · quitar/ }).click()
+      for (const name of ['segunda.png', 'tercera.png']) {
+        await dialog.locator('.collection-receipt-camera').setInputFiles(imageFile(name))
+        await dialog.locator('.collection-receipt-preparing').waitFor({ state: 'detached' })
+        await dialog.getByText(name, {exact:true}).waitFor()
+      }
+      assert.equal(await dialog.locator('.collection-receipt-draft').count(), 3)
+      await dialog.getByRole('button', { name: 'Adjuntar comprobantes', exact: true }).click()
       await dialog.waitFor({ state: 'detached' })
-      const replaced = await savedRecord(page, 'historical')
-      assert.notEqual(replaced.collection.receipt.id, originalReceiptId)
-      assert(replaced.collection.receipts.some(receipt => receipt.id === originalReceiptId), 'Replacing a receipt preserves the former version')
-      assert.equal(replaced.collection.confirmedAt, historicalBefore.collection.confirmedAt)
+      const extended = await savedRecord(page, 'historical')
+      assert.notEqual(extended.collection.receipt.id, originalReceiptId)
+      assert.deepEqual(extended.collection.activeReceipts.map(file => file.name), ['comprobante-historico.pdf','adicional.pdf','segunda.png','tercera.png'])
+      assert.equal(extended.collection.confirmedAt, historicalBefore.collection.confirmedAt)
       assert(files.has(key('historical', originalReceiptId)), 'Former receipt remains in private storage')
 
       await setAccess(page, 'manager')
@@ -315,7 +323,7 @@ async function assertFits(page, name) {
       dialog = await open(page, 'historical')
       assert.equal(await dialog.locator('.collection-receipt-input,.collection-receipt-camera').count(), 0, 'Readers cannot attach or replace receipts')
       const receiptLinks = dialog.locator('a[href*="/api/collections/historical/receipts/"]')
-      assert(await receiptLinks.count() >= 1, 'Authorized readers receive a private receipt link')
+      assert.equal(await receiptLinks.count(), 4, 'Readers can view every current receipt without access to history')
       const receiptUrl = await receiptLinks.first().getAttribute('href')
       assert.match(receiptUrl, /^\/api\/collections\/historical\/receipts\//)
       const readResult = await page.evaluate(async url => {
@@ -351,12 +359,12 @@ async function assertFits(page, name) {
       assert.equal(commands.filter(input => input.action === 'confirm').length, 3, 'Only cash confirmation and transfer failed/retry commands were submitted')
       results.push({
         width, theme, geometry, passed: true,
-        commands: commands.map(input => ({ action: input.action, recordId: input.recordId, hasReceipt: Boolean(input.receipt) })),
+        commands: commands.map(input => ({ action: input.action, recordId: input.recordId, hasReceipt: Boolean(input.receipts?.length) })),
         storedFiles: files.size, receiptReads, externalRequests, errors
       })
       await context.close()
     }
     fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2))
-    console.log(`Collection receipts: ${results.length} responsive/theme cases passed, mandatory evidence, atomic retry, historical attachment, replacement and permission revocation verified.`)
+    console.log(`Collection receipts: ${results.length} responsive/theme cases passed, mandatory evidence, atomic retry, historical attachment, multiple receipts and permission revocation verified.`)
   } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

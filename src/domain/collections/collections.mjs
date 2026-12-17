@@ -77,14 +77,14 @@ const fail = (message, statusCode = 400) => { throw Object.assign(new Error(mess
 
 // Receipt evidence is supplied separately by the server after validating the
 // upload or reading the stored file. Client-provided metadata is never evidence.
-export function manageCollection(state, input, user, now = new Date().toISOString(), { receipt = null, receiptUploaded = false } = {}) {
+export function manageCollection(state, input, user, now = new Date().toISOString(), { receipt = null, receiptUploaded = false, uploadedReceipts } = {}) {
   const before = state.history?.find(record => String(record.id) === String(input?.recordId))
   if (!before || !hasCollection(before, state.history)) fail('La cobranza ya no está disponible. Actualizá el listado.', 404)
   if (serviceRecordFingerprint(collectionBase(before)) !== serviceRecordFingerprint(input.base)) fail('La cobranza cambió en otra sesión. Cerrá la ficha, actualizá y revisá los datos antes de guardar.', 409)
   if (collectionVoided(before)) fail('La cobranza fue anulada y se conserva únicamente como antecedente.', 409)
+  if ((input.receipt != null || input.receipts != null) && !['confirm', 'correct', 'receipt'].includes(input.action)) fail('Guardá los comprobantes desde las acciones de pago.')
   if (input.action === 'assign') {
     if (!collectionAssignable(before)) fail('El pago ya fue confirmado y la cobranza no requiere gestión.', 409)
-    if (input.receipt != null) fail('Guardá los comprobantes desde las acciones de pago.')
     const employee = (state.employees || []).find(item => String(item.id) === String(input.responsibleId) && item.status === 'Activo')
     if (!employee) fail('Seleccioná un colaborador activo para gestionar la cobranza.')
     const previous = collectionResponsible(before)
@@ -133,8 +133,13 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
   if (receiptUploaded && !receipt) fail('El comprobante no pudo verificarse.')
   if (input.action === 'correct' && !collectionNeedsReview(before) && Number(previous.amount) === Number(amount) && previous.paymentMethod === next.paymentMethod && (previous.cashRecipient || '') === cashRecipient) fail('No hay cambios en el monto ni en la forma de pago.')
   const actor = { id: String(user.id), name: user.name }
-  const receiptChange = receiptUploaded ? { receiptBefore: before.collection?.receipt?.id || null, receiptAfter: receipt.id } : {}
-  const receipts = receiptUploaded ? [...new Map([...(before.collection?.receipts || []), before.collection?.receipt, receipt].filter(Boolean).map(file => [file.id, file])).values()] : undefined
+  // A legacy single upload represents a replacement. New batches append to
+  // current evidence, without promoting superseded versions from the timeline.
+  const previousFiles = before.collection?.activeReceipts || (before.collection?.receipt ? [before.collection.receipt] : [])
+  const added = uploadedReceipts || (receiptUploaded ? [receipt] : [])
+  const active = uploadedReceipts && next.paymentMethod === previous.paymentMethod ? [...previousFiles, ...added] : added
+  const receiptChange = receiptUploaded ? { receiptBefore: before.collection?.receipt?.id || null, receiptAfter: added.length > 1 ? added.map(file => file.id) : receipt.id } : {}
+  const receipts = receiptUploaded ? [...new Map([...(before.collection?.receipts || []), ...previousFiles, ...added].map(file => [file.id, file])).values()] : undefined
   const collection = {
     ...before.collection,
     status: next.status,
@@ -146,6 +151,10 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
   }
   // Confirming the same total (or changing only the payment method) does not
   // change what each service earned. A new total or review needs a new split.
+  if (receiptUploaded) {
+    if (active.length > 1) collection.activeReceipts = active
+    else delete collection.activeReceipts
+  }
   const keepCharges = Number(before.amount) === Number(amount) && !collectionNeedsReview(before) &&
     serviceChargesMatchAmount(before, amount)
   const patch = input.action === 'receipt' ? {} : { amount, paymentMethod: next.paymentMethod, serviceCharges: keepCharges ? before.serviceCharges : undefined, collectionReview: undefined }

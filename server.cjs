@@ -2214,6 +2214,10 @@ const server = http.createServer((req, res) => {
       const { prepareCollectionReceiptSync } = require('./api/_lib/collection-receipts.cjs')
       const store = require('./api/_lib/collection-receipt-store.cjs').sqliteCollectionReceiptStore(db)
       if (input.action !== 'assign') store.ensure()
+      if (input.action === 'stageReceipt') {
+        const { stageReceipt } = require('./api/_lib/collection-receipts.cjs')
+        return send(res, 200, await stageReceipt(readState(), input, user, store))
+      }
       db.exec('BEGIN IMMEDIATE')
       try {
         const current = readState()
@@ -2224,6 +2228,7 @@ const server = http.createServer((req, res) => {
         const correction = manageCollection(current, command, user, now, receipt)
         require('./api/_lib/completed-service-policy.cjs').assertCompletedServices(correction.state, current, { collectionCorrectionIds: correction.recordIds })
         if (receipt.file) store.put(correction.before.id, receipt.file)
+        for (const file of receipt.files || []) store.put(correction.before.id, file)
         for (const record of correction.state.history.filter(item => correction.recordIds.includes(String(item.id)))) db.prepare('UPDATE work_history SET data = ? WHERE id = ?').run(JSON.stringify(record), String(record.id))
         if (JSON.stringify(current.agenda) !== JSON.stringify(correction.state.agenda)) db.prepare('UPDATE agendas SET data = ? WHERE id = ?').run(JSON.stringify(correction.state.agenda), 'current')
         writeAudit(user, collectionDomain.collectionAuditAction(input.action), 'Servicio / historial', String(correction.before.id), correction.before, correction.after)

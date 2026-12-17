@@ -1,5 +1,5 @@
 const catalog = require('./permission-catalog.cjs')
-const receiptKeys = new Set(['receipt', 'receipts', 'receiptBefore', 'receiptAfter'])
+const receiptKeys = new Set(['receipt', 'receipts', 'activeReceipts', 'receiptBefore', 'receiptAfter'])
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
 const identity = row => object(row) ? ['id', 'taskId', 'historyId', 'teamId', 'customerId'].find(key => row[key] != null) : null
 const hidden = user => !catalog.isGranular(user) && !(catalog.can(user, 'collections.view') && catalog.can(user, 'records.financial'))

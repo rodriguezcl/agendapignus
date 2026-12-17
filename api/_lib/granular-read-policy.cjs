@@ -91,7 +91,7 @@ function sanitizeService(record, user, state) {
     result = omitFields(result, DOCUMENT_FIELDS)
   }
   if (!permissions.can(user, 'collections.view') && result.collection) {
-    result.collection = omitFields(result.collection, new Set(['receipt', 'receipts']))
+    result.collection = omitFields(result.collection, new Set(['receipt', 'receipts', 'activeReceipts']))
   }
   if (!permissions.can(user, 'collections.timeline') && result.collection) {
     result.collection = { ...result.collection }

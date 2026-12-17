@@ -334,6 +334,33 @@ test('Cobranzas: permisos, confirmación concurrente, auditoría y persistencia 
   auditDb.close()
   assert.ok(entries.some(entry => entry.action === 'Confirmó pago' && entry.entityId === record.id))
   assert.ok(entries.some(entry => entry.action === 'Rectificó cobranza' && entry.entityId === record.id))
+  const post = (user, body) => api('/api/collections/manage', user, { method: 'POST', body: JSON.stringify(body) })
+  const batch = Array.from({ length: 3 }, (_, i) => ({ ...receipt, id: crypto.randomUUID(), name: 'pago-' + i + '.pdf' }))
+  const add = { ...input, receipt: undefined, action: 'receipt', amount: final.amount, base: collectionBase(final), receipts: batch }
+  assert.equal((await post(reader, add)).status, 403)
+  assert.equal((await post(manager, { ...add, receipts: [batch[0], { ...batch[1], data: 'invalid' }] })).status, 400)
+  assert.equal((await api('/api/collections/' + record.id + '/receipts/' + batch[0].id, reader)).status, 404)
+  const added = await post(manager, add)
+  assert.equal(added.status, 200, await added.clone().text())
+  const withFiles = (await state(manager)).history.find(item => item.id === record.id)
+  assert.deepEqual(withFiles.collection.activeReceipts.map(item => item.id), [receipt.id, ...batch.map(file => file.id)])
+  assert.equal(withFiles.collection.confirmedAt, saved.collection.confirmedAt)
+  assert.equal(withFiles.collection.events.length, 3)
+  for (const item of [receipt, ...batch]) assert.equal((await api('/api/collections/' + record.id + '/receipts/' + item.id, reader)).status, 200)
+  const staged = batch.map(file => ({ ...file, id: crypto.randomUUID() }))
+  const batchId = staged[0].id
+  const stage = file => ({ action: 'stageReceipt', recordId: record.id, receipt: file, batchId })
+  assert.equal((await post(reader, stage(staged[0]))).status, 403)
+  for (const file of staged) assert.equal((await post(manager, stage(file))).status, 200)
+  const commit = { ...add, base: collectionBase(withFiles), receipts: staged.map(({ id }) => ({ id })), batchId }
+  assert.equal((await post(admin, commit)).status, 409)
+  const accepted = await post(manager, commit)
+  assert.equal(accepted.status, 200, await accepted.clone().text())
+  const all = (await state(reader)).history.find(item => item.id === record.id)
+  assert.equal(all.collection.activeReceipts.length, 7)
+  assert.equal(all.collection.events.length, 4)
+  assert.equal(all.collection.confirmedAt, saved.collection.confirmedAt)
+  assert.equal((await post(manager, commit)).status, 409)
 })
 
 function passwordHash(password) {

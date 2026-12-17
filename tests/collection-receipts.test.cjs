@@ -40,6 +40,7 @@ async function save(db, store, state, input, user = admin, failAfterFile = false
     const prepared = prepareCollectionReceiptSync(state, input, user, store, now, helpers)
     const result = helpers.manageCollection(state, input, user, now, prepared)
     if (prepared.file) store.put(result.before.id, prepared.file)
+    for (const file of prepared.files || []) store.put(result.before.id, file)
     if (failAfterFile) throw new Error('forced state failure')
     db.prepare('INSERT OR REPLACE INTO collection_state VALUES (1,?)').run(JSON.stringify(result.state))
     db.prepare('INSERT INTO collection_audit VALUES (?)').run(JSON.stringify(result.after.collection.events.at(-1)))
@@ -238,6 +239,33 @@ test('missing or corrupted stored receipt cannot be reused, and general attachme
   } finally { db.close() }
 })
 
+test('mixed batch is atomic, readable without history and appends to the same payment', async () => {
+  const { db, store } = await database()
+  try {
+    const state = fixture()
+    const files = [upload(), { id: 'receipt-image-000002', name: 'foto.jpg', data: 'data:image/jpeg;base64,/9j/4A==' }, upload('receipt-last-000003', 'last')]
+    const input = await command(state, { receipts: files })
+    await assert.rejects(save(db, store, state, { ...input, receipts: [files[0], files[0]] }), { statusCode: 400 })
+    await assert.rejects(save(db, store, state, { ...input, receipts: Array(21).fill(files[0]) }), { statusCode: 400 })
+    await assert.rejects(save(db, store, state, input, admin, true), /forced state/)
+    assert.equal(db.prepare('select count(*) as n from attachments').get().n, 0)
+    const saved = await save(db, store, state, input)
+    assert.deepEqual(saved.after.collection.activeReceipts.map(f => f.id), files.map(f => f.id))
+    assert.equal(saved.after.collection.events.length, 1)
+    assert.equal(JSON.stringify(saved.after.collection).includes('base64'), false)
+    const more = await command(saved.state, { action: 'receipt', receipts: [upload('extra-receipt-000004')] })
+    const extended = await save(db, store, saved.state, more)
+    assert.equal(extended.after.collection.activeReceipts.length, 4)
+    assert.equal(extended.after.collection.confirmedAt, saved.after.collection.confirmedAt)
+    for (const file of files) {
+      const res = response()
+      await handleCollectionReceipt({ req: { method: 'GET' }, res, state: extended.state, user: reader(), recordId: 'payment', receiptId: file.id, store })
+      assert.equal(res.statusCode, 200)
+      assert.deepEqual(res.body, Buffer.from(file.data.split(',')[1], 'base64'))
+    }
+  } finally { db.close() }
+})
+
 test('Postgres receipt storage shares its caller transaction and preserves binary evidence after rollback and replacement', async () => {
   const { PGlite } = await import('@electric-sql/pglite')
   const pg = await PGlite.create()
@@ -265,5 +293,38 @@ test('Postgres receipt storage shares its caller transaction and preserves binar
     assert.deepEqual(result.after.collection.receipt.createdAt, stored.createdAt)
     await assert.rejects(sql.begin(tx => postgresCollectionReceiptStore(tx).put('payment', stored)), { statusCode: 409 })
     assert.equal((await pg.query('SELECT count(*)::integer AS total FROM pignus_attachments')).rows[0].total, 1)
+    const { stageReceipt } = require('../api/_lib/collection-receipts.cjs')
+    const { collectionRepository } = await import('../src/infrastructure/repositories/collection-repository.mjs')
+    const receipts = [1, 2, 3].map(i => upload('receipt-large-000000' + i, String(i).repeat(1200000)))
+    const large = await command(result.state, { action: 'receipt', receipts })
+    const originalFetch = global.fetch
+    let final
+    const calls = []
+    try {
+      global.fetch = async (url, options) => {
+        assert.ok(Buffer.byteLength(options.body) < 4100000)
+        const body = JSON.parse(options.body)
+        calls.push(body.action)
+        if (body.action === 'stageReceipt') await stageReceipt(result.state, body, admin, postgresCollectionReceiptStore(sql), now)
+        else final = body
+        return { ok: true, json: async () => ({ ok: true }) }
+      }
+      await collectionRepository.manage(large)
+    } finally { global.fetch = originalFetch }
+    assert.deepEqual(calls, ['stageReceipt', 'stageReceipt', 'stageReceipt', 'receipt'])
+    assert.equal(JSON.stringify(final).includes('base64'), false)
+    const claim = (user, rollback = false) => sql.begin(async tx => {
+      const prepared = await prepareCollectionReceipt(result.state, final, user, postgresCollectionReceiptStore(tx), now)
+      const update = manageCollection(result.state, final, user, now, prepared)
+      if (rollback) throw new Error('rollback batch')
+      return update
+    })
+    await assert.rejects(claim({ ...admin, id: 'other' }), { statusCode: 409 })
+    await assert.rejects(claim(admin, true), /rollback batch/)
+    assert.equal((await pg.query("select count(*)::int as n from pignus_attachments where scope='collection-draft'")).rows[0].n, 3)
+    const updated = await claim(admin)
+    assert.deepEqual(updated.after.collection.activeReceipts.map(f => f.id), [input.receipt.id, ...receipts.map(f => f.id)])
+    assert.equal((await pg.query("select count(*)::int as n from pignus_attachments where scope='collection-draft'")).rows[0].n, 0)
+    for (const f of receipts) assert.equal((await postgresCollectionReceiptStore(sql).get('payment', f.id)).bytes, 1200009)
   } finally { await pg.close() }
 })
