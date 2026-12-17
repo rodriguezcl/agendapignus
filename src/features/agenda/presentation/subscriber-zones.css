@@ -1,0 +1,62 @@
+.weekly-subscriber-zones {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--ap-text);
+  border: 1px solid var(--ap-border);
+  border-radius: var(--ap-radius, 8px);
+  background: var(--ap-surface);
+  font-size: 13px;
+}
+.weekly-subscriber-zones summary {
+  cursor: pointer;
+  padding: 13px 14px;
+  font-weight: 600;
+  min-height: 44px;
+}
+.weekly-subscriber-zones > :is(p, [role="alert"]) {
+  margin: 0;
+  padding: 0 14px 14px;
+}
+.weekly-zone-list {
+  overflow: auto;
+  max-height: min(45vh, 320px);
+}
+.weekly-zone-list table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.weekly-zone-list :is(th, td) {
+  padding: 9px 12px;
+  text-align: left;
+  border-top: 1px solid var(--ap-border);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  font-size: 13px;
+}
+.weekly-zone-list thead th {
+  position: sticky;
+  top: 0;
+  background: var(--ap-surface);
+}
+.weekly-zone-list th:first-child { width: 64px; }
+@media (max-width: 600px) {
+  .weekly-zone-list table, .weekly-zone-list tbody { display: block; }
+  .weekly-zone-list thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .weekly-zone-list tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    border-top: 1px solid var(--ap-border);
+    padding: 10px 14px;
+    gap: 4px 8px;
+  }
+  .weekly-zone-list tr :is(th, td) { display: block; padding: 0; width: auto; border: none; }
+  .weekly-zone-list tr th:first-child { width: auto; }
+  .weekly-zone-list tbody th::before { content: "Zona "; }
+  .weekly-zone-list tr td:first-of-type { font-weight: 600; }
+  .weekly-zone-list td:not(:first-of-type) { grid-column: 1 / -1; }
+  .weekly-zone-list td:nth-child(3)::before { content: "Atributo · "; color: var(--ap-muted); }
+  .weekly-zone-list td:nth-child(4)::before { content: "Sensor · "; color: var(--ap-muted); }
+}

@@ -33,6 +33,14 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   const notices = () => call(admin, { view: 'notifications' })
   const save = (user, input) => call(user, { action: 'save', ...input }, 'POST')
   const viaVisit = { recordId: visit.id }
+  const preview = { customerId: first.customerId, view: 'current-zones' }
+  const count = { ...preview, view: 'zone-count' }
+  assert.deepEqual(await call(admin, count), { count: 1 })
+  assert.deepEqual(await call(admin, preview), { count: 1, zones: [oldZone] })
+  assert.deepEqual(await call(admin, { ...preview, customerId: second.customerId }), { count: 0, zones: [] })
+  await assert.rejects(call(tech, preview), { statusCode: 403 })
+  await assert.rejects(call(admin, { ...count, ...viaVisit }), { statusCode: 400 })
+  await assert.rejects(save(admin, { ...preview, expectedVersion: '', zones: [] }), { statusCode: 400 })
 
   const { profile, canEdit } = await call(tech, viaVisit)
   assert.equal(canEdit, true)
@@ -47,6 +55,7 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   const zoneUpdate = zone(5, 'Sala')
   const saved = await save(tech, { ...viaVisit, customerId: second.customerId, expectedVersion: profile.version, zones: [zoneUpdate] })
   const flags = (await notices()).notifications
+  assert.deepEqual(await call(admin, preview), { count: 1, zones: [zoneUpdate] })
   assert.equal(flags.length, 1)
   assert.equal(flags[0].target.id, saved.profile.version)
   const change = (await call(admin, { view: 'change', id: flags[0].target.id })).change
@@ -80,6 +89,7 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   assert.equal(sameAccountZones(recovered.profile.zones, [zone(5, 'Sala')]), false)
   const replay = await save(tech, { ...viaVisit, expectedVersion: saved.profile.version, zones: retyped })
   assert.equal(replay.profile.version, recovered.profile.version)
+  assert.deepEqual(await call(admin, preview), { count: 1, zones: [zone(5, 'Patio')] })
   assert.deepEqual((await notices()).notifications.map(n => n.target.id), [recovered.profile.version])
 
   const versions = await Promise.allSettled(['Pasillo', 'Depósito'].map(name => save(admin, { customerId: second.customerId, expectedVersion: '', zones: [zone(3, name)] })))
@@ -88,6 +98,47 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   visit.status = 'Completado'
   assert.equal((await call(tech, viaVisit)).canEdit, false)
   await assert.rejects(save(tech, { ...viaVisit, expectedVersion: saved.profile.version, zones: [] }), { statusCode: 403 })
+})
+
+test('Agenda consulta solo la cuenta solicitada y respeta el último informe sin cargar el estado global', async t => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const pg = await PGlite.create()
+  t.after(() => pg.close())
+  await pg.exec(`
+    CREATE ROLE anon; CREATE ROLE authenticated;
+    CREATE SCHEMA normalized_shadow;
+    CREATE TABLE normalized_shadow.storage_control(id int, active_revision int, active_model text);
+    CREATE TABLE normalized_shadow.import_batch(id int, source_revision int);
+    CREATE TABLE normalized_shadow.source_record_evidence(collection text, record_id text, original_payload jsonb);
+    CREATE TABLE normalized_shadow.history_evidence(job_id text, source_position int, original_payload jsonb);
+    INSERT INTO normalized_shadow.storage_control VALUES (1, 7, 'normalized');
+    INSERT INTO normalized_shadow.import_batch VALUES (1, 7);
+    INSERT INTO normalized_shadow.source_record_evidence VALUES
+      ('customers','one','{"customerId":"one","account":"PIG-0001"}'),
+      ('customers','two','{"customerId":"two","account":"PIG-0002"}');
+  `)
+  const connection = pgliteAdapter(pg)
+  const call = (view, customerId = 'one') => accountAlarmZonesRequest({
+    kind: 'sql', connection, user: admin, method: 'GET', input: { customerId, view },
+    state: () => assert.fail('No debe cargar toda la agenda')
+  })
+  const zones = [zone(1, 'Entrada'), zone(3, 'Comedor')]
+  const report = { clientAccount: 'PIG-0001', status: 'Completado',
+    alarmZones: { version: 1, complete: true, reportedAt: '2026-09-10', zones } }
+  await pg.query("INSERT INTO normalized_shadow.history_evidence VALUES ('a',1,$1),('b',2,$2)", [
+    JSON.stringify(report), JSON.stringify({ ...report, customerId: 'two',
+      alarmZones: { ...report.alarmZones, reportedAt: '2026-09-12', zones: [zone(4, 'Otra cuenta')] } })
+  ])
+  assert.deepEqual(await call('zone-count'), { count: 2 })
+  assert.deepEqual(await call('current-zones'), { count: 2, zones })
+  await assert.rejects(call('zone-count', 'missing'), { statusCode: 404 })
+  const updated = [zone(3, 'Cocina')]
+  await pg.query("INSERT INTO pignus_account_alarm_zone_changes(id,customer_id,position,previous_version,data) VALUES ('v1','one',1,'',$1)",
+    [JSON.stringify({ id: 'v1', updatedAt: '2026-09-14', zones: updated })])
+  assert.deepEqual(await call('current-zones'), { count: 1, zones: updated })
+  await pg.query("UPDATE normalized_shadow.history_evidence SET original_payload=$1 WHERE job_id='a'",
+    [JSON.stringify({ ...report, customerId: 'one', alarmZones: { ...report.alarmZones, reportedAt: '2026-09-16' } })])
+  assert.deepEqual(await call('current-zones'), { count: 2, zones })
 })
 
 test('Guardar zonas conserva el borrador si no se puede verificar y respeta los conflictos', async () => {

@@ -7,6 +7,7 @@ const { canPerformTechnicalServices } = require('./technical-capability.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
 const { alarmService, reportAvailable, validateZones, zoneHasData } = require('./alarm-zones.cjs')
+const { storageMode } = require('./storage-router.cjs')
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS pignus_account_alarm_zone_changes (
@@ -97,15 +98,54 @@ async function accountAlarmZonesRequest({ connection, kind, user, state, method,
   return executeRequest(connection, postgres, user, () => state(connection), method, input)
 }
 
+// The weekly editor only needs one subscriber and their current zones. Keep
+// the normal state reader for restricted scopes that may need other visits.
+const normalizedReady = new WeakSet()
+async function weeklyZoneState(connection, customerId) {
+  if (storageMode() !== 'persistent') return null
+  if (!normalizedReady.has(connection)) {
+    const [catalog] = await connection.unsafe("SELECT to_regclass('normalized_shadow.import_batch') IS NOT NULL AND to_regclass('normalized_shadow.storage_control') IS NOT NULL AS ready")
+    if (!catalog.ready) return null
+    normalizedReady.add(connection)
+  }
+  const [row] = await connection.unsafe(`
+    SELECT c.active_revision, b.source_revision,
+      json_build_object('customerId', s.original_payload->'customerId', 'account', s.original_payload->'account',
+        'kind', s.original_payload->'kind') AS customer,
+      (SELECT json_build_object('updatedAt', data::jsonb->'updatedAt', 'zones', data::jsonb->'zones')
+       FROM pignus_account_alarm_zone_changes WHERE customer_id=$1 ORDER BY position DESC LIMIT 1) AS latest,
+      (SELECT json_agg(json_build_object('id', h.job_id, 'status', h.original_payload->'status',
+          'technicalStatus', h.original_payload->'technicalStatus', 'customerId', h.original_payload->'customerId',
+          'clientAccount', h.original_payload->'clientAccount', 'client', h.original_payload->'client',
+          'alarmZones', h.original_payload->'alarmZones') ORDER BY h.source_position)
+       FROM normalized_shadow.history_evidence h
+       WHERE h.original_payload ? 'alarmZones' AND (
+         h.original_payload->>'customerId' = $1 OR
+         NOT EXISTS (SELECT 1 FROM normalized_shadow.source_record_evidence linked
+           WHERE linked.collection='customers' AND linked.record_id=h.original_payload->>'customerId')
+       )) AS history
+    FROM normalized_shadow.storage_control c JOIN normalized_shadow.import_batch b ON b.id=1
+    LEFT JOIN normalized_shadow.source_record_evidence s ON s.collection='customers' AND s.record_id=$1
+    WHERE c.id=1 AND c.active_model='normalized'`, [String(customerId)])
+  if (!row || Number(row.active_revision) !== Number(row.source_revision)) return null
+  return { customers: row.customer.customerId ? [row.customer] : [], history: row.history || [],
+    changes: row.latest ? [row.latest] : [] }
+}
+
 async function executeRequest(connection, postgres, user, state, method, input) {
   const query = (sql, params = []) => postgres ? connection.unsafe(sqlParameters(sql), params) : connection.prepare(sql).all(...params)
   const parse = row => ({ ...JSON.parse(row.data), confirmedAt: row.confirmed_at, confirmedBy: row.confirmed_by })
   const notices = input.view === 'notifications'
   const review = input.view === 'change'
   const confirm = input.action === 'confirm'
+  const weekly = input.view === 'zone-count' || input.view === 'current-zones'
+  if (weekly && (method !== 'GET' || !input.customerId || input.recordId)) fail('Consulta de zonas no válida.', 400)
+  if (weekly && (!policy.can(user, 'accounts.view') || !policy.can(user, 'service.documents.read'))) fail('No tenés permiso para consultar las zonas.')
   if ((notices || review || confirm) && !admin(user)) fail('Los cambios pendientes se gestionan desde Administración.')
   if ((notices || review) && method !== 'GET' || confirm && method !== 'POST') fail('Método no disponible.', 405)
-  const currentState = notices || review || confirm ? null : await state()
+  const projected = weekly && postgres && policy.readScope(user, 'customers') === 'all'
+    ? await weeklyZoneState(connection, input.customerId) : null
+  const currentState = notices || review || confirm ? null : projected || await state()
   const scope = currentState && accountAccess(currentState, user, input, method === 'POST')
   if (method === 'GET' && notices) {
     const changes = await query("SELECT data FROM pignus_account_alarm_zone_changes WHERE confirmed_at IS NULL ORDER BY " +
@@ -126,10 +166,11 @@ async function executeRequest(connection, postgres, user, state, method, input) 
   }
   const { customer, record, canEdit } = scope
   const customerId = String(customer.customerId)
-  const rows = await query('SELECT position,data,confirmed_at,confirmed_by FROM pignus_account_alarm_zone_changes WHERE customer_id=? ORDER BY position DESC' +
-    (record || method === 'POST' ? ' LIMIT 1' : ''), [customerId])
-  const changes = rows.map(parse)
+  const rows = projected ? [] : await query('SELECT position,data,confirmed_at,confirmed_by FROM pignus_account_alarm_zone_changes WHERE customer_id=? ORDER BY position DESC' +
+    (weekly || record || method === 'POST' ? ' LIMIT 1' : ''), [customerId])
+  const changes = projected ? projected.changes : rows.map(parse)
   const profile = profileFor(currentState, customer, changes)
+  if (weekly) return { count: profile.zones.length, ...(input.view === 'current-zones' ? { zones: profile.zones } : {}) }
   if (method === 'GET') return { profile, canEdit, ...(record ? {} : { changes }) }
   if (input.action !== 'save' || typeof input.expectedVersion !== 'string') fail('La edición de zonas no es válida.', 400)
   const zones = validateZones(input.zones, false).filter(zoneHasData)
