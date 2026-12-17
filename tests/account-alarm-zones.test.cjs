@@ -63,10 +63,49 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   assert.deepEqual((await notices()).notifications, [])
   assert.equal((await call(admin, { customerId: first.customerId })).changes[0].confirmedBy, admin.name)
 
+  const { saveAccountZones, sameAccountZones } = await import('../src/features/customers/application/account-zone-save.mjs')
+  let writes = 0, reads = 0
+  const recovered = await saveAccountZones(viaVisit, saved.profile, [zone(5, 'Patio')], {
+    write: async input => {
+      writes++
+      await save(tech, input)
+      throw new Error('Respuesta perdida')
+    },
+    read: async input => { reads++; return call(tech, input) }
+  })
+  assert.equal(writes, 1)
+  assert.equal(reads, 1)
+  const retyped = [zone(5, ' Patio '), zone(6, '')]
+  assert.equal(sameAccountZones(recovered.profile.zones, retyped), true)
+  assert.equal(sameAccountZones(recovered.profile.zones, [zone(5, 'Sala')]), false)
+  const replay = await save(tech, { ...viaVisit, expectedVersion: saved.profile.version, zones: retyped })
+  assert.equal(replay.profile.version, recovered.profile.version)
+  assert.deepEqual((await notices()).notifications.map(n => n.target.id), [recovered.profile.version])
+
   const versions = await Promise.allSettled(['Pasillo', 'Depósito'].map(name => save(admin, { customerId: second.customerId, expectedVersion: '', zones: [zone(3, name)] })))
   assert.equal(versions.filter(result => result.status === 'fulfilled').length, 1)
   assert.equal(versions.find(result => result.status === 'rejected').reason.statusCode, 409)
   visit.status = 'Completado'
   assert.equal((await call(tech, viaVisit)).canEdit, false)
   await assert.rejects(save(tech, { ...viaVisit, expectedVersion: saved.profile.version, zones: [] }), { statusCode: 403 })
+})
+
+test('Guardar zonas conserva el borrador si no se puede verificar y respeta los conflictos', async () => {
+  const { saveAccountZones } = await import('../src/features/customers/application/account-zone-save.mjs')
+  const target = { recordId: 'visit' }
+  const profile = { version: 'original', zones: [zone(1, 'Sala')] }
+  const draft = [zone(1, 'Patio')]
+  const write = async () => { throw new Error('Sin conexión') }
+  await assert.rejects(saveAccountZones(target, profile, draft, { write, read: async () => ({ profile }) }), /No se pudo confirmar/)
+  await assert.rejects(saveAccountZones(target, profile, draft, { write, read: write }), /No se pudo confirmar/)
+  await assert.rejects(saveAccountZones(target, profile, draft, {
+    write, read: async () => ({ profile: { version: 'otra', zones: [zone(1, 'Entrada')] } })
+  }), { status: 409 })
+  for (const status of [403, 409]) {
+    await assert.rejects(saveAccountZones(target, profile, draft, {
+      write: async () => { throw Object.assign(new Error(), { status }) },
+      read: () => assert.fail('No debe consultar después de un rechazo explícito')
+    }), { status })
+  }
+  assert.deepEqual(draft, [zone(1, 'Patio')])
 })

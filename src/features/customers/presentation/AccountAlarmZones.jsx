@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import AlarmZonesEditor from '../../../components/AlarmZonesEditor.jsx'
 import AlarmZonesSection, { AlarmZoneReport } from '../../../components/AlarmZonesSection.jsx'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import zonesModel from '../../../../api/_lib/alarm-zones.cjs'
+import { sameAccountZones, saveAccountZones } from '../application/account-zone-save.mjs'
 
 const endpoint = '/api/customers/alarm-zone-profile'
 const read = (params, signal) => requestJson(endpoint + '?' + new URLSearchParams(params), { signal, cache: 'no-store' })
@@ -33,7 +34,7 @@ function ZoneChanges({ change }) {
   </li>)}</ul>
 }
 
-export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange }) {
+export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange, onSaved }) {
   const [data, setData] = useState(null)
   const [draft, setDraft] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -43,6 +44,7 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange 
   const [saved, setSaved] = useState(false)
   const [reload, setReload] = useState(0)
   const [open, setOpen] = useState(Boolean(recordId))
+  const saving = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -59,27 +61,35 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange 
 
   async function save(event) {
     event.preventDefault()
-    if (busy || loading || conflict || !data?.canEdit || !draft) return
+    if (saving.current || busy || loading || conflict || !data?.canEdit || !dirty) return
+    saving.current = true
     setBusy(true)
     setError('')
     setSaved(false)
     try {
-      const result = await write({ action: 'save', ...(recordId ? { recordId } : { customerId }),
-        expectedVersion: data.profile.version, zones: draft })
+      const result = await saveAccountZones(recordId ? { recordId } : { customerId }, data.profile, draft, { write, read })
+      changed()
+      if (recordId) {
+        close()
+        onSaved?.()
+        return
+      }
       setData(previous => ({ ...previous, ...result }))
       setDraft(null)
       setSaved(true)
-      if (!recordId) setReload(value => value + 1)
-      changed()
+      setReload(value => value + 1)
     } catch (error) {
       setError(error.message)
       setConflict(error.status === 409)
-    } finally { setBusy(false) }
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
   }
 
   const profile = data?.profile
   const pending = draft && draft.some(zonesModel.zoneHasData) && draft.some(zone => zonesModel.zoneHasData(zone) && !zonesModel.zoneComplete(zone))
-  const dirty = Boolean(draft && JSON.stringify(draft) !== JSON.stringify(profile?.zones || empty))
+  const dirty = Boolean(draft && !sameAccountZones(draft, profile?.zones || empty))
   const feedback = <>
     {loading && <p role="status">Consultando zonas…</p>}
     {error && <div role="alert"><p>{error}</p>{(conflict || !data) && <button title="Descartá el borrador y cargá la ficha vigente." type="button" className="secondary" onClick={() => {
@@ -109,13 +119,14 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange 
       </details>}
     </section>}
     {open && createPortal(<EditorModal active title="Zonas del abonado" eyebrow="ALARMA" busy={busy} dirty={dirty} onClose={close}>
-      {feedback}
+      {(!data?.canEdit || loading) && feedback}
       <ProfileUpdatedAt profile={profile} />
       {!loading && profile && (data.canEdit ? <form className="account-alarm-zones-form" onSubmit={save}>
         {profile.source === 'installation' && <p>Ficha inicial tomada del informe de instalación.</p>}
         {!profile.zones.length && !draft?.length && <p>Sin zonas registradas.</p>}
         <AlarmZonesEditor key={profile.version} account value={draft || profile.zones} onChange={setDraft} disabled={busy || conflict} />
         {pending && <p>Las zonas con datos faltantes quedarán pendientes de completar.</p>}
+        {feedback}
         <button title="Guardá la ficha de zonas de esta cuenta." type="submit" className="primary" disabled={busy || conflict || !dirty}>{busy ? 'Guardando…' : 'Guardar zonas'}</button>
       </form> : <ZoneList profile={profile} />)}
     </EditorModal>, document.querySelector('.app-shell') || document.body)}
