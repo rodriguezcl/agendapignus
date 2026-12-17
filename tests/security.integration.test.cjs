@@ -1604,6 +1604,47 @@ test('ordena las instalaciones por fecha en Excel y PDF', async () => {
   cleanupDb.close()
 })
 
+test('el reporte recupera las reservas PIG históricas y conserva el domicilio al completar una instalación', async () => {
+  const cookie = await login('qa-admin@pignus.test')
+  const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))
+  const service = db.prepare('SELECT data FROM services').all().map(row => JSON.parse(row.data)).find(row => row.code === 'alarm-installation')
+  const customer = { account: 'PIG-998877', customerId: 'qa-address', name: 'PRUEBA DOMICILIO', address: 'Calle Definitiva 854' }
+  const record = { id: 'qa-address-new', date: '2024-06-10', status: 'Pendiente', serviceId: service.id, service: service.name,
+    customerId: customer.customerId, clientAccount: customer.account, client: customer.account + ' ' + customer.name,
+    installationZone: 'residencial', reservationOriginal: { address: 'Domicilio provisorio' }, address: 'Domicilio provisorio' }
+  try {
+    upsertJson(db, 'customers', 'account', customer)
+    upsertJson(db, 'work_history', 'id', record)
+    upsertJson(db, 'work_history', 'id', { ...record, id: 'qa-address-old', status: 'Completado', address: '-, Córdoba - B° Centro' })
+    const base = (await state(cookie)).history.find(row => row.id === record.id)
+    const saved = await api('/api/history/' + record.id, cookie, {
+      method: 'PATCH', body: JSON.stringify({ base, record: { ...base, status: 'Completado' } })
+    })
+    assert.equal(saved.status, 200, await saved.clone().text())
+    upsertJson(db, 'customers', 'account', { ...customer, address: 'Calle Posterior 942' })
+    const url = '/api/history/export?month=2024-06&category=residencial'
+    const excel = await api(url, cookie)
+    assert.equal(excel.status, 200)
+    const html = await excel.text()
+    assert.match(html, /Calle Definitiva 854/)
+    assert.match(html, /Calle Posterior 942/)
+    assert.doesNotMatch(html, /Domicilio provisorio|-, Córdoba/)
+    const pdf = await api(url + '&format=pdf', cookie)
+    assert.equal(pdf.status, 200)
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const doc = await getDocument({ data: new Uint8Array(await pdf.arrayBuffer()), useSystemFonts: true }).promise
+    const text = (await (await doc.getPage(1)).getTextContent()).items.map(item => item.str).join(' ').replace(/\s+/g,' ')
+    assert.match(text, /Calle Definitiva 854/)
+    assert.match(text, /Calle Posterior 942/)
+    assert.doesNotMatch(text, /Domicilio provisorio|-, Córdoba/)
+    await doc.destroy()
+  } finally {
+    db.prepare('DELETE FROM work_history WHERE id IN (?, ?)').run(record.id, 'qa-address-old')
+    db.prepare('DELETE FROM customers WHERE account=?').run(customer.account)
+    db.close()
+  }
+})
+
 test('el agente y recurso guardados al gestionar una instalación llegan al reporte al completarla', async () => {
   const cookie = await login('qa-admin@pignus.test')
   const db = new DatabaseSync(path.join(temporaryDirectory, 'agenda-tecnica.db'))

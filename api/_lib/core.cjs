@@ -409,7 +409,7 @@ function normalizeStateForSave(state, current, { allowEarlyCompletion = false } 
     (state.history || []).map(record => ({ ...normalizeScheduledService(record), status: record.status || 'Pendiente' })),
     current.history,
     new Date().toISOString(),
-    { allowEarlyCompletion }
+    { allowEarlyCompletion, customers, services }
   )
   const incomingAgenda = state.agenda || {}
   const weekly = Object.fromEntries(Object.entries(incomingAgenda.weekly || {}).map(([key, value]) => key === '_monthlyTeams'

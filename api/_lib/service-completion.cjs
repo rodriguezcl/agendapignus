@@ -14,10 +14,12 @@ function assertServiceCanBeCompleted(record, now = new Date().toISOString()) {
   if (scheduled > current) { const error = new Error('No se puede completar un servicio antes de su fecha y hora programadas.'); error.statusCode = 409; throw error }
 }
 
-function normalizeHistoryCompletionTimes(history = [], previousHistory = [], now = new Date().toISOString(), { allowEarlyCompletion = false } = {}) {
+function normalizeHistoryCompletionTimes(history = [], previousHistory = [], now = new Date().toISOString(), { allowEarlyCompletion = false, customers, services } = {}) {
+  const completionAddress = require('../../shared/installation-address.cjs').completionAddresses({ customers, services })
   const previousById = new Map((previousHistory || []).map(record => [String(record.id), record]))
   return (history || []).map(record => {
     const previous = previousById.get(String(record.id))
+    record = completionAddress(record, previous)
     const wasCompleted = serviceIsCompleted(previous)
     const isCompleted = serviceIsCompleted(record)
     if (!isCompleted) {

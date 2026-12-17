@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react'
 import { useActionPermissions } from '../../../presentation/hooks/useActionPermissions.mjs'
 import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
 import { isAlarmInstallationRecord } from '../../../domain/services/installation-metrics.mjs'
+import installationAddress from '../../../../shared/installation-address.cjs'
 import { isEquipmentRetirementRecord } from '../../../domain/services/equipment-retirement.mjs'
 import { annualChartMonths } from '../../../domain/dashboard/annual-chart-model.mjs'
 import { dashboardNetProjection, buildWorkComposition } from '../../../domain/dashboard/dashboard-insights.mjs'
@@ -30,6 +31,7 @@ export default function DashboardStatusView({ history = [], services = [], custo
   const { can: hasPermission, user } = usePermissions()
   const canViewCollections = Boolean(user) && ['dashboard.view', 'collections.view', 'records.financial'].every(hasPermission)
   const canDetail = can('dashboard.detail')
+  const canSeeAddress = can('records.contact')
   const canExport = can('records.export')
   const [locationDetail, setLocationDetail] = useState(null)
   const [retirementModalOpen, setRetirementModalOpen] = useState(false)
@@ -51,15 +53,17 @@ export default function DashboardStatusView({ history = [], services = [], custo
   const { alarms, retirements, months, projection, composition } = useMemo(() => {
     const records = history.filter(record => record.date?.startsWith(month) && record.date <= todayKey && record.status === 'Completado').sort((a, b) => b.date.localeCompare(a.date))
     const isAlarmRecord = record => isAlarmInstallationRecord(record, services)
+    const resolveAddress = installationAddress.createAddressResolver(customers)
+    const installations = records.filter(isAlarmRecord)
     const options = { month, year, today: todayKey, isAlarmRecord, zoneOf, isRetirementRecord: isEquipmentRetirementRecord }
     return {
-      alarms: records.filter(record => isAlarmRecord(record) && zoneOf(record) !== 'no-monitoreada'),
+      alarms: (canSeeAddress ? installations.map(resolveAddress) : installations).filter(record => zoneOf(record) !== 'no-monitoreada'),
       retirements: records.filter(isEquipmentRetirementRecord),
       months: annualChartMonths(history, options),
       projection: dashboardNetProjection(history, options),
       composition: buildWorkComposition(records, { includeBilling: canViewCollections, history, user, customers })
     }
-  }, [history, services, month, year, todayKey, canViewCollections, user, customers])
+  }, [history, services, month, year, todayKey, canViewCollections, canSeeAddress, user, customers])
   const collections = useMemo(() => canViewCollections
     ? buildCollectionOverview(history, { month, today: todayKey, user, customers })
     : null, [canViewCollections, history, month, todayKey, user, customers])
