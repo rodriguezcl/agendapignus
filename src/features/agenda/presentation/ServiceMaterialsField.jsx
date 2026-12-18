@@ -76,34 +76,39 @@ export default function ServiceMaterialsField({ materials = [], readOnly, onChan
         return <li key={line.productId}>
         <div className="service-material-description"><strong>{line.name}</strong><small>{line.model}</small></div>
         <div className="service-material-controls">
-          <label>Cantidad necesaria
+          <label>Necesarias
             <input type="number" min="1" step="1" value={line.quantity} inputMode="numeric"
               aria-label={`Cantidad necesaria de ${line.model}`} onFocus={event => event.target.select()}
               onChange={event => setQuantity(line.productId, event.target.valueAsNumber)} />
           </label>
-          {managed ? <div className="service-material-to-order"><span>Asignadas a este servicio</span><output>{stock}</output>
-            <small>{central} disponibles en Central</small>
-            {toReserve > 0 && serviceId && user?.roleCode === 'administrator' && <button title="Reservá para este servicio las unidades disponibles en Central." type="button" className="secondary small"
-              disabled={reserving || orders?.loading} onClick={() => reserve(line.productId, toReserve)}>Reservar {toReserve}</button>}
-            {!serviceId && <small>Guardá el servicio para reservar unidades.</small>}
+          {managed ? <div className="service-material-to-order"><span>Asignadas</span>
+            <output aria-label={`Asignadas a este servicio de ${line.model}`}>{stock}</output>
           </div> : <label>En stock
             <input type="number" min="0" max={line.quantity} step="1" value={materialStockQuantity(line) ?? ''} inputMode="numeric"
               disabled={Boolean(orders?.loading || orders?.error)}
               aria-label={`En stock de ${line.model}`} onFocus={event => event.target.select()}
               onChange={event => setStock(line, event.currentTarget)} />
           </label>}
-          <div className="service-material-to-order">
-            <span>{pending > 0 ? 'Por pedir' : numbers.length ? 'Pedido al proveedor' : 'Estado del pedido'}</span>
+          <div className="service-material-to-order" data-pending={pending > 0}>
+            <span>Por pedir</span>
             <output aria-label={`Estado del pedido de ${line.model}`}>
-              {pending > 0 ? pending : numbers.length ? numbers.join(', ') : pending === 0 ? 'Sin pendientes' : 'Sin verificar'}
+              {pending ?? 'Sin verificar'}
             </output>
-            {pending > 0 && numbers.length > 0 && <small>Pedido al proveedor · {numbers.join(', ')}</small>}
           </div>
         </div>
         <button type="button" className="secondary small" aria-label={`Quitar ${line.model}`}
           title={`Quitar ${line.model}`} onClick={() => onChange(materials.filter(item => item.productId !== line.productId))}>
           <Icon name="trash" size={16} />
         </button>
+        {(managed || numbers.length > 0) && <div className="service-material-availability">
+          {managed && <>
+            <small>{central} disponibles en Central</small>
+            {toReserve > 0 && serviceId && user?.roleCode === 'administrator' && <button title="Reservá para este servicio las unidades disponibles en Central." type="button" className="secondary small"
+              disabled={reserving || orders?.loading} onClick={() => reserve(line.productId, toReserve)}>Reservar {toReserve}</button>}
+            {!serviceId && <small>Guardá el servicio para reservar unidades.</small>}
+          </>}
+          {numbers.length > 0 && <small>Pedido al proveedor · {numbers.join(', ')}</small>}
+        </div>}
       </li>})}
     </ul>}
     {children}
