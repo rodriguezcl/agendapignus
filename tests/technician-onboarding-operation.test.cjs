@@ -46,6 +46,18 @@ function assertIncorporated(next, before, { day, month, year }) {
   assert.deepEqual(next.vehicles, before.vehicles)
 }
 
+test('el cambio de rol desde Colaboradores retira al técnico de la plantilla sin deshabilitar su asignación manual', () => {
+  const { state, month, day } = fixture()
+  const original = structuredClone(state)
+  const prior = state.employees.find(item => item.id === 'b')
+  const next = applyEmployeeOperation(state, operation(prior, { ...publicEmployee(prior), roleId: 'user', role: 'Usuario', technicalEnabled: true }), admin)
+  assert.deepEqual(next.agenda.weekly._monthlyTeams[month].teams[1].memberIds, ['c'])
+  assert.deepEqual(next.agenda.weekly[day].teams[1].memberIds, ['c'])
+  assert.equal(next.employees.find(item => item.id === 'b').technicalEnabled, true)
+  assert.deepEqual(next.history, state.history)
+  assert.deepEqual(state, original)
+})
+
 test('el comando de alta incorpora equipos y guardias después de autorizar colaboradores', () => {
   const context = fixture(), original = structuredClone(context.state)
   const added = { ...employee('new'), passwordHash: undefined, password: 'NuevaClave123' }

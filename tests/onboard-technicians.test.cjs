@@ -26,6 +26,48 @@ function fixture() {
 }
 const withNew = state => ({ ...structuredClone(state), employees: [...structuredClone(state.employees), technician('d')] })
 
+test('pasar de Técnico a administrador o agente conserva la habilitación y sólo retira las asignaciones heredadas', () => {
+  for (const roleId of ['admin', 'agent']) {
+    const previous = fixture()
+    previous.roles.push({ id: 'agent', name: 'Agente', code: 'agent' })
+    const weekly = previous.agenda.weekly
+    weekly['2026-11-24'] = structuredClone(weekly[today])
+    weekly['2026-11-26'] = { teams: [{ ...teams()[1], monthlyStaffingOverride: true }] }
+    weekly['2026-11-27'] = { teams: [{ ...teams()[1], tasks: [{ status: 'Pendiente', startedAt: '2026-11-27T13:00:00Z' }] }] }
+    weekly['2026-12-01'] = { teams: [{ ...teams()[1], tasks: [{ status: 'Completado', technicalObservation: 'Informe' }] }] }
+    const next = structuredClone(previous)
+    Object.assign(next.employees[2], { roleId, technicalEnabled: true })
+    const saved = reconcileNewTechnicians(next, previous, today)
+    const result = saved.agenda.weekly
+    assert.deepEqual(saved.employees, next.employees)
+    assert.deepEqual(result._monthlyTeams['2026-10'], weekly._monthlyTeams['2026-10'])
+    for (const month of ['2026-11', '2026-12']) {
+      assert.deepEqual(result._monthlyTeams[month].teams[1].memberIds, [])
+      assert.deepEqual(result._monthlyTeams[month].teams[1].members, [])
+      assert.equal(result._monthlyTeams[month].configurationHistory.at(-1).reason, 'Actualización de equipos por rol')
+    }
+    assert.deepEqual(result[today].teams[0].memberIds, [])
+    assert.deepEqual(saved.agenda.teams[0].tasks[0].technicianIds, [])
+    assert.deepEqual(saved.history[0], { ...previous.history[0], technicianIds: [], technicians: [] })
+    for (const day of ['2026-11-24', '2026-11-26', '2026-11-27', '2026-12-01']) assert.deepEqual(result[day], weekly[day])
+    assert.deepEqual(guardForDate('2026-11-21', result._annualGuards[2026]), guardForDate('2026-11-21', weekly._annualGuards[2026]))
+    for (const year of [2026, 2027]) assert.ok(!result._annualGuards[year].rotation.some(g => g.technicianId === 'c'))
+    assert.equal(reconcileNewTechnicians(saved, saved, today), saved)
+  }
+})
+
+test('una plantilla antigua con un administrador habilitado se corrige sin quitarlo de un día manual', () => {
+  const state = fixture()
+  Object.assign(state.employees[0], { roleId: 'admin', technicalEnabled: true })
+  const weekly = state.agenda.weekly
+  weekly['2026-11-26'] = { teams: [{ ...teams()[0], technicianIds: ['a', 'b'], technicians: ['A', 'B'] }] }
+  weekly['2026-11-27'] = { teams: [{ ...teams()[0], monthlyStaffingOverride: true }] }
+  const result = reconcileNewTechnicians(state, state, today).agenda.weekly
+  assert.deepEqual(result._monthlyTeams['2026-11'].teams[0], { ...teams()[0], memberIds: ['b'], members: ['B'] })
+  assert.deepEqual(result['2026-11-26'].teams[0], { ...teams()[0], memberIds: ['b'], members: ['B'], technicianIds: ['b'], technicians: ['B'] })
+  assert.deepEqual(result['2026-11-27'], weekly['2026-11-27'])
+})
+
 test('alta incorpora a menor dotación actual y futura, sincroniza las proyecciones y conserva identidad', () => {
   const previous = fixture(), next = withNew(previous), baseline = structuredClone(next)
   const result = reconcileNewTechnicians(next, previous, today)

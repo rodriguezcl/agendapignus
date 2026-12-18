@@ -1,6 +1,21 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
+test('una guardia automática antigua omite perfiles manuales sin alterar el pasado ni una asignación explícita', async () => {
+  const { guardForDateWithDefaults, assignGuardToEmptySaturday } = await import('../src/features/agenda/application/agenda-model.mjs')
+  const profiles = [
+    { id: 'helper', name: 'Apoyo', status: 'Activo', roleCode: 'administrator', technicalEnabled: true },
+    { id: 'tech', name: 'Técnico', status: 'Activo', roleCode: 'technician' }
+  ]
+  const entries = profiles.map(person => ({ technicianId: person.id, name: person.name }))
+  const weekly = { _annualGuards: { 2099: { startDate: '2099-01-03', rotation: entries } } }
+  const manual = [{ guardOverride: true, memberIds: ['helper'], members: ['Apoyo'] }]
+  assert.equal(guardForDateWithDefaults('2099-01-03', weekly, profiles, '2099-01-04').technicianId, 'helper')
+  assert.equal(guardForDateWithDefaults('2099-01-03', weekly, profiles, '2099-01-02').technicianId, 'tech')
+  assert.equal(assignGuardToEmptySaturday(manual, '2099-01-03', weekly, profiles), manual)
+  assert.equal(weekly._annualGuards[2099].rotation.length, 2)
+})
+
 const rotation = [
   { technicianId: 'rodrigo', name: 'Rodrigo Gonzalez' },
   { technicianId: 'pascual', name: 'Pascual Gonzalez' },

@@ -50,7 +50,21 @@ const annualGuardForDate = (date, weekly = {}) => guardForDate(date, weekly?._an
 function guardForDateWithDefaults(date, weekly, activeTechs, today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })) {
   if (!isCalendarDate(date)) return null
   const year = date.slice(0, 4)
-  if (Object.hasOwn(weekly?._annualGuards || {}, year)) return annualGuardForDate(date, weekly)
+  if (Object.hasOwn(weekly?._annualGuards || {}, year)) {
+    const scheduled = annualGuardForDate(date, weekly)
+    if (!scheduled || date < today) return scheduled
+    // Old rotations can still include collaborators enabled only for manual work.
+    // Resolve just their shifts, keeping the other dates and the stored versions intact.
+    const eligible = new Set(monthlyEligibleTechnicians(activeTechs))
+    const manualOnly = (activeTechs || []).filter(person => !eligible.has(person) && (person.roleCode || person.role))
+    const excluded = entry => manualOnly.some(person => entry.technicianId != null
+      ? String(entry.technicianId) === String(person.id)
+      : normalize(entry.name) === normalize(person.name))
+    if (!excluded(scheduled)) return scheduled
+    const config = weekly._annualGuards[year]
+    const filtered = version => ({ ...version, rotation: (version.rotation || []).filter(entry => entry && !excluded(entry)) })
+    return guardForDate(date, { ...filtered(config), previousRotations: (config.previousRotations || []).map(filtered) })
+  }
   let rotation
   if (date < today) {
     if (year !== '2026') return null

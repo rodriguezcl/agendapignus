@@ -40,11 +40,11 @@ const teamSnapshot = teams => (teams || []).map((team, index) => ({
 const guardSnapshot = rotation => (rotation || []).map((guard, index) => ({
   position: index + 1, technicianId: guard.technicianId || '', technician: guard.name || guard.technician || 'Técnico no disponible'
 }))
-const recordConfigurationChange = (config, type, period, before, after, effectiveFrom) => {
+const recordConfigurationChange = (config, type, period, before, after, effectiveFrom, reason = 'Alta de técnico') => {
   config.configurationHistory = [...(config.configurationHistory || []), {
     id: `configuration-${type}-${period}-${randomUUID()}`, type, period,
     at: new Date().toISOString(), user: { id: '', name: 'Sistema', email: '' },
-    reason: 'Alta de técnico', effectiveFrom, before, after
+    reason, effectiveFrom, before, after
   }]
 }
 
@@ -55,7 +55,17 @@ function reconcileNewTechnicians(next, current = {}, today = new Date().toLocale
   const additions = (next.employees || []).filter(employee => employee.id != null && eligible(employee, next) && !existing.has(id(employee.id)))
   const priorEmployees = new Map((current.employees || []).map(employee => [id(employee.id), employee]))
   const dateChanges = new Set((next.employees || []).filter(employee => eligible(employee, next) && priorEmployees.has(id(employee.id)) && guardEligibleFrom(employee) !== guardEligibleFrom(priorEmployees.get(id(employee.id)))).map(employee => id(employee.id)))
-  if (!additions.length && !dateChanges.size) return next
+  // Technical capability permits a daily assignment, never automatic staffing.
+  // Also repair older monthly templates left behind by a previous role change.
+  const manualOnly = (next.employees || []).filter(employee =>
+    employee.id != null && employee.status === 'Activo' && !eligible(employee, next) &&
+    (employee.role || employee.roleCode || next.roles?.some(role => id(role.id) === id(employee.roleId))))
+  const manualIds = new Set(manualOnly.map(employee => id(employee.id)))
+  const departures = manualOnly.filter(employee => existing.has(id(employee.id)))
+  const staleTeam = team => team.memberIds?.some(value => manualIds.has(id(value)))
+  const staleMonth = manualIds.size && Object.entries(next.agenda?.weekly?._monthlyTeams || {}).some(
+    ([month, config]) => month >= today.slice(0, 7) && config?.teams?.some(staleTeam))
+  if (!additions.length && !dateChanges.size && !departures.length && !staleMonth) return next
   const result = structuredClone(next)
   result.agenda ||= {}
   result.agenda.weekly ||= {}
@@ -125,7 +135,14 @@ function reconcileNewTechnicians(next, current = {}, today = new Date().toLocale
   for (const [month, config] of Object.entries(weekly._monthlyTeams || {})) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < today.slice(0, 7) || !config.teams?.length) continue
     const previousTeams = structuredClone(config.teams)
-    let updated = false
+    const removed = config.teams.some(staleTeam)
+    let updated = removed
+    for (const team of config.teams.filter(staleTeam)) {
+      const keep = team.memberIds.map(value => !manualIds.has(id(value)))
+      team.memberIds = team.memberIds.filter((_, index) => keep[index])
+      team.members = (team.members || []).filter((_, index) => keep[index])
+      syncCrewAliases(team)
+    }
     for (const employee of additions) {
       if (config.teams.some(team => (team.memberIds || []).some(value => id(value) === id(employee.id)))) continue
       const team = config.teams.reduce((smallest, item) => (item.memberIds || []).length < (smallest.memberIds || []).length ? item : smallest)
@@ -136,7 +153,8 @@ function reconcileNewTechnicians(next, current = {}, today = new Date().toLocale
     }
     if (!updated) continue
     changed = true
-    recordConfigurationChange(config, 'teams', month, teamSnapshot(previousTeams), teamSnapshot(config.teams), month === monthNow ? today : `${month}-01`)
+    recordConfigurationChange(config, 'teams', month, teamSnapshot(previousTeams), teamSnapshot(config.teams), month === monthNow ? today : `${month}-01`,
+      removed ? 'Actualización de equipos por rol' : 'Alta de técnico')
     for (const previous of previousTeams) {
       const team = config.teams.find(item => id(item.teamId) === id(previous.teamId))
       if (!team || signature(previous.memberIds) === signature(team.memberIds)) continue
@@ -154,7 +172,9 @@ function reconcileNewTechnicians(next, current = {}, today = new Date().toLocale
       const employee = employeeForGuard(guard)
       return employee && dateChanges.has(id(employee.id)) && (guard.guardEligibleFrom || '') !== guardEligibleFrom(employee)
     })
-    if (!missing.length && !datesChanged) continue
+    const leaving = guard => departures.some(employee => guardIncludes([guard], employee))
+    const removed = config.rotation.some(leaving)
+    if (!missing.length && !datesChanged && !removed) continue
     let effectiveFrom = year > today.slice(0, 4) ? firstSaturday(year) : nextSaturday(today)
     if (config.effectiveFrom > effectiveFrom) effectiveFrom = config.effectiveFrom
     while (new Date(`${effectiveFrom}T12:00:00Z`).getUTCDay() !== 6) effectiveFrom = dayAfter(effectiveFrom)
@@ -162,7 +182,7 @@ function reconcileNewTechnicians(next, current = {}, today = new Date().toLocale
     const rotation = config.rotation || []
     const expected = guardForDate(effectiveFrom, config)
     const offset = Math.max(0, rotation.findIndex(item => expected?.technicianId != null ? id(item.technicianId) === id(expected.technicianId) : item.name === expected?.name))
-    const ordered = [...rotation.slice(offset), ...rotation.slice(0, offset)].map(guard => {
+    const ordered = [...rotation.slice(offset), ...rotation.slice(0, offset)].filter(guard => !leaving(guard)).map(guard => {
       const employee = employeeForGuard(guard)
       if (!employee || !dateChanges.has(id(employee.id))) return guard
       const { guardEligibleFrom: ignoredEligibility, ...entry } = guard
@@ -176,7 +196,8 @@ function reconcileNewTechnicians(next, current = {}, today = new Date().toLocale
         startDate: config.startDate || firstSaturday(year), rotation: structuredClone(rotation)
       }]
     })
-    recordConfigurationChange(config, 'guards', year, guardSnapshot(previous.rotation), guardSnapshot(config.rotation), effectiveFrom)
+    recordConfigurationChange(config, 'guards', year, guardSnapshot(previous.rotation), guardSnapshot(config.rotation), effectiveFrom,
+      removed ? 'Actualización de guardias por rol' : 'Alta de técnico')
     changed = true
     const dates = new Set(plans.filter(({ date }) => date > today).map(item => item.date))
     for (const date of dates) {

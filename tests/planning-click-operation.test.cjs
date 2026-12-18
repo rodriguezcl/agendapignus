@@ -220,6 +220,27 @@ test('ready click matches general policy and keeps unrelated collections by refe
   }
 })
 
+test('la asignación manual permite administradores y agentes habilitados sin incorporarlos a la plantilla mensual', async () => {
+  const { weeklyTeamMemberOperations } = await builders()
+  for (const [code, name] of [['administrator', 'Administrador del sistema'], ['agent', 'Agente']]) {
+    const state = fixture()
+    state.roles.push({ id: code, code, name, permissions: {} })
+    Object.assign(state.employees[1], { roleId: code, role: name, technicalEnabled: true })
+    const team = state.agenda.weekly[day].teams[0]
+    const month = day.slice(0, 7)
+    state.agenda.weekly._monthlyTeams = { [month]: { teams: [{ ...structuredClone(team), tasks: [] }] } }
+    const ops = weeklyTeamMemberOperations(state, {
+      day, teamId: team.teamId, teamIndex: 0, baseMemberIds: team.memberIds, baseMembers: team.members,
+      memberIds: ['one', 'two'], members: ['one Técnico', 'two Técnico']
+    })
+    const saved = preparePlanningClick(state, ops, admin).state
+    assert.deepEqual(saved, general(state, ops, admin))
+    assert.equal(saved.agenda.weekly[day].teams[0].monthlyStaffingOverride, true)
+    assert.deepEqual(saved.history[0].technicianIds, ['one', 'two'])
+    assert.deepEqual(saved.agenda.weekly._monthlyTeams[month].teams[0].memberIds, ['one'])
+  }
+})
+
 test('existing weekly and daily membership matches general policies, with idempotent replay and conflicts', async () => {
   const { weeklyTeamMemberOperations } = await builders()
   const planner = { id: 'planner', roleCode: 'user', permissions: { weekly: true, history: true, agenda: true } }
