@@ -32,6 +32,40 @@ async function connect(kind, t) {
 }
 const conflict = error => error.statusCode === 409
 const forbidden = error => error.statusCode === 403
+for (const kind of ['db', 'sql']) test('Inventario ' + kind + ': ajustar el disponible de Central conserva reservas y custodia', async t => {
+  const connection = await connect(kind, t), state = initial()
+  const base = { connection, kind, readState: () => state, user: admin }
+  const post = (type, fields, user = admin) => inventoryRequest({ ...base, method: 'POST', view: 'balances', user,
+    input: { commandId: randomUUID(), type, ...fields } })
+  const first = { productId, expectedAvailable: null, expectedReserved: 0, quantity: 0 }
+  const counted = await post('adjustStock', first)
+  assert.equal(counted.balances[0].quantity, 0)
+  await assert.rejects(post('adjustStock', first), conflict)
+  await post('receive', { productId, quantity: 4 })
+  await post('createLocation', { locationType: 'person', referenceId: tech.id })
+  await post('transfer', { productId, quantity: 1, fromId: 'central', toId: loc(tech) })
+  const before = await post('reserve', { serviceId: 'one', productId, quantity: 2 })
+  const adjustment = { productId, expectedAvailable: 1, expectedReserved: 2, quantity: 0, commandId: randomUUID() }
+  for (const user of [tech, agent]) await assert.rejects(post('adjustStock', adjustment, user), forbidden)
+  for (const quantity of [-1, 1.5, '0', null]) {
+    await assert.rejects(post('adjustStock', { ...adjustment, quantity }), error => error.statusCode === 400)
+  }
+  await assert.rejects(post('adjustStock', { ...adjustment, expectedReserved: 0 }), conflict)
+  const result = await post('adjustStock', adjustment)
+  assert.deepEqual(result.allocations, before.allocations)
+  assert.deepEqual(result.balances.find(row => row.locationId === loc(tech)), before.balances.find(row => row.locationId === loc(tech)))
+  assert.deepEqual(result.balances.find(row => row.locationId === 'central'),
+    { productId, locationId: 'central', quantity: 2, reserved: 2, available: 0 })
+  await post('adjustStock', adjustment)
+  await assert.rejects(post('adjustStock', { ...adjustment, commandId: randomUUID() }), conflict)
+  await post('adjustStock', { productId, expectedAvailable: 0, expectedReserved: 2, quantity: 5 })
+  const current = await inventoryRequest({ ...base, method: 'GET' })
+  assert.equal(current.balances.find(row => row.locationId === 'central').quantity, 7)
+  const adjustments = current.movements.filter(row => row.type === 'adjustStock')
+  assert.equal(adjustments.length, 2)
+  assert.ok(adjustments.some(row => row.fromId === 'central' && row.actorId === admin.id && row.previousAvailable === 1 && row.newAvailable === 0 && row.quantity === 1))
+  assert.ok(adjustments.some(row => row.toId === 'central' && row.quantity === 5))
+})
 for (const kind of ['db', 'sql']) test('Inventario ' + kind + ': custodia, reservas, kits, devolución parcial y órdenes', async t => {
   const connection = await connect(kind, t), state = initial()
   const base = { connection, kind, readState: () => state }

@@ -162,7 +162,7 @@ function applyCommand(store, ctx, input, { catalog, orders, at }) {
     if (!row) fail('Los materiales cambiaron. Actualizá el listado.', 409)
     return row
   }
-  const adminCommands = ['createLocation', 'createKit', 'receive', 'reserve', 'release', 'transfer', 'confirmReturn', 'archiveLocation']
+  const adminCommands = ['createLocation', 'createKit', 'receive', 'adjustStock', 'reserve', 'release', 'transfer', 'confirmReturn', 'archiveLocation']
   if (adminCommands.includes(input.type) && !canManage) fail('Solo Administración puede registrar esta operación.', 403)
   if (input.type === 'createKit') {
     const name = typeof input.name === 'string' && input.name.trim()
@@ -186,6 +186,20 @@ function applyCommand(store, ctx, input, { catalog, orders, at }) {
     if (loc.type === 'central' || store.balances.some(b => b.locationId === loc.id && b.quantity > 0)) fail('Para retirar la ubicación primero devolvé todo su stock.', 409)
     log(input.type, null, 0, loc.id, '')
     store.locations = store.locations.filter(l => l.id !== loc.id)
+  } else if (input.type === 'adjustStock') {
+    const { productId, expectedAvailable, expectedReserved } = input
+    if (!catalog.has(productId)) fail('Seleccioná un producto del catálogo.')
+    const quantity = integer(input.quantity, true)
+    const counted = store.balances.some(row => row.locationId === centralId && row.productId === productId)
+    const { available, reserved } = held(store, centralId, productId)
+    if (expectedAvailable !== (counted ? available : null) || expectedReserved !== reserved) {
+      fail('El stock de Central cambió. Revisá las cantidades antes de volver a guardar.', 409)
+    }
+    const delta = quantity - available
+    if (counted && !delta) fail('La cantidad disponible ya coincide con el recuento.')
+    change(centralId, productId, delta)
+    log(counted ? 'adjustStock' : 'receive', productId, Math.abs(delta), delta < 0 ? centralId : '', delta < 0 ? '' : centralId,
+      null, { previousAvailable: expectedAvailable, newAvailable: quantity, reserved })
   } else if (input.type === 'receive') {
     const { productId, orderId, itemKey } = input
     const quantity = integer(input.quantity, !orderId)

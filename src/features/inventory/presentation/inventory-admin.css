@@ -57,6 +57,7 @@
 .inventory-product-stock { min-width: 144px; }
 .inventory-product-stock button { padding: 0; font: inherit; color: var(--ap-text); text-align: left; border: 0; background: none; }
 .inventory-product-stock small { display: block; color: var(--ap-muted); }
+.inventory-product-stock button span { display: inline-block; font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .inventory-product-stock button:hover strong, .inventory-product-stock button:focus-visible strong { text-decoration: underline; }
 .inventory-admin .products-name { width: 35%; }
 .inventory-admin .products-code { width: 15%; }

@@ -75,7 +75,8 @@ export function useInventory(enabled = true, serviceId, view) {
     }
     submitting.current = true
     try {
-      const result = await requestJson(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const writeEndpoint = view === 'stock' ? '/api/inventory?view=balances' : endpoint
+      const result = await requestJson(writeEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...input, commandId: attempt.current.id }) })
       if (reading.current?.scope === scope) {
         reading.current.controller.abort()
@@ -93,6 +94,6 @@ export function useInventory(enabled = true, serviceId, view) {
     } finally {
       submitting.current = false
     }
-  }, [endpoint, scope, refresh, retryKey])
+  }, [endpoint, scope, refresh, retryKey, view])
   return { inventory: current?.inventory ?? null, loading: enabled && (current?.loading ?? true), error: current?.error || '', refresh, command }
 }

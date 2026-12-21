@@ -233,10 +233,11 @@ export default function Products({ inventoryStock, stockError, catalogRef, onSto
               <strong>{name}</strong>
             </button></td>
             <td>{EQUIPMENT_CATEGORIES[product.category]}</td>
-            {onStockDetails && <td className="inventory-product-stock">{inventoryStock ? <button title="Consultá las existencias de este producto por ubicación." type="button"
-              aria-label={`Ver stock por ubicación de ${name}`} onClick={() => onStockDetails(product)}>
-              {inventoryStock.has(product.id) ? <><strong>{inventoryStock.get(product.id).central} disponibles en Central</strong>
+            {onStockDetails && <td className="inventory-product-stock">{inventoryStock ? <button title="Consultá el stock por ubicación y ajustá el disponible de Central." type="button"
+              aria-label={`Editar stock de ${name} en Central y ver existencias por ubicación`} onClick={() => onStockDetails(product)}>
+              {inventoryStock.has(product.id) ? <><strong>{inventoryStock.get(product.id).central} {inventoryStock.get(product.id).central === 1 ? 'disponible' : 'disponibles'} en Central</strong>
                 <small>{inventoryStock.get(product.id).total} en total</small></> : <small>Sin recuento inicial</small>}
+              <span>Editar stock</span>
             </button> : <small>{stockError ? 'Stock no disponible' : 'Consultando stock…'}</small>}</td>}
             <td><ProductState active={product.active} /></td>
             {authorized && <td><div className="row-actions products-row-actions">

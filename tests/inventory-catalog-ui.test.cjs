@@ -50,5 +50,9 @@ test('el catálogo y sus acciones están disponibles mientras carga el stock o f
 test('una consulta confirmada distingue cero contado de un producto sin recuento', () => {
   const stock = { centralId: 'central', locations: [], balances: [] }
   assert.match(render({ inventory: stock }), /Sin recuento inicial/)
+  const html = render({ inventory: { ...stock, balances: [{ locationId: 'central', productId: 'demo', quantity: 3, available: 1, reserved: 2 }] } })
+  assert.match(html, /1 disponible en Central/)
+  assert.match(html, /3 en total/)
+  assert.match(html, />Editar stock</)
   assert.match(render({ inventory: { ...stock, balances: [{ locationId: 'central', productId: 'demo', quantity: 0, available: 0 }] } }), /0 disponibles en Central/)
 })

@@ -80,7 +80,8 @@ export default function InventoryAdmin({ initialTab = 'products', openRequest, e
         onReceive={lines => open({ type: 'confirmReturn', lines })} />}
       {tab === 'movements' && <Movements inventory={inventory} products={products} locations={locations} />}
       {dialog?.type === 'stock' && stock && <StockDetails product={dialog.product} inventory={inventory} employees={employees}
-        vehicles={vehicles} onClose={() => setDialog(null)} />}
+        vehicles={vehicles} command={command} onClose={() => setDialog(null)}
+        onSuccess={() => { setNotice('Stock de Central actualizado.'); setDialog(null) }} />}
       {dialog && dialog.type !== 'stock' && <InventoryAdminForm dialog={dialog} inventory={inventory} products={products} command={command}
         onClose={() => setDialog(null)} onSuccess={type => { setNotice(success[type]); setDialog(null) }} />}
     </Suspense>}
