@@ -98,6 +98,30 @@ for (const kind of ['db', 'sql']) test(`Ficha de zonas por abonado (${kind})`, a
   visit.status = 'Completado'
   assert.equal((await call(tech, viaVisit)).canEdit, false)
   await assert.rejects(save(tech, { ...viaVisit, expectedVersion: saved.profile.version, zones: [] }), { statusCode: 403 })
+
+  const pendingInstallation = { id: 'pending-installation', service: 'Instalación de alarma', status: 'Pendiente',
+    customerId: first.customerId, technicianIds: [tech.id] }
+  state.history.push(pendingInstallation)
+  const installationProfile = await call(admin, { recordId: pendingInstallation.id })
+  assert.equal(installationProfile.canEdit, true)
+  const edited = await save(admin, { recordId: pendingInstallation.id, expectedVersion: installationProfile.profile.version,
+    zones: [zone(1, 'Entrada principal')] })
+  assert.deepEqual((await call(admin, preview)).zones, [zone(1, 'Entrada principal')])
+  assert.equal(pendingInstallation.status, 'Pendiente')
+  assert.deepEqual(initial.alarmZones, report)
+  const savedChange = (await call(admin, { view: 'change', id: edited.profile.version })).change
+  assert.equal(savedChange.recordId, pendingInstallation.id)
+  assert.equal(savedChange.updatedById, admin.id)
+  const completedInstallation = await call(admin, { recordId: initial.id })
+  assert.equal(completedInstallation.canEdit, true)
+  assert.equal(completedInstallation.profile.version, edited.profile.version)
+  const corrected = await save(admin, { recordId: initial.id, expectedVersion: edited.profile.version,
+    zones: [zone(1, 'Entrada principal'), zone(2, 'Pasillo')] })
+  assert.equal(corrected.profile.zones.length, 2)
+  assert.deepEqual(initial.alarmZones, report)
+  pendingInstallation.status = 'Cancelado'
+  assert.equal((await call(admin, { recordId: pendingInstallation.id })).canEdit, false)
+  await assert.rejects(save(admin, { recordId: pendingInstallation.id, expectedVersion: corrected.profile.version, zones: [] }), { statusCode: 403 })
 })
 
 test('Agenda consulta solo la cuenta solicitada y respeta el último informe sin cargar el estado global', async t => {

@@ -5,6 +5,7 @@ import AlarmZonesSection, { AlarmZoneReport } from '../../../components/AlarmZon
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import zonesModel from '../../../../api/_lib/alarm-zones.cjs'
+import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
 import { sameAccountZones, saveAccountZones } from '../application/account-zone-save.mjs'
 
 const endpoint = '/api/customers/alarm-zone-profile'
@@ -34,6 +35,25 @@ function ZoneChanges({ change }) {
   </li>)}</ul>
 }
 
+export function InstallationZonesButton({ record, customers = empty, count, onSaved }) {
+  const { user, can } = usePermissions()
+  const [open, setOpen] = useState(false)
+  if (user?.roleCode !== 'administrator' || !can('accounts.view') || !can('service.documents.read') ||
+    !record?.id || !zonesModel.installation(record) || record.subscriberReservation ||
+    ['Cancelado', 'Reprogramado'].includes(record.status) || record.technicalStatus === 'Cancelado') return null
+  const account = String(record.clientAccount || record.client?.trim().split(/\s+/)[0] || '').trim().toUpperCase()
+  const customer = record.customerId
+    ? customers.find(item => String(item.customerId) === String(record.customerId))
+    : customers.find(item => account && String(item.account || '').trim().toUpperCase() === account)
+  if (!customer || !(customer.kind === 'subscriber' || /^PIG-/i.test(customer.account))) return null
+  return <>
+    <button type="button" className="secondary" title="Abrí el editor de zonas del abonado." onClick={() => setOpen(true)}>
+      {count === 0 ? 'Cargar zonas' : 'Cargar o editar zonas'}
+    </button>
+    {open && <AccountAlarmZones key={record.id} recordId={record.id} onClose={() => setOpen(false)} onSaved={onSaved} />}
+  </>
+}
+
 export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange, onSaved }) {
   const [data, setData] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -61,6 +81,7 @@ export function AccountAlarmZones({ customerId, recordId, onClose, onBusyChange,
 
   async function save(event) {
     event.preventDefault()
+    event.stopPropagation()
     if (saving.current || busy || loading || conflict || !data?.canEdit || !dirty) return
     saving.current = true
     setBusy(true)

@@ -6,7 +6,7 @@ const agenda = require('./technician-agenda-gate.cjs')
 const { canPerformTechnicalServices } = require('./technical-capability.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
-const { alarmService, reportAvailable, validateZones, zoneHasData } = require('./alarm-zones.cjs')
+const { alarmService, installation, reportAvailable, validateZones, zoneHasData } = require('./alarm-zones.cjs')
 const { storageMode } = require('./storage-router.cjs')
 
 const SCHEMA = [
@@ -25,6 +25,15 @@ const subscriber = customer => customer && (customer.kind === 'subscriber' || /^
 function accountAccess(state, user, input, write) {
   if (input.recordId) {
     const record = (state.history || []).find(item => same(item.id, input.recordId))
+    if (admin(user) && installation(record)) {
+      if (!policy.can(user, 'accounts.view') || !policy.can(user, 'service.documents.read') ||
+        !read.serviceReadable(record, user, state)) fail('No tenés permiso para gestionar las zonas de esta instalación.')
+      const customer = read.customerForRecord(record, state)
+      if (!subscriber(customer) || record.subscriberReservation) fail('Vinculá la instalación con un abonado para cargar las zonas.', 404)
+      const canEdit = !['Cancelado', 'Reprogramado'].includes(record.status) && record.technicalStatus !== 'Cancelado'
+      if (write && !canEdit) fail('Este servicio ya no admite cambios en las zonas.')
+      return { customer, record, canEdit }
+    }
     if (!alarmService(record) || !(record.technicianIds || []).some(id => same(id, user.id)) ||
       !canPerformTechnicalServices(user) || !policy.can(user, 'service.documents.read') ||
       record.awaitingConfirmation || !read.serviceReadable(record, user, state) ||

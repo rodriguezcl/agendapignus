@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
+import { InstallationZonesButton } from '../../customers/presentation/AccountAlarmZones.jsx'
 import './subscriber-zones.css'
 
-export default function SubscriberZones({ task, customers = [] }) {
+export default function SubscriberZones({ task, customers = [], installationRecord }) {
   const { can } = usePermissions()
   if (!can('accounts.view') || !can('service.documents.read') ||
     task.newCustomer || task.subscriberReservation) return null
@@ -14,10 +15,11 @@ export default function SubscriberZones({ task, customers = [] }) {
     : account && customers.find(item => String(item.account || '').trim().toUpperCase() === account)
   if (!customer?.customerId || !(customer.kind === 'subscriber' || /^PIG-/i.test(customer.account))) return null
 
-  return <ZoneDisclosure key={customer.customerId} customerId={customer.customerId} />
+  return <ZoneDisclosure key={customer.customerId} customer={customer} installationRecord={installationRecord} />
 }
 
-function ZoneDisclosure({ customerId }) {
+function ZoneDisclosure({ customer, installationRecord }) {
+  const { customerId } = customer
   const section = useRef(null)
   const [visible, setVisible] = useState(false)
   const [open, setOpen] = useState(false)
@@ -81,5 +83,7 @@ function ZoneDisclosure({ customerId }) {
               </tr>)}</tbody>
             </table>
           </div>)}
+    {open && zones && <InstallationZonesButton record={installationRecord} customers={[customer]} count={count}
+      onSaved={() => setRetry(value => value + 1)} />}
   </details>
 }
