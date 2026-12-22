@@ -60,7 +60,7 @@ async function discardViaCancel(page, selector, field) {
       if(url.pathname==='/api/state') {
        const data=request.postDataJSON();
        await page.evaluate(({operations=[]})=>{for(const operation of operations){if(operation.path.length!==2||typeof operation.path[1]!=='object')continue;const [name,identity]=operation.path;const list=window.__themeSeed[name]||[];const index=list.findIndex(item=>String(item[identity.key])===String(identity.id));if(operation.exists){if(index<0)list.push(operation.after);else list[index]=operation.after;}else if(index>=0)list.splice(index,1);window.__themeSeed[name]=list;}window.__themeSeed.revision++;},data);
-       return route.fulfill({json:{state:await page.evaluate(()=>window.__themeSeed),revision:seed.state.revision+1}});
+       return route.fulfill({json:{ok:true,state:{...await page.evaluate(()=>window.__themeSeed),sessionUser:seed.user},revision:seed.state.revision+1}});
       }
       if(url.pathname.startsWith('/api/vehicles')) {
        if(pauseVehicleSave)await new Promise(resolve=>{releaseVehicleSave=resolve});
@@ -70,10 +70,10 @@ async function discardViaCancel(page, selector, field) {
       return route.fulfill({status:403,json:{error:'Unexpected fixture write'}});
      }
      if(url.pathname==='/api/auth/session')return route.fulfill({json:seed});
-     if(url.pathname==='/api/state')return route.fulfill({json:seed.state});
+     if(url.pathname==='/api/state')return route.fulfill({json:{...seed.state,sessionUser:seed.user}});
      if(url.pathname.includes('revision'))return route.fulfill({json:{revision:seed.state.revision}});
      if(url.pathname.includes('weather'))return route.fulfill({json:{days:[]}});
-     return route.fulfill({json:{requests:[],holidays:[],attachments:[]}});
+     return route.fulfill({json:{items:[],requests:[],holidays:[],attachments:[]}});
     }
     return route.abort();
    });
@@ -85,7 +85,8 @@ async function discardViaCancel(page, selector, field) {
    await page.getByRole('button',{name:'Nuevo cliente',exact:true}).click();
    await page.locator('.customer-form').getByLabel('Nombre',{exact:false}).fill('CLIENTE GUARDADO');await page.locator('.customer-form').getByLabel('Calle / dirección',{exact:false}).fill('Calle prueba 123');await page.locator('.customer-form').getByLabel('Teléfono / contacto',{exact:false}).fill('3515550000');
    await page.locator('.customer-form').getByRole('button',{name:'Guardar cliente',exact:true}).click();await page.locator('.confirm-modal').last().getByRole('button',{name:'Confirmar cambios',exact:true}).click();
-   assert.equal(await page.locator('.customer-form').count(),0,'Successful customer save must not prompt discard');
+   await page.locator('.customer-form').waitFor({state:'detached'});
+   assert.equal(await page.evaluate(()=>window.__themeSeed.customers.filter(row=>row.name==='CLIENTE GUARDADO').length),1);
    assert.equal(await page.locator('.catalog-discard-modal').count(),0);
    await navigate(page,'Colaboradores',width);
    await page.getByRole('button',{name:'Nuevo colaborador',exact:true}).click();await discardCheck(page,'.employee-form','Nombre','Empleado sin guardar');
@@ -131,12 +132,13 @@ async function discardViaCancel(page, selector, field) {
    await page.screenshot({path:path.join(output,prefix+'-photo-error.png'),fullPage:true});
    await page.getByRole('button',{name:'Reintentar foto',exact:true}).click();await page.waitForFunction(()=>[...document.querySelectorAll('.vehicle-control-thumbnails img')].some(img=>img.alt==='Foto del control'&&img.complete&&img.naturalWidth>0));
    await page.locator('.vehicle-control-thumbnails > button').filter({has:page.locator('img[alt="Foto del control"]')}).click();assert.equal(await page.locator('.vehicle-control-thumbnails > button.expanded').count(),1);await page.keyboard.press('Escape');
-   await navigate(page,'Configuración',width);await page.getByRole('button',{name:'Nuevo rol',exact:true}).click();
-   const name=page.locator('.role-editor').getByLabel('Nombre del rol',{exact:false});await page.waitForFunction(()=>document.activeElement===document.querySelector('.role-editor input'));
+   await navigate(page,'Configuración',width);await page.getByRole('tab',{name:'Roles',exact:true}).click();await page.getByRole('button',{name:'Nuevo rol',exact:true}).click();
+   const name=page.locator('.role-permission-editor').getByLabel('Nombre del rol',{exact:false});await page.waitForFunction(()=>document.activeElement===document.querySelector('.role-permission-editor input'));
    const box=await name.boundingBox();assert(box.y>=0&&box.y+box.height<=960,'Role name must be in viewport when editor opens');
-   await page.locator('.role-editor').getByRole('button',{name:'Guardar rol',exact:true}).click();assert.equal(await page.locator('.confirm-modal').count(),0);assert.equal(await name.evaluate(el=>el.validity.valueMissing),true);
-   await name.fill('   ');await page.locator('.role-editor').getByRole('button',{name:'Guardar rol',exact:true}).click();await page.getByRole('alert').filter({hasText:'Ingresá un nombre para el rol.'}).waitFor();assert.equal(await page.locator('.confirm-modal').count(),0);
-   await name.fill('  Rol de prueba  ');await page.locator('.role-editor').getByRole('button',{name:'Guardar rol',exact:true}).click();assert.match(await page.locator('.confirm-modal').innerText(),/rol Rol de prueba\?/);await page.keyboard.press('Escape');
+   await page.locator('.role-permission-editor').getByRole('button',{name:'Guardar rol',exact:true}).click();assert.equal(await page.locator('.confirm-modal').count(),0);assert.equal(await name.evaluate(el=>el.validity.valueMissing),true);
+   await name.fill('   ');await page.locator('.role-permission-editor').getByRole('button',{name:'Guardar rol',exact:true}).click();await page.getByRole('alert').filter({hasText:'Ingresá un nombre para el rol.'}).waitFor();assert.equal(await page.locator('.confirm-modal').count(),0);
+   await name.fill('  Rol de prueba  ');await page.locator('.role-permission-editor').getByRole('button',{name:'Guardar rol',exact:true}).click();await page.waitForFunction(()=>window.__themeSeed.roles.some(role=>role.name==='Rol de prueba'));
+   assert.equal(await page.evaluate(()=>window.__themeSeed.roles.filter(role=>role.name==='Rol de prueba').length),1);
    await page.screenshot({path:path.join(output,prefix+'-role-editor.png'),fullPage:true});
    assert.deepEqual(errors,[]);passed.push({width,theme,writes,photoRequests,insuranceRequests});await context.close();
   }

@@ -1,4 +1,4 @@
-import { requestJson } from '../http/json-request.mjs'
+import { requestJson, readList } from '../http/json-request.mjs'
 
 export const CCTV_FILE_LIMIT = 3 * 1024 * 1024
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
@@ -78,7 +78,7 @@ export const cctvRepository = {
   servicePlans: (ids, { includePlans = false, signal } = {}) => requestJson('/api/cctv?' + new URLSearchParams({
     serviceIds: JSON.stringify(ids), ...(includePlans && { includePlans: '1' })
   }), { signal }, 'No se pudieron consultar los planos del servicio.'),
-  list: () => requestJson('/api/cctv', {}, 'No se pudieron cargar las cuentas de CCTV.'),
+  list: signal => readList('/api/cctv', 'customers', { signal }, 'No se pudieron cargar las cuentas de CCTV.'),
   detail: customerId => requestJson('/api/cctv?' + new URLSearchParams({ customerId }), {}, 'No se pudo cargar la ficha de CCTV.'),
   saveRequirement: command => requestJson('/api/cctv/requirement', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command)

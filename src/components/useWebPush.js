@@ -9,9 +9,11 @@ export default function useWebPush(userKey) {
   const remember = value => { try { localStorage.setItem(preferenceKey, value) } catch { /* The current subscription remains usable. */ } }
   const [enabled, setEnabled] = useState(false), [busy, setBusy] = useState(true), [message, setMessage] = useState('')
   const config = useRef(null), registration = useRef(null), alive = useRef(false), operation = useRef(null)
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  const needsHome = ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches
-  const supported = !needsHome && window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+  const browser = typeof window === 'undefined' ? null : window
+  const device = browser?.navigator
+  const ios = device && (/iPad|iPhone|iPod/.test(device.userAgent) || (device.platform === 'MacIntel' && device.maxTouchPoints > 1))
+  const needsHome = Boolean(ios && !device.standalone && !browser.matchMedia?.('(display-mode: standalone)')?.matches)
+  const supported = Boolean(device && !needsHome && browser.isSecureContext && 'serviceWorker' in device && 'PushManager' in browser && 'Notification' in browser)
   useEffect(() => {
     alive.current = true
     let canceled = false, running = false

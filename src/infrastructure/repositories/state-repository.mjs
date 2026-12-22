@@ -24,7 +24,7 @@ export async function loadInitialState(actorId, { signal, fetcher = globalThis.f
       }
       return state
     } catch (error) {
-      const transient = error.name === 'TypeError' || ['INCOMPLETE_STATE', 'REQUEST_TIMEOUT'].includes(error.code) ||
+      const transient = error.name === 'TypeError' || ['INCOMPLETE_STATE', 'INCOMPLETE_RESPONSE', 'REQUEST_TIMEOUT'].includes(error.code) ||
         [408, 502, 503, 504].includes(error.status)
       if (signal?.aborted || attempt === 1 || !transient) throw error
       if (retryDelay > 0) await new Promise(resolve => setTimeout(resolve, retryDelay))
@@ -34,7 +34,7 @@ export async function loadInitialState(actorId, { signal, fetcher = globalThis.f
 
 function transientWriteFailure(error) {
   if (error?.status) return [408, 500, 502, 503, 504].includes(error.status)
-  return error?.name === 'TypeError' || error?.code === 'STATE_WRITE_UNCONFIRMED' || error?.code === 'REQUEST_TIMEOUT'
+  return error?.name === 'TypeError' || error?.code === 'INCOMPLETE_RESPONSE' || error?.code === 'STATE_WRITE_UNCONFIRMED' || error?.code === 'REQUEST_TIMEOUT'
 }
 
 function unconfirmedWrite(cause) {
@@ -109,6 +109,7 @@ async function commit(operations, revision, { recoverSlowEdit = false } = {}) {
     ...(recoverSlowEdit && { requestTimeout: EDIT_TIMEOUT_MS, recoverConfirmation: async () => {
       const state = await requestJson('/api/state', readOptions, 'No se pudo comprobar el guardado.', globalThis.fetch, SAVE_CONFIRMATION_TIMEOUT_MS).catch(() => null)
       if (Number.isSafeInteger(state?.revision) && state.revision > revision &&
+          operations.every(op => !['customers', 'employees'].includes(op.path[0]) || Array.isArray(state[op.path[0]])) &&
           state.sessionUser?.id === expectedActorId && stateOperationsConfirmed(state, operations)) {
         return { ok: true, revision: state.revision, state }
       }

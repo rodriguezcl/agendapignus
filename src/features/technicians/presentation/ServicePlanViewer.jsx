@@ -74,21 +74,21 @@ function PlanPreview({ plan, customerId }) {
     return () => { stopped = true; renderingTask?.cancel() }
   }, [pdf, page, zoom, error])
   const style = { width: `${zoom * 100}%` }
-  if (error) return <div role="alert">No se pudo mostrar el plano. <button type="button" className="secondary" onClick={() => {
+  if (error) return <div role="alert">No se pudo mostrar el plano. <button title="Volvé a cargar el plano seleccionado." type="button" className="secondary" onClick={() => {
     setError(false); setPdf(null); setImage(''); setPage(1); setRendering(false); setRetry(value => value + 1)
   }}>Reintentar</button></div>
   if (!image && !pdf) return <p role="status">Cargando plano…</p>
   return <>
     <div className="tech-plan-tools">
       <div>
-        <button type="button" className="secondary" aria-label="Alejar" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}>−</button>
+        <button title="Reducí el tamaño del plano en pantalla." type="button" className="secondary" aria-label="Alejar" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}>−</button>
         <span>{zoom * 100}%</span>
-        <button type="button" className="secondary" aria-label="Acercar" disabled={zoom >= 4} onClick={() => setZoom(zoom + 0.5)}>+</button>
+        <button title="Ampliá el plano para ver más detalles." type="button" className="secondary" aria-label="Acercar" disabled={zoom >= 4} onClick={() => setZoom(zoom + 0.5)}>+</button>
       </div>
       {pdf?.numPages > 1 && <div>
-        <button type="button" className="secondary" aria-label="Página anterior" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
+        <button title="Mostrá la página anterior del plano." type="button" className="secondary" aria-label="Página anterior" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
         <span aria-live="polite">{page} de {pdf.numPages}</span>
-        <button type="button" className="secondary" aria-label="Página siguiente" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>›</button>
+        <button title="Mostrá la página siguiente del plano." type="button" className="secondary" aria-label="Página siguiente" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>›</button>
       </div>}
     </div>
     <div className="tech-plan-viewport" ref={viewport} aria-busy={rendering} tabIndex={0}>
@@ -123,9 +123,9 @@ export default function ServicePlanViewer({ summary, client, onClose }) {
   return createPortal(<dialog className="tech-plan-dialog" ref={dialog} aria-label="Planos vigentes" onCancel={onClose}>
     <div className="tech-plan-heading">
       <div><strong>Planos vigentes</strong><small>{client}</small></div>
-      <button type="button" className="secondary" aria-label="Cerrar planos" onClick={onClose}><Icon name="close" /></button>
+      <button title="Cerrá el visor de planos y volvé al servicio." type="button" className="secondary" aria-label="Cerrar planos" onClick={onClose}><Icon name="close" /></button>
     </div>
-    {failed ? <div role="alert">No se pudieron consultar los planos. <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(value => value + 1) }}>Reintentar</button></div>
+    {failed ? <div role="alert">No se pudieron consultar los planos. <button title="Volvé a consultar los planos del objetivo." type="button" className="secondary" onClick={() => { setFailed(false); setRetry(value => value + 1) }}>Reintentar</button></div>
       : !plans ? <p role="status">Consultando planos…</p> : !plan ? <p>Sin planos disponibles para este servicio.</p> : <>
         <AlphabeticalSelect aria-label="Plano vigente" value={plan.id} onChange={event => setSelected(event.target.value)}>
           {plans.map(item => <option key={item.id} value={item.id}>{item.title} · Versión {item.version || 1}</option>)}

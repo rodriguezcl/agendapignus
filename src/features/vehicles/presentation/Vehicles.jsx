@@ -2,6 +2,8 @@ import { useActionPermissions } from '../../../presentation/hooks/useActionPermi
 import React, { useState, useEffect } from "react";
 import { sortVehiclesAlphabetically } from "../../../domain/shared/catalog-order.mjs";
 import { fetchWithTimeout } from "../../../infrastructure/http/fetch-timeout.mjs";
+import { saveCatalogRecord } from "../../../infrastructure/repositories/confirmed-catalog-write.mjs";
+import { requestJson } from "../../../infrastructure/http/json-request.mjs";
 import { vehicleRepository } from "../../../infrastructure/repositories/vehicle-repository.mjs";
 import Attachments, { uploadAttachmentBatch, AttachmentDraftField } from "../../../components/Attachments.jsx";
 import ModuleIntroduction from "../../../components/ModuleIntroduction.jsx";
@@ -22,7 +24,7 @@ export const readFileAsDataUrl = file => new Promise((resolve, reject) => { cons
 export const insuranceExpired = (vehicle, today = currentLocalDate()) => Boolean(vehicle?.insuranceExpiresOn && vehicle.insuranceExpiresOn < today)
 
 export function Vehicles({ history = [], weekly = {}, persistWeeklyConfiguration, vehicles, setVehicles, setNotice, ask, isAdministrator, stateRevision, refreshRemoteState, editRequest, onEditRequestHandled }) {
-  const { can } = useActionPermissions()
+  const { can, user } = useActionPermissions()
   const [mileageVehicle, setMileageVehicle] = useState(null)
   const [photoHistory, setPhotoHistory] = useState(null)
   vehicles = React.useMemo(() => sortVehiclesAlphabetically(vehicles), [vehicles])
@@ -65,7 +67,7 @@ export function Vehicles({ history = [], weekly = {}, persistWeeklyConfiguration
   const canEdit = can('vehicles.edit') || can('vehicles.mileage.edit') || can('vehicle.insurance.write', isAdministrator) || can('vehicle.documents.read', isAdministrator)
   const canSaveFields = !editing || can('vehicles.edit') || can('vehicles.mileage.edit') || can('vehicle.insurance.write', isAdministrator)
   const maximumYear = new Date().getFullYear() + 1
-  const startCreate = () => { const next = blankVehicle(); setForm(next); setInitialForm(next); setInsuranceFile(null); setVehicleAttachments([]); setEditing(null); setOpen(true) }
+  const startCreate = () => { const next = { ...blankVehicle(), id: globalThis.crypto?.randomUUID?.() || `vehicle-${Date.now()}` }; setForm(next); setInitialForm(next); setInsuranceFile(null); setVehicleAttachments([]); setEditing(null); setOpen(true) }
   const startEdit = vehicle => { const next = { ...vehicle, year: String(vehicle.year), mileage: vehicle.mileage == null ? '' : String(vehicle.mileage) }; setForm(next); setInitialForm(next); setInsuranceFile(null); setVehicleAttachments([]); setEditing(vehicle.id); setOpen(true) }
   useEffect(() => {
     if (!editRequest) return
@@ -76,11 +78,11 @@ export function Vehicles({ history = [], weekly = {}, persistWeeklyConfiguration
   }, [editRequest, canEdit])
   const save = async event => {
     event.preventDefault()
-    if (editing ? !canSaveFields : !can('vehicles.create')) return
+    if (saving || (editing ? !canSaveFields : !can('vehicles.create'))) return
     if (attachmentsPreparing) return setNotice('Esperá a que termine la preparación de los archivos.')
     const previousVehicle = vehicles.find(vehicle => vehicle.id === editing)
     let record = {
-      ...previousVehicle, id: editing || globalThis.crypto?.randomUUID?.() || `vehicle-${Date.now()}`,
+      ...previousVehicle, id: editing || form.id,
       ...(!editing || can('vehicles.edit') ? { brand: form.brand.trim(), model: form.model.trim(), year: Number(form.year), plate: form.plate.trim().toLocaleUpperCase('es-AR') } : {}),
       ...(!editing || can('vehicles.mileage.edit') ? { mileage: Number(form.mileage) } : {}),
       ...(can('vehicle.insurance.write', isAdministrator) ? { insuranceExpiresOn: String(form.insuranceExpiresOn || '') } : {})
@@ -92,26 +94,43 @@ export function Vehicles({ history = [], weekly = {}, persistWeeklyConfiguration
     if (insuranceFile && (insuranceFile.type !== 'application/pdf' || insuranceFile.size > 3_000_000)) return setNotice('Seleccioná un PDF válido de hasta 3 MB.')
     setSaving(true)
     try {
-      if (insuranceFile) {
-        const response = await fetchWithTimeout(`/api/vehicle-insurance/${encodeURIComponent(String(record.id))}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName: insuranceFile.name, pdf: await readFileAsDataUrl(insuranceFile), insuranceExpiresOn: record.insuranceExpiresOn, vehicle: record, revision: stateRevision }) }, 60000)
-        const payload = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(payload.error || 'No se pudo cargar el seguro.')
-        record = payload.vehicle || { ...record, insuranceFileName: payload.fileName, insuranceUploadedAt: payload.uploadedAt, insuranceDocumentUrl: payload.documentUrl }
-        if (refreshRemoteState) await refreshRemoteState()
-        else setVehicles(previous => editing ? previous.map(vehicle => vehicle.id === editing ? record : vehicle) : [...previous, record])
-      } else {
-        const payload = editing
-          ? await vehicleRepository.update(record, previousVehicle, stateRevision)
-          : await vehicleRepository.create(record, stateRevision)
-        if (refreshRemoteState) await refreshRemoteState()
-        else setVehicles(payload.vehicles || [])
-      }
+      const insuranceUrl = '/api/vehicle-insurance/' + encodeURIComponent(String(record.id))
+      const pdf = insuranceFile && await readFileAsDataUrl(insuranceFile)
+      const result = await saveCatalogRecord({
+        collection: 'vehicles', draft: record, previous: previousVehicle, actorId: user?.id, refresh: refreshRemoteState,
+        write: async () => {
+          if (!insuranceFile) return editing
+            ? vehicleRepository.update(record, previousVehicle, stateRevision)
+            : vehicleRepository.create(record, stateRevision)
+          const payload = await requestJson(insuranceUrl, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileName: insuranceFile.name, pdf, insuranceExpiresOn: record.insuranceExpiresOn, vehicle: record, revision: stateRevision })
+          }, 'No se pudo cargar el seguro.', globalThis.fetch, 60000)
+          return { vehicles: payload.vehicle ? [payload.vehicle] : [] }
+        },
+        verify: insuranceFile && (async saved => {
+          if (saved.insuranceFileName !== insuranceFile.name.trim().slice(0, 180)) return false
+          const response = await fetchWithTimeout(insuranceUrl, { cache: 'no-store' }, 15000)
+          return response.ok && await readFileAsDataUrl(await response.blob()) === pdf
+        })
+      })
+      record = result.saved
+      if (!refreshRemoteState) setVehicles(previous => editing
+        ? previous.map(vehicle => vehicle.id === editing ? record : vehicle) : [...previous, record])
       setEditing(record.id)
       setForm(record)
-      await uploadAttachmentBatch('vehicle', record.id, vehicleAttachments)
-      setVehicleAttachments([])
+      setInitialForm(record)
+      setInsuranceFile(null)
+      try {
+        await uploadAttachmentBatch('vehicle', record.id, vehicleAttachments,
+          id => setVehicleAttachments(previous => previous.filter(file => file.id !== id)))
+      } catch (error) {
+        setNotice('Vehículo guardado. Quedan archivos pendientes. ' + error.message)
+        return
+      }
       setOpen(false)
-      setNotice(editing ? 'Los datos del vehículo fueron actualizados.' : 'El vehículo fue agregado a la flota.')
+      setNotice(result.refreshFailed ? 'Vehículo guardado. Actualizá el listado para ver el cambio.'
+        : editing ? 'Los datos del vehículo fueron actualizados.' : 'El vehículo fue agregado a la flota.')
     } catch (error) { setNotice(error.message) }
     finally { setSaving(false) }
   }

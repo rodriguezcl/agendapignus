@@ -16,7 +16,8 @@ export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userK
       if (controller.signal.aborted) return
       setSnapshot(previous => {
         const current = previous?.userKey === userKey ? previous : { userKey }
-        const next = { userKey, inventory: inventory ?? current.inventory, materialOrders: materialOrders ?? current.materialOrders }
+        const next = { userKey, inventory: Array.isArray(inventory) ? inventory : current.inventory,
+          materialOrders: Array.isArray(materialOrders) ? materialOrders : current.materialOrders }
         return JSON.stringify(current) === JSON.stringify(next) ? current : next
       })
     }

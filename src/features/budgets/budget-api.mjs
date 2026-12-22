@@ -1,4 +1,4 @@
-import { requestJson } from '../../infrastructure/http/json-request.mjs'
+import { requestJson, readList } from '../../infrastructure/http/json-request.mjs'
 import { encodeCctvFile } from '../../infrastructure/repositories/cctv-repository.mjs'
 
 const endpoint = '/api/budgets'
@@ -10,7 +10,7 @@ const save = command => requestJson(endpoint, {
 }, 'No se pudo guardar la solicitud de presupuesto.')
 
 export const budgetApi = {
-  list: (signal, page) => requestJson(page ? endpoint + '?' + new URLSearchParams({ paged: '1', ...page }) : endpoint, { signal }, 'No se pudieron cargar las solicitudes de presupuesto.'),
+  list: (signal, page) => readList(page ? endpoint + '?' + new URLSearchParams({ paged: '1', ...page }) : endpoint, 'requests', { signal }, 'No se pudieron cargar las solicitudes de presupuesto.'),
   detail: (id, signal) => requestJson(`${endpoint}?${query(id)}`, { signal }, 'No se pudo abrir la solicitud.'),
   create: command => save({ ...command, action: 'create' }),
   markSeen: id => save({ action: 'markSeen', id }),

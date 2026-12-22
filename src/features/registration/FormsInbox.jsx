@@ -1,6 +1,6 @@
 import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useState } from 'react'
-import { requestJson } from '../../infrastructure/http/json-request.mjs'
+import { requestJson, readList } from '../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../presentation/contexts/permissions-context.jsx'
 import ModuleIntroduction from '../../components/ModuleIntroduction.jsx'
 import EditorModal from '../../components/ui/EditorModal.jsx'
@@ -22,9 +22,13 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
     const {signal}=controller
     setLoading(true);setError('')
     const timer=setTimeout(()=>{
-      requestJson('/api/registration/forms?'+new URLSearchParams({list:'1',search,kind,status,page:String(page)}),{signal})
+      readList('/api/registration/forms?'+new URLSearchParams({list:'1',search,kind,status,page:String(page)}),'items',{signal})
         .then(result=>{if(!signal.aborted)setData(result)})
-        .catch(e=>{if(!signal.aborted)setError(e.message)})
+        .catch(e=>{
+          if(signal.aborted)return
+          if([401,403].includes(e.status))setData(null)
+          setError(e.message)
+        })
         .finally(()=>{if(!signal.aborted)setLoading(false)})
     },200)
     return()=>{clearTimeout(timer);controller.abort()}

@@ -56,12 +56,12 @@ export default function ServicePlans({ record, plans }) {
   const [open, setOpen] = useState(false)
   const summary = plans.summary(record.id)
   if (plans.failed) return <div className="tech-plans">No se pudo consultar CCTV.
-    <button type="button" className="secondary" onClick={plans.refresh}>Reintentar</button>
+    <button title="Volvé a consultar las cámaras y los planos del objetivo." type="button" className="secondary" onClick={plans.refresh}>Reintentar</button>
   </div>
   if (!summary) return null
   return <div className="tech-plans">
     <span><Icon name="cctv" size={18} />Cámaras instaladas <strong>{summary.cameraCount ?? 'Sin informar'}</strong></span>
-    {summary.planCount > 0 ? <button type="button" className="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    {summary.planCount > 0 ? <button title="Abrí los planos vigentes de este objetivo sin salir del servicio." type="button" className="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Icon name="eye" size={17} />Ver planos ({summary.planCount})
     </button> : <small>Sin planos disponibles</small>}
     {open && <Suspense fallback={<small role="status">Abriendo planos…</small>}>

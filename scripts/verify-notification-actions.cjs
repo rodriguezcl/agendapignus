@@ -17,9 +17,12 @@ import {installRequiredFeedback} from './presentation/components/forms/required-
 ${cssImports}
 ${data}
 window.__seed={revision:1,roles:themeReviewRoles,employees:themeReviewEmployees,services:themeReviewServices,customers:themeReviewCustomers,vehicles:themeReviewVehicles,history:themeReviewHistory,agenda:{date:'2026-10-13',teams:themeReviewTeams,weekly:themeReviewWeekly}};
+window.__seed.employees.push({...themeReviewUser, roleId:'r-admin',status:'Activo',technicalEnabled:true});
+window.__seed.history.push({id:'assigned-qa',date:'2026-10-13',time:'11:00',client:'Asignado QA',technicianIds:[themeReviewUser.id],status:'Pendiente'});
 window.__seed.history.push({id:'advance-qa',date:'2026-10-13',time:'18:00',client:'Cliente QA',status:'Pendiente',advanceRequest:{status:'pending',requestedByName:'Tecnico QA',requestedAt:'2026-10-13T12:00:00-03:00'}});
 window.__seed.customers.push({account:'PIG-1999',name:'Cuenta QA'},{account:'CLI-0999',name:'Cuenta QA',convertedFromAccount:'PIG-1999'});
 window.__user=themeReviewUser;
+window.__seed.sessionUser=themeReviewUser;
 installRequiredFeedback();
 createRoot(document.getElementById('root')).render(<App/>);
 `
@@ -55,7 +58,7 @@ const html = '<!doctype html><html lang="es"><head><meta charset="UTF-8"><meta n
           if (url.pathname === '/api/auth/session') return route.fulfill({ json: { user, state } })
           if (url.pathname === '/api/state') return route.fulfill({ json: state })
           if (url.pathname.includes('revision')) return route.fulfill({ json: { revision: 1 } })
-          return route.fulfill({ json: { requests: [], holidays: [], attachments: [], days: [], records: [] } })
+          return route.fulfill({ json: { items: [], requests: [], holidays: [], attachments: [], days: [], records: [] } })
         }
         return route.abort()
       })
@@ -64,18 +67,18 @@ const html = '<!doctype html><html lang="es"><head><meta charset="UTF-8"><meta n
       assert.equal(await page.locator('.content :is(.pending-reminder,.subscriber-reservation-reminders,.service-advance-reminders,.password-reset-reminders,.vehicle-insurance-reminders)').count(), 0)
       const bell = page.locator('.notification-toggle')
       await bell.click()
-      await page.getByTitle('Abrir: Solicitud de cambio de contraseña', { exact: true }).waitFor()
+      await page.getByTitle(/Abrir: Solicitud de cambio de contraseña$/).waitFor()
       const before = await page.locator('.notification-item').count()
-      await page.getByTitle('Abrir: Solicitud de cambio de contraseña', { exact: true }).click()
+      await page.getByTitle(/Abrir: Solicitud de cambio de contraseña$/).click()
       await page.getByRole('button', { name: 'Cerrar notificación', exact: true }).click()
       await bell.click()
       assert.equal(await page.locator('.notification-item').count(), before, 'Opening a notice does not resolve it')
-      await page.getByTitle('Abrir: Solicitud de cambio de contraseña', { exact: true }).click()
+      await page.getByTitle(/Abrir: Solicitud de cambio de contraseña$/).click()
       await page.getByRole('button', { name: 'Marcar resuelta', exact: true }).click()
       await page.locator('.notification-action-modal').waitFor({ state: 'hidden' })
       await bell.click()
       assert.equal(await page.locator('.notification-item').count(), before - 1, 'Resolving removes the notice')
-      await page.getByTitle('Abrir: Solicitud para adelantar servicio', { exact: true }).click()
+      await page.getByTitle(/Abrir: Solicitud para adelantar servicio$/).click()
       await page.getByRole('button', { name: 'Aprobar adelanto', exact: true }).click()
       await page.getByRole('heading', { name: 'Aprobar adelanto', exact: true }).waitFor()
       await page.locator('.confirm-modal').getByRole('button', { name: 'Cancelar', exact: true }).click()

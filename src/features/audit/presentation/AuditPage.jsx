@@ -20,21 +20,32 @@ export function AuditPage({ user, onBack, onOpenMenu, logout }) {
   const listPending = useRef(false)
   const loadAudit = async () => {
     if (!can('audit.view') || listPending.current) return
-    listPending.current = true
+    const controller = new AbortController()
+    listPending.current = controller
     setLoading(true)
     try {
-      const data = await auditRepository.list(100)
+      const data = await auditRepository.list(100, controller.signal)
+      if (controller.signal.aborted) return
       setRecords(Array.isArray(data.records) ? data.records : [])
       setError('')
     } catch (loadError) {
-      setRecords([])
+      if (controller.signal.aborted) return
+      if ([401, 403].includes(loadError.status)) setRecords([])
       setError(loadError?.message || 'No se pudo cargar el registro de auditoría.')
     } finally {
-      listPending.current = false
-      setLoading(false)
+      if (listPending.current === controller) {
+        listPending.current = false
+        setLoading(false)
+      }
     }
   }
-  useEffect(() => { void loadAudit() }, [])
+  useEffect(() => {
+    void loadAudit()
+    return () => {
+      if (listPending.current) listPending.current.abort()
+      listPending.current = false
+    }
+  }, [])
   const normalized = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const escapeAuditHtml = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   // Resalta las propiedades cuyo valor no coincide entre la versión anterior y la nueva.

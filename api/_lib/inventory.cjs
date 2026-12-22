@@ -160,6 +160,9 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
     domain.fail('No tenés permiso para consultar Inventario.', 403)
   }
   if (!['GET', 'POST'].includes(method)) domain.fail('Método no admitido.', 405)
+  if (method === 'POST' && input?.expectedActorId != null && String(input.expectedActorId) !== String(user.id)) {
+    domain.fail('La sesión cambió. Volvé a abrir Inventario.', 403)
+  }
   if (view === 'stock') {
     if (!canManage) domain.fail('Solo Administración puede consultar el stock de todos los depósitos.', 403)
     if (method !== 'GET') domain.fail('Método no admitido.', 405)
@@ -211,7 +214,9 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
       canManage ? '' : ' WHERE source=? OR destination=?') + ' ORDER BY created_at DESC,id'
   const moveArgs = view === 'receipts' ? [own] : canManage ? [] : [own, own]
   const needsOrder = method === 'POST' && input.type === 'receive' && Boolean(input.orderId)
-  const hash = method === 'POST' ? digest(input) : ''
+  // Actor is already part of the key. Preserve the digest of pre-upgrade commands.
+  const { expectedActorId, ...movement } = input || {}
+  const hash = method === 'POST' ? digest(movement) : ''
   const apply = (ctx, stateRows, commandRows, catalog, orders) => {
     const store = readStore(stateRows)
     domain.reconcile(store, ctx, at)

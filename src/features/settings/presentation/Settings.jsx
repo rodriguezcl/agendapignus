@@ -22,6 +22,11 @@ export default function Settings({ roles, employees = [], setRoles, setNotice, a
   const [active, setActive] = useState(roles[0]?.id)
   const [module, setModule] = useState('weekly')
   const [draft, setDraft] = useState(null)
+  const nameInput = React.useRef(null)
+  const newRoleId = draft?.isNew ? draft.id : null
+  useEffect(() => {
+    if (newRoleId != null) nameInput.current?.focus()
+  }, [newRoleId])
   const [baseline, setBaseline] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -127,7 +132,7 @@ export default function Settings({ roles, employees = [], setRoles, setNotice, a
         </aside>
         {displayed && <form className="data-card role-permission-editor" onSubmit={save} aria-busy={saving}>
           <div className="role-fields">
-            <label>Nombre del rol<input required maxLength={80} value={displayed.name || ''} disabled={saving || !canChangeIdentity} onChange={event => edit({ name: event.target.value })} /></label>
+            <label>Nombre del rol<input ref={nameInput} required maxLength={80} value={displayed.name || ''} disabled={saving || !canChangeIdentity} onChange={event => edit({ name: event.target.value })} /></label>
             <label>Descripción<input maxLength={500} value={displayed.description || ''} disabled={saving || !canChangeIdentity} onChange={event => edit({ description: event.target.value })} /></label>
           </div>
           {protectedRole && <p className="role-permission-hint">Administrador del sistema conserva acceso completo y administra usuarios y permisos. La gestión de cobranzas corresponde al rol Administrativo contable.</p>}

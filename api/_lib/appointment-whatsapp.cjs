@@ -49,13 +49,29 @@ function createStore({ sql, db, env = process.env }) {
   const query = (text, params = []) => sql ? sql.unsafe(sqlParameters(text), params) : Promise.resolve(/^(SELECT|UPDATE[\s\S]+RETURNING)/i.test(text) ? db.prepare(text).all(...params) : (db.prepare(text).run(...params), []))
   const parse = row => row ? { ...row, payload: JSON.parse(row.payload), history: JSON.parse(row.history) } : null
   async function ensure() {
-    await query(`CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, customer_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, next_attempt_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, started_at TEXT, sent_at TEXT, last_error TEXT, history TEXT NOT NULL)`)
-    await query(`CREATE INDEX IF NOT EXISTS appointment_whatsapp_pending ON ${TABLE} (status,next_attempt_at)`)
-    if (sql) {
-      await query(`ALTER TABLE ${TABLE} ENABLE ROW LEVEL SECURITY`)
-      await query(`REVOKE ALL ON TABLE ${TABLE} FROM PUBLIC`)
-      await query(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${TABLE} FROM anon; END IF; IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${TABLE} FROM authenticated; END IF; END $$`)
+    const table = `CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, service_id TEXT NOT NULL, customer_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, next_attempt_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, started_at TEXT, sent_at TEXT, last_error TEXT, history TEXT NOT NULL)`
+    const index = `CREATE INDEX IF NOT EXISTS appointment_whatsapp_pending ON ${TABLE} (status,next_attempt_at)`
+    if (!sql) {
+      await query(table)
+      await query(index)
+      return
     }
+    await query(`DO $$ BEGIN
+      IF EXISTS (
+        SELECT 1 FROM pg_class t
+        WHERE t.oid = to_regclass('${TABLE}') AND t.relrowsecurity
+          AND EXISTS (SELECT 1 FROM pg_index WHERE indrelid=t.oid AND indexrelid=to_regclass('appointment_whatsapp_pending') AND indisvalid)
+          AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(t.relacl, acldefault('r',t.relowner))) a
+            WHERE a.grantee=0 OR a.grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated')))
+      ) THEN RETURN; END IF;
+      PERFORM pg_advisory_xact_lock(hashtext('${TABLE}'));
+      ${table};
+      ${index};
+      ALTER TABLE ${TABLE} ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON TABLE ${TABLE} FROM PUBLIC;
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${TABLE} FROM anon; END IF;
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${TABLE} FROM authenticated; END IF;
+    END $$`)
   }
   return { ensure, query,
     async enqueue(previous, next, at = new Date().toISOString(), { allowExperience = () => true } = {}) {

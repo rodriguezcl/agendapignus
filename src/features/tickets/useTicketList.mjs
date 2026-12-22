@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestJson } from '../../infrastructure/http/json-request.mjs'
+import { readList } from '../../infrastructure/http/json-request.mjs'
 import { createTicketListRefresh } from './ticket-list-refresh.mjs'
 
 export default function useTicketList({ accessKey, enabled, params, paused }) {
@@ -20,7 +20,7 @@ export default function useTicketList({ accessKey, enabled, params, paused }) {
       fetchList: async signal => {
         const include = optionsRef.current?.accessKey !== accessKey
         try {
-          const { listOptions, ...data } = await requestJson(`/api/tickets?view=list&compact=1&${query}${include ? '&includeListOptions=1' : ''}`, { signal })
+          const { listOptions, ...data } = await readList(`/api/tickets?view=list&compact=1&${query}${include ? '&includeListOptions=1' : ''}`, 'items', { signal })
           if (listOptions && !signal.aborted) {
             optionsRef.current = { accessKey, value: listOptions }
             setOptions(optionsRef.current)

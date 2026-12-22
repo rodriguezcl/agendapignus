@@ -5,6 +5,7 @@ export function rememberPush(data) {
   return pending
 }
 export function pendingPush() {
+  if (typeof location === 'undefined') return null
   const url = new URL(location.href)
   if (url.searchParams.has('pushUser')) {
     const pending = rememberPush({ noticeId: url.searchParams.get('pushNotice'), userId: url.searchParams.get('pushUser') })

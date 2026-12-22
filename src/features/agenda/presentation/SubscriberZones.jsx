@@ -68,7 +68,7 @@ function ZoneDisclosure({ customer, installationRecord }) {
     setOpen(event.currentTarget.open)
   }}>
     <summary>Zonas del abonado{count !== null ? ` (${count})` : error ? ' · No disponible' : '…'}</summary>
-    {open && (error ? <div role="alert">{error} <button type="button" className="secondary"
+    {open && (error ? <div role="alert">{error} <button title="Volvé a consultar las zonas del abonado." type="button" className="secondary"
       onClick={() => { setError(''); setRetry(value => value + 1) }}>Reintentar</button></div>
       : !zones ? <p role="status">Consultando zonas…</p>
         : !zones.length ? <p>Sin zonas registradas.</p>

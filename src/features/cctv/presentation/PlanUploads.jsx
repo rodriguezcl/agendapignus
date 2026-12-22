@@ -35,7 +35,7 @@ export default function PlanUploads({ drafts, latest, onChange, disabled }) {
   return <div className="cctv-plan-uploads">
     <input hidden type="file" aria-label="Adjuntar planos" ref={picker} multiple accept=".pdf,.jpg,.jpeg,.png,.webp" disabled={disabled} onChange={choose} />
     <div className="cctv-inline-actions">
-      <button className="secondary" type="button" disabled={disabled || drafts.length >= schema.MAX_PLAN_UPLOADS} onClick={() => picker.current.click()}>
+      <button title="Seleccioná uno o varios archivos de planos para esta ficha." className="secondary" type="button" disabled={disabled || drafts.length >= schema.MAX_PLAN_UPLOADS} onClick={() => picker.current.click()}>
         <Icon name="plus" />{drafts.length ? 'Agregar más planos' : 'Adjuntar planos'}
       </button>
       <small>Hasta {schema.MAX_PLAN_UPLOADS} archivos por guardado · PDF, JPG, PNG o WEBP · 3 MB por archivo</small>
@@ -46,7 +46,7 @@ export default function PlanUploads({ drafts, latest, onChange, disabled }) {
       return <div key={draft.id} className="cctv-plan-draft" role="group" aria-label={`Plano ${index + 1}`}>
         <div className="cctv-plan-source">
           <strong>{draft.file.name}</strong>
-          <button type="button" className="secondary" disabled={disabled} aria-label={`Quitar ${draft.file.name}`} onClick={() => {
+          <button title="Quitá este archivo de la lista antes de guardar la ficha." type="button" className="secondary" disabled={disabled} aria-label={`Quitar ${draft.file.name}`} onClick={() => {
             setError('')
             onChange(drafts.filter(item => item.id !== draft.id))
           }}><Icon name="close" size={16} />Quitar</button>

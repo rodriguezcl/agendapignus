@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { requestJson } from '../../../infrastructure/http/json-request.mjs'
+import { submitMovement, validStock } from './movement-request.mjs'
+import { readList, transientFailure } from '../../../infrastructure/http/json-request.mjs'
 import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
 import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
 
@@ -10,6 +11,7 @@ export function useInventory(enabled = true, serviceId, view) {
   const [read, setRead] = useState(null)
   const [revision, setRevision] = useState(0)
   const attempt = useRef(null)
+  const writing = useRef(null)
   const submitting = useRef(false)
   const reading = useRef(null)
   const source = useRef({})
@@ -24,6 +26,7 @@ export function useInventory(enabled = true, serviceId, view) {
 
   useEffect(() => {
     attempt.current = null
+    return () => writing.current?.abort()
   }, [endpoint, enabled, actorId])
   useEffect(() => {
     if (!enabled) return
@@ -34,13 +37,10 @@ export function useInventory(enabled = true, serviceId, view) {
     queueMicrotask(async () => {
       if (controller.signal.aborted) return
       try {
-        const result = await requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
-        if (view === 'stock' && (!result.centralId || !Array.isArray(result.balances) || !Array.isArray(result.locations))) {
-          throw new Error('La respuesta de stock está incompleta.')
-        }
+        const result = await readList(endpoint, view === 'ledger' ? 'movements' : validStock, { signal: controller.signal })
         if (!controller.signal.aborted) setRead({ scope, inventory: result, loading: false, error: '' })
       } catch (failure) {
-        if (!controller.signal.aborted) setRead(previous => ({ scope, inventory: view === 'stock' ? null : previous?.inventory,
+        if (!controller.signal.aborted) setRead(previous => ({ scope, inventory: view === 'stock' || [401, 403].includes(failure.status) ? null : previous?.inventory,
           loading: false, error: failure.message }))
       } finally {
         if (reading.current?.controller === controller) reading.current = null
@@ -76,8 +76,10 @@ export function useInventory(enabled = true, serviceId, view) {
     submitting.current = true
     try {
       const writeEndpoint = view === 'stock' ? '/api/inventory?view=balances' : endpoint
-      const result = await requestJson(writeEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...input, commandId: attempt.current.id }) })
+      const controller = new AbortController()
+      writing.current = controller
+      const result = await submitMovement(writeEndpoint, { ...input, commandId: attempt.current.id, expectedActorId: actorId }, controller.signal)
+      controller.signal.throwIfAborted()
       if (reading.current?.scope === scope) {
         reading.current.controller.abort()
         reading.current = null
@@ -89,9 +91,10 @@ export function useInventory(enabled = true, serviceId, view) {
       window.dispatchEvent(new CustomEvent(materialOrdersChanged, { detail: { source: source.current, scope } }))
       return result
     } catch (failure) {
-      if (failure.status === 409) refresh()
+      if (failure.status === 409 || transientFailure(failure)) refresh()
       throw failure
     } finally {
+      writing.current = null
       submitting.current = false
     }
   }, [endpoint, scope, refresh, retryKey, view])

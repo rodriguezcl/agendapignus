@@ -31,7 +31,7 @@ export function alignOperationBaselines(operations, display, server) {
     const affected = touched.some(previous => overlaps(previous, path))
     touched.push(path)
     const entity = path.at(-1)
-    const projection = (path[0] === 'history' && entity?.key === 'id') || path[0] === 'agenda'
+    const projection = (path[0] === 'customers' && entity?.key === 'customerId') || (path[0] === 'history' && entity?.key === 'id') || path[0] === 'agenda'
     if (!projection || affected || !operation.existed) return operation
     const shown = lookup(display, path)
     const stored = lookup(server, path)

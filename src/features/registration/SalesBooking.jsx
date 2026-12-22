@@ -3,7 +3,7 @@ import AlphabeticalSelect from '../../presentation/components/forms/Alphabetical
 import React, { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { requestJson } from '../../infrastructure/http/json-request.mjs'
+import { requestJson, readList } from '../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../presentation/contexts/permissions-context.jsx'
 import { Confirm } from '../../presentation/components/Confirm.jsx'
 import EditorModal from '../../components/ui/EditorModal.jsx'
@@ -54,8 +54,24 @@ export default function SalesBooking({ onSaved, navigationGuardRef }) {
     return () => { if (navigationGuardRef?.current === guard) navigationGuardRef.current = null; window.removeEventListener('beforeunload', beforeUnload) }
   }, [dirty, navigationGuardRef])
   const applyList = data => { setItems(data.items); setSaleAgents(data.saleAgents || []) }
-  const load = () => requestJson(endpoint).then(applyList)
-  useEffect(() => { let live = true; requestJson(endpoint).then(data => { if (live) applyList(data) }).catch(e => { if (live) setError(e.message) }); return () => { live = false } }, [])
+  const listing = useRef(null)
+  const load = async () => {
+    listing.current?.abort()
+    const controller = new AbortController()
+    listing.current = controller
+    try {
+      const data = await readList(endpoint, 'items', { signal: controller.signal })
+      if (!controller.signal.aborted) applyList(data)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if ([401, 403].includes(error.status)) applyList({ items: [] })
+      throw error
+    }
+  }
+  useEffect(() => {
+    load().catch(e => setError(e.message))
+    return () => listing.current?.abort()
+  }, [])
   const update = patch => { version.current++; setDraft(old => ({ ...old, ...patch })); setSlots([]); setChoice(''); setReason(''); setError(''); setNotice('') }
   const cancelLookup = () => { lookupVersion.current++; lookupBusy.current = false; setLocating(false); setLocations([]); locatedKey.current = '' }
   const updateAddress = patch => {

@@ -16,13 +16,15 @@ import {
   editableService,
   serviceIsReferenced
 } from '../../../domain/services/service-catalog.mjs'
+import { saveCatalogRecord } from '../../../infrastructure/repositories/confirmed-catalog-write.mjs'
 import { serviceCatalogRepository } from '../../../infrastructure/repositories/service-catalog-repository.mjs'
 
 export default function ServiceTypes({ services, setServices, setNotice, ask, stateRevision, refreshRemoteState, history = [], teams = [], weekly = {} }) {
-  const { can } = useActionPermissions()
+  const { can, user } = useActionPermissions()
   const canEdit = can('services.edit') || can('services.duration')
   refreshRemoteState = refreshRemoteState || globalThis.__pignusRefreshRemoteState
   const orderedServices = React.useMemo(() => sortServicesAlphabetically(services), [services])
+  const draftId = React.useRef(null)
   const [form, setForm] = useState(blankService)
   const [editing, setEditing] = useState(null)
   const [open, setOpen] = useState(false)
@@ -40,21 +42,23 @@ export default function ServiceTypes({ services, setServices, setNotice, ask, st
     if (editing ? !canEdit : !can('services.create')) return
     let record
     try {
-      record = buildServiceRecord(form, editing)
+      record = buildServiceRecord(form, editing, () => draftId.current)
     } catch (error) {
       setNotice(error.message)
       return
     }
     const previous = editing ? services.find(service => String(service.id) === String(editing)) : null
     ask(editing ? 'Confirmar edición' : 'Confirmar alta', `¿Querés guardar el tipo de servicio ${record.name}?`, async () => {
-      const payload = editing
-        ? await serviceCatalogRepository.update(record, previous, stateRevision)
-        : await serviceCatalogRepository.create(record, stateRevision)
-      if (refreshRemoteState) await refreshRemoteState()
-      else setServices(payload.services || [])
+      const payload = await saveCatalogRecord({
+        collection: 'services', draft: record, previous, actorId: user?.id, refresh: refreshRemoteState,
+        write: () => editing
+          ? serviceCatalogRepository.update(record, previous, stateRevision)
+          : serviceCatalogRepository.create(record, stateRevision)
+      })
+      if (!refreshRemoteState) setServices(payload.services)
       setOpen(false)
       setEditing(null)
-      setNotice('El tipo de servicio fue guardado correctamente.')
+      setNotice(payload.refreshFailed ? 'Tipo de servicio guardado. Actualizá el listado para ver el cambio.' : 'El tipo de servicio fue guardado correctamente.')
     })
   }
 
@@ -81,6 +85,7 @@ export default function ServiceTypes({ services, setServices, setNotice, ask, st
   }
 
   const startCreate = () => {
+    draftId.current = globalThis.crypto?.randomUUID?.() || Date.now()
     setForm(blankService())
     setEditing(null)
     setOpen(true)

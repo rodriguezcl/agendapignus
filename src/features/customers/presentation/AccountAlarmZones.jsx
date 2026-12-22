@@ -197,6 +197,7 @@ export function AccountAlarmZoneNotice({ id, onResolved, onBusyChange }) {
 export function useAccountAlarmZoneNotices(enabled, userKey) {
   const [snapshot, setSnapshot] = useState(null)
   useEffect(() => {
+    setSnapshot(null)
     if (!enabled) return
     const controller = new AbortController()
     let loading = false
@@ -207,7 +208,10 @@ export function useAccountAlarmZoneNotices(enabled, userKey) {
       loading = true
       try {
         const result = await read({ view: 'notifications' }, controller.signal)
-        if (!controller.signal.aborted) setSnapshot({ userKey, items: result.notifications })
+        if (!controller.signal.aborted && Array.isArray(result.notifications) &&
+            result.notifications.every(item => item?.id && typeof item.title === 'string')) {
+          setSnapshot({ userKey, items: result.notifications })
+        }
       } catch (error) {
         if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)
       } finally {

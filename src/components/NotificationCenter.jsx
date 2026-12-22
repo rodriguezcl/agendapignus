@@ -8,7 +8,7 @@ import './notification-center.css'
 import { notificationAppearance, notificationColorStyle } from './notification-appearance.mjs'
 
 /** Active operational notices; opening one never marks its cause as resolved. */
-export default function NotificationCenter({ notifications = [], onSelect, userKey, readySources }) {
+export default function NotificationCenter({ notifications = [], onSelect, userKey, readySources, registrationStale }) {
   const sound = useNotificationSound({ notifications, userKey, readySources })
   const push = useWebPush(userKey)
   const [open, setOpen] = useState(false)
@@ -88,6 +88,7 @@ export default function NotificationCenter({ notifications = [], onSelect, userK
           <button type="button" className="notification-close" aria-label="Cerrar notificaciones" title="Cerrá el panel de notificaciones de la campana." onClick={() => close(true)}><Icon name="close" size={18} /></button>
         </div>
       </header>
+      {registrationStale && <p className="notification-sound-message" role="status">No se pudieron actualizar los avisos de Formularios.</p>}
       {sound.message && <p className="notification-sound-message" role="status">{sound.message}</p>}
       {pushMessage && <p className="notification-sound-message" role="status">{pushMessage}</p>}
       <div className="notification-list">
