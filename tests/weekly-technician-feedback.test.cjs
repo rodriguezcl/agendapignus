@@ -140,7 +140,8 @@ test('Saturday selection retains exactly one technician', async () => {
 test('picker exposes pending state while allowing its selection to keep changing', () => {
   const header = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/features/agenda/presentation/WeeklyTeamHeader.jsx'), 'utf8')
   assert.match(header, /aria-busy=\{Boolean\(memberSelection\)\}/)
-  assert.match(header, /type="checkbox" checked=\{checked\} disabled=\{!checked && Boolean\(restriction\)\}/)
+  assert.match(header, /type=\{saturday \? 'radio' : 'checkbox'\}/)
+  assert.match(header, /checked=\{checked\} disabled=\{!checked && Boolean\(restriction\)\}/)
   assert.match(header, /role="status" aria-live="polite">.*Guardando selección/)
 })
 

@@ -53,19 +53,32 @@ function adminInboxProjection(normalized) {
 }
 const adminQueries = [adminInboxProjection(false), adminInboxProjection(true)]
 
+// Evaluate only the active directory in the same snapshot as its revision.
+// Direct form reads still use the narrower linked-visit lookup below.
+const selectedInbox = `WITH selector AS (
+  SELECT b.source_revision, c.active_revision, c.active_model
+  FROM normalized_shadow.import_batch b LEFT JOIN normalized_shadow.storage_control c ON c.id=1 WHERE b.id=1
+) SELECT active_model, active_revision, source_revision,
+  CASE WHEN active_model='normalized' THEN (SELECT row_to_json(d) FROM (${adminQueries[1]}) d)
+       WHEN active_model='legacy' THEN (SELECT row_to_json(d) FROM (${adminQueries[0]}) d)
+  END AS inbox FROM selector`
+
 async function readRegistrationState(tx, user, form, inbox = false) {
   // Technician visibility also depends on the daily agenda and vehicle controls.
   if (roleCode(user) === 'technician' || storageMode() === 'shadow-read') return readApplicationState(tx)
+  const adminInbox = !form && inbox && roleCode(user)==='administrator' && readScope(user)==='all' && readScope(user,'customers')==='all'
+  let inboxState
   let normalized = false
   if (storageMode() === 'persistent') {
     const [catalog] = await tx.unsafe("SELECT to_regclass('normalized_shadow.import_batch') IS NOT NULL AND to_regclass('normalized_shadow.storage_control') IS NOT NULL AS ready")
     if (catalog.ready) {
-      const [control] = await tx.unsafe(`SELECT b.source_revision, c.active_revision, c.active_model
+      const [control] = await tx.unsafe(adminInbox ? selectedInbox : `SELECT b.source_revision, c.active_revision, c.active_model
         FROM normalized_shadow.import_batch b LEFT JOIN normalized_shadow.storage_control c ON c.id=1 WHERE b.id=1`)
       if (control && (!control.active_model || (control.active_model === 'normalized' && Number(control.active_revision) !== Number(control.source_revision)))) {
         throw new Error('La revisión de los formularios no coincide con la revisión activa.')
       }
       normalized = control?.active_model === 'normalized'
+      inboxState = control?.inbox
     }
   }
   if (form) {
@@ -83,8 +96,8 @@ async function readRegistrationState(tx, user, form, inbox = false) {
       ORDER BY ${order}`, [form.service_id, form.id])
     return { history: history.map(row => row.record) }
   }
-  if (inbox && roleCode(user)==='administrator' && readScope(user)==='all' && readScope(user,'customers')==='all') {
-    const [state] = await tx.unsafe(adminQueries[Number(normalized)])
+  if (adminInbox) {
+    const state = inboxState || (await tx.unsafe(adminQueries[Number(normalized)]))[0]
     return { history: state.history || [], customers: (state.accounts || []).map(([customerId,account]) => ({ customerId, account })) }
   }
   const [state] = await tx.unsafe(queries[Number(normalized)])

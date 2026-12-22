@@ -7,7 +7,8 @@ async function budgetRequest({ connection, kind, user, state, method, route, inp
   assertBudgetAccess(user, typeof state === 'function' ? undefined : state)
   if (!stores.has(connection)) stores.set(connection, createBudgetStore(connection, kind))
   const store = stores.get(connection)
-  await store.ensure()
+  const listing = method === 'GET' && route === '/budgets' && query.id == null
+  if (!listing) await store.ensure()
   if (method === 'GET' && route === '/budgets/pending') {
     const [requests, completed] = await Promise.all([store.pending(user), store.completedNotices(user)])
     return { body: { requests, completed } }
@@ -28,7 +29,7 @@ async function budgetRequest({ connection, kind, user, state, method, route, inp
     return { body: { request: await store.create(user, directory, input, id => storeFor(connection, kind).budgetSource(user, id)) } }
   }
   const page = query.paged === '1' ? query : null
-  const [directory, rows] = await Promise.all([loadDirectory(), store.list(user, page)])
+  const [directory, rows] = await Promise.all([loadDirectory(), store.ensure().then(() => store.list(user, page))])
   assertBudgetAccess(user, directory)
   const result = page ? { requests: rows.slice(0, 50), more: rows.length > 50 } : { requests: rows }
   return { body: {

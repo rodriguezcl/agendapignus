@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState } from 'react'
+import React, { createContext, useContext, useId, useState } from 'react'
+import { isSaturday } from '../application/agenda-model.mjs'
 import Icon from '../../../components/ui/Icon.jsx'
 import { guardAssignmentRestriction } from '../../../domain/agenda/annual-guards.mjs'
 import { weeklyTeamInteractionKey } from '../../../presentation/pending-interaction.mjs'
@@ -9,17 +10,21 @@ export const WeeklyTeamSelectionContext = createContext(null)
 
 function TechnicianPicker({ team, day, label, memberSelection, technicians, onToggle }) {
   const [filter, setFilter] = useState('')
+  const saturday = isSaturday(day)
+  const group = useId()
   const selected = new Set((team.memberIds || []).map(String))
   const query = filter.toLowerCase()
   return <div className="tech-popover weekly-tech-popover" aria-busy={Boolean(memberSelection)}>
     <div className="weekly-tech-popover-title"><div><strong>Asignar técnicos</strong><small>{label}</small></div><span>{selected.size} seleccionados</span></div>
+    {saturday && <small id={group}>La guardia del sábado requiere un solo técnico. Para cambiarlo, elegí otro nombre.</small>}
     <input autoFocus placeholder="Buscar técnico..." value={filter} onChange={event => setFilter(event.target.value)} />
     <div className="tech-list">
       {technicians.filter(tech => tech.name.toLowerCase().includes(query)).map(tech => {
         const restriction = guardAssignmentRestriction(tech, day, team)
         const checked = selected.has(String(tech.id))
         return <label key={tech.id} title={restriction || tech.name}>
-          <input type="checkbox" checked={checked} disabled={!checked && Boolean(restriction)} onChange={() => onToggle(tech)} />
+          <input type={saturday ? 'radio' : 'checkbox'} name={saturday ? group : undefined}
+            aria-describedby={saturday ? group : undefined} checked={checked} disabled={!checked && Boolean(restriction)} onChange={() => onToggle(tech)} />
           <span>{tech.name}{restriction && <small>{restriction}</small>}</span>
         </label>
       })}

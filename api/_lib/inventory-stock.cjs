@@ -40,29 +40,39 @@ function sqliteServices(db, ids) {
 async function readStockServiceRecords(connection, pg, ids) {
   if (!ids.length) return []
   if (!pg) return sqliteServices(connection, ids)
-  const selected = ' IN (SELECT jsonb_array_elements_text($1::text::jsonb))'
+  return (await postgresCoverage(connection, ids)).rows
+}
+
+// Without explicit IDs, always use allocations and services from the same
+// snapshot. The initial stock-only read is discarded when it has allocations.
+async function postgresCoverage(connection, ids) {
+  const prefix = ids ? '' : 'stock AS MATERIALIZED (' + sqlStock + ')'
+  const stock = ids ? '' : '(SELECT row_to_json(s) FROM stock s) AS inventory, '
+  const selected = ids ? ' IN (SELECT jsonb_array_elements_text($1::text::jsonb))'
+    : " IN (SELECT a.value->>'serviceId' FROM stock CROSS JOIN jsonb_array_elements(stock.allocations) a)"
   function records(tableName, key, data) {
     const fields = ["'id', " + key, ...stockKeys.map(field => "'" + field + "', " + data + "->'" + field + "'")]
     return '(SELECT coalesce(jsonb_agg(jsonb_build_object(' + fields.join(', ') + ")), '[]'::jsonb) FROM " + tableName + ' WHERE ' + key + selected + ')'
   }
   const legacy = records('pignus_work_history', 'id', 'data')
-  const args = [JSON.stringify(ids)]
+  const args = ids ? [JSON.stringify(ids)] : []
   const { storageMode } = require('./storage-router.cjs')
   if (storageMode() === 'persistent') {
     const [tables] = await connection.unsafe("SELECT to_regclass('normalized_shadow.import_batch') IS NOT NULL AND to_regclass('normalized_shadow.storage_control') IS NOT NULL AS prepared")
     if (tables.prepared) {
       const normalized = records('normalized_shadow.history_evidence', 'job_id', 'original_payload')
       // Select the authoritative records and validate their revision in the same snapshot.
-      const [result] = await connection.unsafe("WITH selection AS (SELECT (SELECT source_revision FROM normalized_shadow.import_batch WHERE id=1) AS source_revision," +
+      const [result] = await connection.unsafe("WITH " + (prefix ? prefix + ", " : "") + "selection AS (SELECT (SELECT source_revision FROM normalized_shadow.import_batch WHERE id=1) AS source_revision," +
         " (SELECT active_model FROM normalized_shadow.storage_control WHERE id=1) AS model, (SELECT active_revision FROM normalized_shadow.storage_control WHERE id=1) AS revision)" +
-        " SELECT model, revision, source_revision, CASE WHEN source_revision IS NOT NULL AND model='normalized' THEN " + normalized + ' ELSE ' + legacy + ' END AS rows FROM selection', args)
+        " SELECT " + stock + "model, revision, source_revision, CASE WHEN source_revision IS NOT NULL AND model='normalized' THEN " + normalized + ' ELSE ' + legacy + ' END AS rows FROM selection', args)
       if (result.source_revision != null && (!result.model || result.model === 'normalized' && Number(result.revision) !== Number(result.source_revision))) {
         domain.fail('La revisión de Agenda cambió. Actualizá la consulta de stock.', 409)
       }
-      return result.rows
+      return result
     }
   }
-  return (await connection.unsafe('SELECT ' + legacy + ' AS rows', args))[0].rows
+  const query = (prefix ? 'WITH ' + prefix : '') + ' SELECT ' + stock + legacy + ' AS rows'
+  return (await connection.unsafe(query, args))[0]
 }
 function summarize(store, records, at) {
   if (store.allocations.length) domain.reconcile(store, { records: new Map(records.map(r => [String(r.id), r])) }, at)
@@ -102,10 +112,7 @@ async function inventoryStockView(connection, pg, at) {
   // Only a committed reservation / handover needs a second source. Refresh
   // both reads together so that a concurrent cancellation or transfer cannot
   // combine different versions of a service and its outstanding allocation.
-  return connection.begin(async tx => {
-    await tx.unsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-    const current = snapshot((await tx.unsafe(sqlStock))[0])
-    return summarize(current, await readStockServiceRecords(tx, true, ids(current)), at)
-  })
+  const result = await postgresCoverage(connection)
+  return summarize(snapshot(result.inventory), result.rows, at)
 }
 module.exports = { inventoryStockView, readStockServiceRecords }

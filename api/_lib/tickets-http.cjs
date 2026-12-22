@@ -24,6 +24,17 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
       return { body: await store.query(user, projection, { ...query, mode, search: query.search || query.q || '' }, calendar) }
     }
   }
+  // Metadata doesn't need the full history when the projection confirms
+  // that there are no legacy tickets waiting for migration.
+  if (route === '/tickets/config' && method === 'GET' && query.includeMailStatus === 'false' &&
+      kind === 'sql' && typeof state === 'function' && require('./permission-catalog.cjs').roleCode(user) === 'administrator') {
+    await store.ensure()
+    const directory = await require('./ticket-list-state.cjs').readTicketListState(connection, user)
+    if (directory) {
+      const calendar = require('./ticket-business-clock.cjs').calendarForWeekly(directory.agenda.weekly)
+      return { body: await store.query(user, directory, { mode: 'metadata', includeMailStatus: 'false' }, calendar) }
+    }
+  }
   if (typeof state === 'function' && !(route === '/tickets/mail' && method === 'GET')) state = await state()
   if (route === '/tickets/mail') {
     const service = require('./ticket-mail-service.cjs').createMailService({ [kind]: connection, ticketStore: store })

@@ -79,6 +79,7 @@ async function persistStateCollections(transaction, current, next, nextRevision,
     mode: 'controlled',
     prepared,
     membershipDay: policyOptions?.membershipDay,
+    serviceCreation: policyOptions?.serviceCreation,
     writeLegacy: async (sql, state, previous) => {
       const saved = await replaceCollections(sql, state, previous, { ...policyOptions, writeMembershipRevision: policyOptions?.staffingOnly })
       if (!saved?.revisionWritten) await sql`update pignus_preferences set value = ${String(state.revision)}, updated_at = now() where key = 'state_revision'`
@@ -540,7 +541,7 @@ async function handleSaveState(req, res, sql, user) {
       const verifyRevision = async () => {
         // Check the queue schema in the same round trip as the revision lock.
         // No readiness decision is reused outside this transaction.
-        const revisionRows = staffingOnly ? await transaction`
+        const revisionRows = staffingOnly || receipt ? await transaction`
           with locked as (select value from pignus_preferences where key = 'state_revision' for update),
           ready as (
             select t.oid from pg_class t
@@ -558,7 +559,7 @@ async function handleSaveState(req, res, sql, user) {
           from locked` : await transaction`select value from pignus_preferences where key = 'state_revision' for update`
         timing.mark('lock_wait')
         assertPreparedRevision(currentRevision, Number(revisionRows[0]?.value || 0))
-        if (staffingOnly) return revisionRows[0]
+        if (staffingOnly || receipt) return revisionRows[0]
       }
       if (receipt) {
         const [stored] = await transaction`select value from pignus_preferences where key = ${receipt.key}`
@@ -638,7 +639,7 @@ async function handleSaveState(req, res, sql, user) {
       }
       timing.mark('prepare_projection')
       const queueSchema = await verifyRevision()
-      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly, queueSchema })
+      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, serviceCreation: Boolean(receipt), unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly, queueSchema })
       if (receipt) await setAuxiliaryPreference(transaction, receipt.key, receipt.digest, { shadowPrepared: persisted.shadowWritten })
       timing.mark('persist')
       if (current.customers !== next.customers && JSON.stringify(current.customers) !== JSON.stringify(next.customers)) await setAuxiliaryPreference(transaction, CUSTOMER_IMPORT_BACKUP_KEY, null)
@@ -1551,6 +1552,7 @@ module.exports = async function handler(req, res) {
         }
         const { inventoryRequest } = require('./_lib/inventory.cjs')
         const result = await inventoryRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
+          readBalances: () => require('./_lib/module-read-state.cjs').readBalanceSnapshot(sql, session.user),
           readState: (tx = sql) => req.method === 'GET' && query.get('view') === 'balances' && !query.get('installedFor')
             ? readModuleState(tx, 'balances', session.user, () => saveSnapshots.read(tx))
             : saveSnapshots.read(tx), readNoticeState, serviceId: query.get('service') || undefined,

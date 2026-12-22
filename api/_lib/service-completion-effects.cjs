@@ -24,7 +24,7 @@ async function syncServiceEffects(ticketStore, previous, next, options, kind) {
     await email.reconcile(next, now, inbox && (inbox.email || []))
     return
   }
-  await email.enqueue(previous, next, options.now)
+  await email.enqueue(previous, next, options.now, options.queueSchema)
   await require('./native-registration.cjs').autoCreate(previous, next, options.connection, kind)
 }
 module.exports={syncServiceEffects}

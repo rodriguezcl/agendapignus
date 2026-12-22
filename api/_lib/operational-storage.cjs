@@ -104,6 +104,17 @@ async function deleteServicePhoto(sql, recordId) {
 }
 
 async function setAuxiliaryPreference(sql, key, value, { shadowPrepared } = {}) {
+  // Creation receipts must be recorded atomically in both stores before
+  // releasing the revision lock. Bind the digest only once.
+  if (shadowPrepared && value != null && key.startsWith('service_creation:')) {
+    await queryRows(sql, `with receipt as (
+      insert into pignus_preferences (key,value,updated_at) values ($1,$2,now())
+      on conflict (key) do update set value=excluded.value, updated_at=now() returning key,value
+    ) insert into normalized_shadow.legacy_preference_evidence (preference_key,preference_value,updated_at)
+      select key,value,now() from receipt
+      on conflict (preference_key) do update set preference_value=excluded.preference_value, updated_at=now()`, [key, value])
+    return
+  }
   if (value == null) await queryRows(sql, 'delete from pignus_preferences where key = $1', [key])
   else await queryRows(sql, `insert into pignus_preferences (key, value, updated_at) values ($1,$2,now())
     on conflict (key) do update set value=excluded.value, updated_at=now()`, [key, value])

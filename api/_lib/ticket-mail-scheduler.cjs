@@ -36,8 +36,10 @@ async function schedulerStatus({ sql, now = Date.now } = {}) {
       to_regclass('cron.job_run_details') IS NOT NULL AS runs`)
     if (!available?.cron || !available.schedule || !available.responses) return result
 
-    const [job] = await sql.unsafe('SELECT jobid,active,schedule FROM cron.job WHERE jobname=$1 LIMIT 1', [JOB_NAME])
-    const [attempt] = await sql.unsafe('SELECT request_id,requested_at FROM agentec_private.ticket_mail_schedule WHERE id=true')
+    const [[job], [attempt]] = await Promise.all([
+      sql.unsafe('SELECT jobid,active,schedule FROM cron.job WHERE jobname=$1 LIMIT 1', [JOB_NAME]),
+      sql.unsafe('SELECT request_id,requested_at FROM agentec_private.ticket_mail_schedule WHERE id=true')
+    ])
     if (!job || !attempt) return result
     result.configured = true
     result.active = job.active === true

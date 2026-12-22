@@ -130,7 +130,9 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   const [{ pendingMaterialRows }, { createTaskHistoryIndex }, state] = await Promise.all([
     import('../../src/features/agenda/application/pending-materials.mjs'),
     import('../../src/features/agenda/application/agenda-model.mjs'),
-    noticeOnly ? readNoticeState() : readState()
+    noticeOnly || (pg && method === 'GET' && !focused && permissions.roleCode(user) === 'administrator' &&
+      permissions.readScope(user, 'services') === 'all' && permissions.readScope(user, 'customers') === 'all' &&
+      require('./storage-router.cjs').storageMode() !== 'shadow-read') ? readNoticeState() : readState()
   ])
   const history = state.history || []
   const index = createTaskHistoryIndex(history)

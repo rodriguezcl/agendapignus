@@ -33,7 +33,8 @@ function createExperienceStore({sql,db,env=process.env}) {
     END $$`)
   }
   return {ensure,query,
-    async enqueue(previous,next,now=new Date().toISOString()) {
+    async enqueue(previous,next,now=new Date().toISOString(),queueSchema) {
+      let emailReady = sql && queueSchema?.email
       // Same transaction as the service save; a rollback also removes its WhatsApp.
       const whatsapp=require('./appointment-whatsapp.cjs')
       const whatsappStore=whatsapp.createStore({sql,db,env})
@@ -45,7 +46,8 @@ function createExperienceStore({sql,db,env=process.env}) {
         // Keep the original channel on retries. New jobs prefer a configured
         // WhatsApp destination, using email when no phone is available.
         await whatsappStore.ensure()
-        await ensure()
+        if (!emailReady) await ensure()
+        emailReady = true
         existing=await this.list()
         const previousWhatsApp=await whatsappStore.list()
         for(const item of multiDay) {
@@ -60,7 +62,7 @@ function createExperienceStore({sql,db,env=process.env}) {
       const registrations=require('./registration-confirmation.cjs').confirmations(previous,next)
       // Preserve receipts already queued by the previous ticket workflow.
       const tickets=registrations.length ? (await query('SELECT data FROM pignus_tickets WHERE data LIKE ?', ['%"receiptSentAt"%'])).map(row=>JSON.parse(row.data)) : []
-      await ensure()
+      if (!emailReady) await ensure()
       existing??=await this.list()
       const cancelled=delivery.cancellations(previous,next,existing,now,'email')
       const items=[...require('./appointment-confirmation.cjs').confirmations(previous,next),...invitations.filter(item=>!whatsappOwned.has(item.journeyId)),...registrations.filter(item=>!tickets.some(ticket=>ticket.registrationForm?.receiptSentAt && (item.serviceIds.includes(String(ticket.registrationForm.serviceId)) || (ticket.serviceIds||[]).some(id=>item.serviceIds.includes(String(id)))))),...cancelled.map(item=>item.payload)]
@@ -80,10 +82,10 @@ function createExperienceStore({sql,db,env=process.env}) {
         if(item.journeyId) await query(`UPDATE ${TABLE} SET service_id=?,customer_id=?,status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND status='cancelled'`,[item.serviceId,item.customerId,planned.status,JSON.stringify(planned.payload),now,planned.nextAt,item.id])
         await query(`INSERT INTO ${TABLE} (id,service_id,customer_id,status,payload,created_at,updated_at,next_attempt_at,history) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,[item.id,item.serviceId,item.customerId,planned.status,JSON.stringify(planned.payload),now,now,planned.nextAt,JSON.stringify([{at:now,action:planned.status==='skipped'?'skipped':'created'}])])
       }
-      await this.reconcile(next,now)
+      await this.reconcile(next,now,items.length ? undefined : existing)
     },
     async reconcile(state,at,snapshot) {
-      await delivery.reconcile({rows:snapshot ? snapshot.map(parse) : await this.list(),state,at,channel:'email',save:async(row,planned)=>{
+      await delivery.reconcile({rows:snapshot ? snapshot.map(row => typeof row.payload === 'string' ? parse(row) : row) : await this.list(),state,at,channel:'email',save:async(row,planned)=>{
         await query(`UPDATE ${TABLE} SET status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND status IN ('queued','retry','needs_email','skipped','needs_action')`,[planned.status,JSON.stringify(planned.payload),at,planned.nextAt,row.id])
       }})
     },

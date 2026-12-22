@@ -112,6 +112,11 @@ test('production PATCH handler commits compact responses, idempotent retries and
     assert.equal(committed.history.filter(item => item.id === record.id).length, 1)
     assert.notDeepEqual(committed.history.find(item => item.id === record.id), record, 'the server normalizes the new service before writing')
     const auditCount = async () => Number((await pg.query('select count(*) as n from pignus_audit_log')).rows[0].n)
+    const receipts = await pg.query(`select p.value, e.preference_value from pignus_preferences p
+      left join normalized_shadow.legacy_preference_evidence e on e.preference_key=p.key
+      where p.key like 'service_creation:%'`)
+    assert.equal(receipts.rows.length, 1)
+    assert.equal(receipts.rows[0].preference_value, receipts.rows[0].value)
     const initialAuditCount = await auditCount()
     // A stale client can repeat the same request after the original server exited.
     compiled._compile(fs.readFileSync(filename, 'utf8') + '\nmodule.exports.testSave = handleSaveState;', filename)

@@ -28,19 +28,23 @@ function createMailService({ sql, db, ticketStore, env = process.env, runMail, t
   const mailStore = sql ? stores.postgresTicketMailStore(sql) : stores.sqliteTicketMailStore(db)
   const worker = runMail || require('./ticket-mail-worker.cjs').runTicketMail
 
-  async function snapshot() {
-    const [{ settings: result, mailboxKey, credentialsError }, scheduler] = await Promise.all([
-      channel.readStatusSettings(),
-      require('./ticket-mail-scheduler.cjs').schedulerStatus({ sql })
-    ])
+  async function mailboxStatus() {
+    const { settings: result, mailboxKey, credentialsError } = await channel.readStatusSettings()
     try {
       if (credentialsError) throw new Error('Credenciales no disponibles')
       result.status = await mailStore.status(mailboxKey)
     } catch {
       result.status = { lastError: { message: 'Revisá las credenciales guardadas del correo.' } }
     }
-    result.scheduler = scheduler
     return result
+  }
+
+  async function snapshot() {
+    const [result, scheduler] = await Promise.all([
+      mailboxStatus(),
+      require('./ticket-mail-scheduler.cjs').schedulerStatus({ sql })
+    ])
+    return { ...result, scheduler }
   }
 
   async function exclusive(operation) {

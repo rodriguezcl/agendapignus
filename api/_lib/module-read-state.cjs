@@ -56,6 +56,11 @@ async function readModuleState(sql, view, user, fallback, customerId) {
   if (!snapshot) [snapshot] = await sql.unsafe('select ' + projection(view,false,focused), params)
   const employees = snapshot.employees || []
   if (view === 'cctv') return { employees, customers: snapshot.customers || [] }
+  return directory(snapshot)
+}
+
+function directory(snapshot) {
+  const employees = snapshot.employees || []
   let vehicles = snapshot.vehicles
   if (typeof vehicles === 'string') {
     try { vehicles = JSON.parse(vehicles) } catch { vehicles = [] }
@@ -63,4 +68,25 @@ async function readModuleState(sql, view, user, fallback, customerId) {
   return { employees, roles: snapshot.roles || [], vehicles: Array.isArray(vehicles) ? vehicles : [], history: snapshot.history || [] }
 }
 
-module.exports = { readModuleState }
+// Inventory, product metadata and the directory must come from one committed
+// snapshot. Leave restricted roles and comparison mode on the regular path.
+async function readBalanceSnapshot(sql, user) {
+  const mode = storageMode()
+  if (mode === 'shadow-read' || permissions.roleCode(user) !== 'administrator') return null
+  const [catalog] = await sql.unsafe(`select to_regclass('normalized_shadow.import_batch') as batch,
+    to_regclass('normalized_shadow.storage_control') as control, to_regclass('pignus_product_overrides') as products`)
+  const shadow = mode === 'persistent' && catalog.batch && catalog.control
+  const products = catalog.products ? '(select json_agg(data order by id) from pignus_product_overrides)' : 'NULL'
+  const [row] = await sql.unsafe(`select (select data from pignus_inventory_state where id=1) as inventory,
+    ${products} as products, ${shadow ? 'b.source_revision,c.active_revision,c.active_model,' : ''}
+    ${projection('balances', Boolean(shadow))}
+    ${shadow ? "from normalized_shadow.import_batch b join normalized_shadow.storage_control c on c.id=1 where b.id=1 and c.active_model='normalized'" : ''}`)
+  if (!row || (shadow && (row.source_revision == null || row.active_revision == null ||
+      String(row.source_revision) !== String(row.active_revision)))) return null
+  return {
+    state: directory(row), overrides: (row.products || []).map(value => JSON.parse(value)),
+    rows: row.inventory == null ? [] : [{ data: row.inventory }]
+  }
+}
+
+module.exports = { readModuleState, readBalanceSnapshot }

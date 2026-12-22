@@ -41,12 +41,9 @@ function createBudgetStore(connection, kind) {
   async function ensure() {
     if (pg) return ensureCommittedSchema(connection, 'budgets-v2', async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-budgets-schema-v1'))")
-      for (const statement of SCHEMA) await tx.unsafe(statement.replace('pdf_content BLOB', 'pdf_content BYTEA'))
-      for (const table of ['pignus_budget_requests', 'pignus_budget_assignees', 'pignus_budget_seen']) {
-        await tx.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)
-        await tx.unsafe(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`)
-        await tx.unsafe(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${table} FROM anon; END IF; IF EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${table} FROM authenticated; END IF; END $$`)
-      }
+      await require('./schema-readiness.cjs').initializeProtectedTables(tx,
+        SCHEMA.map(statement => statement.replace('pdf_content BLOB', 'pdf_content BYTEA')),
+        ['pignus_budget_requests', 'pignus_budget_assignees', 'pignus_budget_seen'])
     })
     if (!ready) {
       connection.exec('BEGIN IMMEDIATE')

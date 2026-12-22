@@ -154,7 +154,7 @@ function output(store, ctx, catalog, movements, serviceId) {
     kits, receipts: canManage ? store.receipts : [], candidates: { people: canManage ? [...people.values()] : [], vehicles: canManage ? [...vehicles.values()] : [] }, services, products }
 }
 
-async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, readInventory, input, serviceId, installedFor, installedId, view, beforeAt, beforeId, notice = false, now = new Date() }) {
+async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, readInventory, readBalances, input, serviceId, installedFor, installedId, view, beforeAt, beforeId, notice = false, now = new Date() }) {
   const pg = kind === 'sql'
   const canManage = user && domain.admin(user)
   if (!user?.id || !domain.eligible(user) || user.roleCode === 'inactive' || user.status === 'Inactivo') {
@@ -252,6 +252,16 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
       throw error
     }
   }
+  const balances = ({ state, overrides, rows }) => {
+    const ctx = currentContext(state)
+    const catalog = productMap(overrides)
+    const { store } = apply(ctx, rows, [], catalog, [])
+    return output(store, ctx, catalog, [], serviceId)
+  }
+  if (method === 'GET' && skipLedger && readBalances) {
+    const snapshot = await readBalances()
+    if (snapshot) return balances(snapshot)
+  }
   return connection.begin(async tx => {
     if (method === 'POST') await tx.unsafe(lock)
     else await tx.unsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
@@ -260,10 +270,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
       const [state, overrides, rows] = await Promise.all([
         readState(tx), require('./product-store.cjs').postgresProductOverrides(tx), tx.unsafe(selectState)
       ])
-      const ctx = currentContext(state)
-      const catalog = productMap(overrides)
-      const { store } = apply(ctx, rows, [], catalog, [])
-      return output(store, ctx, catalog, [], serviceId)
+      return balances({ state, overrides, rows })
     }
     const ctx = currentContext(await readState(tx))
     const commands = method === 'POST' ? await tx.unsafe(sqlParameters(checkCommand), [actor, input.commandId]) : []
