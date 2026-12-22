@@ -732,7 +732,8 @@ function createTicketStore({ sql, db }) {
         data::jsonb->>'registrationForm' AS form FROM pignus_tickets WHERE status<>'Fusionado'`)
       const ids=candidates.filter(t=>t.form||registration.detectRegistrationForm(t.title,t.description)).map(t=>t.id)
       if(!ids.length)return []
-      rows=await q("SELECT data FROM pignus_tickets WHERE id IN (SELECT jsonb_array_elements_text(?::jsonb)) AND status<>'Fusionado' ORDER BY updated_at DESC",[JSON.stringify(ids)])
+      // Bind the pre-encoded array as text so postgres.js does not JSON-encode it again.
+      rows=await q("SELECT data FROM pignus_tickets WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) AND status<>'Fusionado' ORDER BY updated_at DESC",[JSON.stringify(ids)])
     } else rows=await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
     return rows.map(parse)
       .filter(item=>item.status!=='Fusionado' && d.visible(item,user,state,config))

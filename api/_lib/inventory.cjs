@@ -96,7 +96,8 @@ async function installationHistory({ connection, pg, readState, installedFor, in
   } else {
     for (const r of records.values()) if (String(r.customerId || '') === installedId) ids.add(String(r.id))
   }
-  const member = pg ? 'SELECT jsonb_array_elements_text(?::jsonb)' : 'SELECT value FROM json_each(?)'
+  // Bind the pre-encoded array as text so postgres.js does not JSON-encode it again.
+  const member = pg ? 'SELECT jsonb_array_elements_text(?::text::jsonb)' : 'SELECT value FROM json_each(?)'
   let where = valueOf(pg, 'serviceId') + ' IN (' + member + ')'
   const args = [JSON.stringify([...ids])]
   if (installedFor === 'customer') { where += ' OR ' + valueOf(pg, 'customerId') + '=?'; args.push(installedId) }
