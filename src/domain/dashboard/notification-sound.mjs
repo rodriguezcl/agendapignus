@@ -29,6 +29,8 @@ export function createNotificationSoundTracker() {
           if (initialized.has(source) && !seen.has(identity)) arrivals++
           seen.add(identity)
         }
+        // Reading the last event restores the open-ticket reminder silently.
+        if (notice.target?.type === 'ticket' && notice.target.ticketId) seen.add(source + ':ticket:' + notice.target.ticketId)
       }
       initialized.add(source)
     }

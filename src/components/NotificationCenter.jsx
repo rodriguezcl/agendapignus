@@ -35,7 +35,7 @@ export default function NotificationCenter({ notifications = [], onSelect, userK
     if (pushRequest.userId !== String(userKey)) {
       setPushMessage('Este aviso pertenece a otra cuenta. Ingresá con la cuenta que lo recibió.'); setOpen(true); setPushRequest(null); clearPendingPush(); return
     }
-    const notice = notifications.find(item => item.id === pushRequest.noticeId)
+    const notice = notifications.find(item => item.id === pushRequest.noticeId || item.soundKeys?.includes(pushRequest.noticeId))
     if (notice) { setPushRequest(null); clearPendingPush(); onSelect?.(notice); return }
     if (!pushRequest.noticeId) { setOpen(true); setPushRequest(null); clearPendingPush(); return }
     setOpen(true)
@@ -96,7 +96,8 @@ export default function NotificationCenter({ notifications = [], onSelect, userK
           const appearance = notificationAppearance(notification)
           return <button type="button" key={notification.id} className="notification-item" data-category={appearance.category} style={notificationColorStyle(appearance)} data-tone={notification.tone || 'info'} title={`${appearance.label} · Abrir: ${notification.title}`} onClick={() => activate(notification)}>
           <span className="notification-marker" aria-hidden="true"><Icon name={appearance.icon} size={18} /></span>
-          <span className="notification-copy"><strong>{notification.title}</strong><span>{notification.detail}</span></span>
+          <span className="notification-copy"><strong>{notification.title}</strong><span>{notification.detail}</span>
+            {notification.target?.type === 'ticket' && notification.reasons?.length > 1 && <span>También pendiente · {notification.reasons.slice(1).join(' · ')}</span>}</span>
         </button>}) : <div className="notification-empty"><Icon name="check" size={24} /><strong>No hay avisos activos</strong><p>Acá aparecerán los avisos que requieran seguimiento.</p></div>}
       </div>
       <footer className="notification-footer"><WebPushControls push={push} /><small>{readySources?.technicianAgenda ? 'Las novedades de Tickets y los cambios en tu agenda de hoy se marcan como leídos al abrirlos.' : 'Las novedades de Tickets se marcan como leídas al abrir el caso.'} Los demás pendientes se mantienen hasta su resolución.</small></footer>

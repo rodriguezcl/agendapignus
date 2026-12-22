@@ -169,3 +169,6 @@ body.dark .tickets-create-form, [data-theme="dark"] .tickets-create-form { --tic
   background: color-mix(in srgb, var(--ticket-author-color) 17%, var(--ap-surface, #fff));
   color: var(--ap-text, #25374b);
 }
+
+.tickets-quoted { margin-top: 8px; }
+.tickets-quoted > summary { cursor: pointer; font-weight: 600; }

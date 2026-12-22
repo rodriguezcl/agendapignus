@@ -75,7 +75,8 @@ for(const engine of ['sqlite','postgres']) test(`Tickets ${engine}: lecturas agr
     const reader={id:'reader',roleCode:'custom',permissions:{__catalogV2:true,'tickets.view':true,'tickets.scope.all':true,'notifications.tickets':true}}
     env.statements.length=0
     const notices=(await env.store.query(reader,state,{mode:'notifications'})).notifications
-    assert.equal(notices.length,50)
+    assert.equal(notices.length,2)
+    assert.equal(new Set(notices.flatMap(n=>n.soundKeys)).size,50)
     assert.equal(env.statements.filter(sql=>sql.startsWith('SELECT data FROM pignus_tickets WHERE id IN')).length,1)
     assert.equal(env.statements.filter(sql=>sql.startsWith('SELECT data FROM pignus_tickets WHERE id=')).length,0)
     reader.permissions['tickets.scope.all']=false

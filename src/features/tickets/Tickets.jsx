@@ -1,3 +1,4 @@
+import { conversationItems } from './ticket-conversation.mjs'
 import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import { ticketAuthorColors } from './ticket-author-colors.mjs'
 import RegistrationFormPanel from './RegistrationFormPanel.jsx'
@@ -232,7 +233,7 @@ function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBu
         setArea(detail.areaId || '')
         setClassification({ categoryId: detail.categoryId, subcategoryId: detail.subcategoryId || '', priority: detail.priority })
         setError('')
-        post({ action: 'markNotificationsRead', id: detail.id, commandId: newCommandId() })
+        post({ action: 'markNotificationsRead', id: detail.id, version: detail.version, commandId: newCommandId() })
           .then(() => window.dispatchEvent(new CustomEvent('tickets-changed', { detail: { action: 'markNotificationsRead' } }))).catch(() => {})
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure.message)
@@ -295,7 +296,7 @@ function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBu
   const modeOptions = [can('tickets.comment') && ['comment', 'Agregar observación'], can('tickets.reply') && ['reply', 'Responder al cliente'], can('tickets.assign') && ['assign', 'Asignar responsable'], can('tickets.classify') && ['classify', 'Clasificar / priorizar'], can('tickets.classify') && ['linkCustomer', 'Vincular cuenta de abonado o cliente'], can('tickets.linkService') && ['linkService', 'Vincular servicio existente'], can('tickets.assign') && ticket?.status !== 'Resuelto' && ['wait', 'Poner en espera'], can('tickets.assign') && ticket?.status === 'En espera' && ['resume', 'Retomar gestión'], can('tickets.resolve') && ticket?.status !== 'Resuelto' && ['resolve', 'Resolver y cerrar'], can('tickets.resolve') && ticket?.status !== 'Resuelto' && ['spam', 'Cerrar como spam'], can('tickets.reopen') && ticket?.status === 'Resuelto' && ['reopen', 'Reabrir'], can('tickets.merge') && ['merge', 'Fusionar con otro ticket']].filter(Boolean).filter(([key]) => !ticket?.registrationForm || !['linkCustomer','linkService'].includes(key)).filter(([key]) => ticket?.status !== 'Resuelto' || ['reopen', 'merge'].includes(key))
   const needsNote = ['comment', 'reply', 'classify', 'wait', 'resolve', 'reopen', 'merge', 'linkCustomer'].includes(mode)
   const selectableAssignees = metadata?.assignees || []
-  const events = useMemo(() => [...(ticket?.messages || []).map(item => ({ ...item, timelineType: 'message' })), ...(ticket?.events || []).map(item => ({ ...item, timelineType: 'event' }))].sort((a, b) => String(a.at || a.createdAt || '').localeCompare(String(b.at || b.createdAt || ''))), [ticket])
+  const events = useMemo(() => conversationItems(ticket), [ticket])
   const authorColors = useMemo(() => ticketAuthorColors(events), [events])
   const labels = { create: 'Ticket creado', comment: 'Observación agregada', assign: 'Asignación', classify: 'Clasificación actualizada', wait: 'En espera', resume: 'Gestión retomada', resolve: 'Resuelto', reopen: 'Reabierto', merge: 'Tickets fusionados', reply: 'Respuesta por correo', linkService: 'Servicio vinculado', importFollowup: 'Seguimiento incorporado' }
   return <><TicketDialog title={ticket ? ticketNumber(ticket) : 'Detalle del ticket'} onClose={guard.requestClose} busy={busy} wide>{error && <p className="field-error" role="alert">{error} {<button title="Consultá la última versión del ticket conservando el texto y los archivos pendientes." type="button" className="secondary" onClick={load} disabled={busy}>{dirty ? 'Actualizar conservando texto y adjuntos' : 'Actualizar'}</button>}</p>}{loading ? <p role="status">Cargando ticket…</p> : ticket && <div className="tickets-detail">
@@ -316,7 +317,15 @@ function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBu
         id: ticket.id, number: ticketNumber(ticket), title: ticket.title, customerId: ticket.customerId
       }))}><Icon name="audit" />Solicitar presupuesto</button>
     </div>}
-    <section aria-label="Cronología del ticket"><h3>Conversación y gestiones</h3><ol className="tickets-timeline">{events.map((item, index) => <li key={`${item.timelineType}-${item.id || index}`} className={`tickets-timeline-${item.timelineType} tickets-author-colored`} style={authorColors[index]}><div className="tickets-timeline-heading"><strong>{item.byName || item.authorName || item.createdByName || 'Sistema'}</strong><time>{ticketDate(item.at || item.createdAt)}</time><span>{item.timelineType === 'message' ? item.visibility === 'internal' ? 'Nota interna' : item.channel === 'email' ? 'Correo' : 'Información del caso' : labels[item.action || item.type] || item.label || 'Gestión registrada'}</span></div><TicketMessageBody message={item} ticketId={ticket.id} />{item.truncated && <small>Mensaje extenso: se muestra el contenido hasta el límite admitido.</small>}{(item.deliveryStatus || item.sendStatus) && <small>Envío: {({ queued: 'Pendiente', sent: 'Enviado', failed: 'Error de envío', sending: 'Enviando', retry: 'Reintento pendiente', uncertain: 'Entrega por verificar' })[item.deliveryStatus || item.sendStatus] || item.deliveryStatus || item.sendStatus}</small>}{Boolean(item.attachments?.length) && <ul className="tickets-attachment-links">{item.attachments.map(file => <li key={file.id}><a href={`/api/tickets/attachments?${new URLSearchParams({ id: ticket.id, attachmentId: file.id })}`} target="_blank" rel="noreferrer">{file.fileName || file.name || 'Adjunto'}</a></li>)}</ul>}</li>)}</ol>{!events.length && <p className="tickets-muted">Todavía no se registraron gestiones.</p>}</section>
+    <section aria-label="Cronología del ticket"><h3>Conversación y gestiones</h3><ol className="tickets-timeline">{events.map((item, index) => <li key={`${item.timelineType}-${item.id || index}`} className={`tickets-timeline-${item.timelineType} tickets-author-colored`} style={authorColors[index]}><div className="tickets-timeline-heading"><strong>{item.byName || item.authorName || item.createdByName || 'Sistema'}</strong><time>{ticketDate(item.at || item.createdAt)}</time><span>{item.timelineType === 'message' ? item.visibility === 'internal' ? 'Nota interna' : item.channel === 'email' ? 'Correo' : 'Información del caso' : labels[item.action || item.type] || item.label || 'Gestión registrada'}</span></div><TicketMessageBody message={item} ticketId={ticket.id} />
+      {item.relatedEvents && <details className="tickets-quoted">
+        <summary>El caso volvió a gestión · Ver actividad automática</summary>
+        {item.relatedEvents.map(event => <div key={event.id}>
+          <TicketMessageBody message={event} ticketId={ticket.id} />
+          {event.deliveryStatus && <small>Envío · {deliveryLabel(event.deliveryStatus)}</small>}
+        </div>)}
+      </details>}
+      {item.truncated && <small>Mensaje extenso: se muestra el contenido hasta el límite admitido.</small>}{(item.deliveryStatus || item.sendStatus) && <small>Envío: {deliveryLabel(item.deliveryStatus || item.sendStatus)}</small>}{Boolean(item.attachments?.length) && <ul className="tickets-attachment-links">{item.attachments.map(file => <li key={file.id}><a href={`/api/tickets/attachments?${new URLSearchParams({ id: ticket.id, attachmentId: file.id })}`} target="_blank" rel="noreferrer">{file.fileName || file.name || 'Adjunto'}</a></li>)}</ul>}</li>)}</ol>{!events.length && <p className="tickets-muted">Todavía no se registraron gestiones.</p>}</section>
     {!merged && Boolean(modeOptions.length) && <form className="tickets-management" onSubmit={run}><h3>Registrar gestión</h3><label>Acción<select value={modeOptions.some(([key]) => key === mode) ? mode : ''} disabled={busy} onChange={event => setMode(event.target.value)}><option value="" disabled>Seleccionar acción</option>{sortOptionsAlphabetically(modeOptions, item => item[1]).map(([key, label]) => <option key={key} value={key} disabled={key === 'reply' && !mailEnabled}>{label}{key === 'reply' && !mailEnabled ? ` · ${ticket.replyMail?.reason || 'Correo no disponible.'}` : ''}</option>)}</select></label>
       {mode === 'comment' && can('tickets.internal') && <label>Visibilidad<select value={visibility} disabled={busy} onChange={event => setVisibility(event.target.value)}><option value="public">Información visible para el solicitante</option><option value="internal">Nota interna · sólo equipo autorizado</option></select><small>Agregar una observación no envía un correo.</small></label>}
       {mode === 'resolve' && !ticket.assigneeId && <p className="tickets-feedback">Se te asignará como responsable al cerrar este ticket.</p>}
@@ -385,4 +394,8 @@ export default function Tickets({ openRequest, onOpenRequestHandled, onChanged, 
     {creating && metadata && <NewTicket metadata={metadata} initial={initial} onClose={() => setCreating(false)} onSaved={(ticket, message) => { setCreating(false); setNotice(message); if (ticket?.id) setSelected(String(ticket.id)); changed() }} />}
     {selected && <TicketDetail key={JSON.stringify([accessKey, selected])} id={selected} onClose={() => { setSelected(null); setDeferInbox(false) }} onChanged={changed} onCoordinateService={onCoordinateService} onRequestBudget={onRequestBudget} />}
   </div>
+}
+
+function deliveryLabel(status) {
+  return ({ queued: 'Pendiente', sent: 'Enviado', failed: 'Error de envío', sending: 'Enviando', retry: 'Reintento pendiente', uncertain: 'Entrega por verificar' })[status] || status
 }

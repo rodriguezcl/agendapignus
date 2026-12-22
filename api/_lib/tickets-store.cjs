@@ -11,7 +11,9 @@ const communications = require('./ticket-communications.cjs')
 const { RESOLUTION_METHODS, resolutionMethod } = require('./ticket-resolution.cjs')
 const { requesterIds, mergeRequesterIds, sourceTicketIds, backfillMergedRequesters } = require('./ticket-requesters.cjs')
 const serviceSuggestions = require('./ticket-service-suggestion.cjs')
+const matching = require('./ticket-mail-matching.cjs')
 const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS pignus_ticket_recent_mail (fingerprint TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, entry_id TEXT NOT NULL, received_at TEXT NOT NULL, processed_at TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS pignus_ticket_settings (id TEXT PRIMARY KEY, data TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS pignus_tickets (id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, customer_id TEXT, status TEXT NOT NULL, area_id TEXT, assignee_id TEXT, created_by_id TEXT, requester_id TEXT, legacy_id TEXT UNIQUE, updated_at TEXT NOT NULL, search_text TEXT NOT NULL, data TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS pignus_tickets_customer ON pignus_tickets (customer_id,status)',
@@ -437,7 +439,7 @@ function createTicketStore({ sql, db }) {
         where.push("status IN ('Nuevo','En gestión','En espera')")
         const items=(await execute('SELECT data FROM pignus_tickets'+clause()+' ORDER BY CASE '+field('priority')+" WHEN 'Crítica' THEN 0 WHEN 'Alta' THEN 1 WHEN 'Media' THEN 2 ELSE 3 END,updated_at DESC LIMIT 50",args)).map(parse)
         const noticed=new Set(notices.map(n=>n.target.ticketId))
-        return {notifications:[...notices,...items.filter(t=>!noticed.has(t.id)).map(t=>({id:'ticket:'+t.id,title:communications.notificationTitle(t,(t.priority==='Crítica'?'Crítico · ':'')+t.status,state,policy.can(user,'records.contact')),detail:registration.registrationFormTitle(t,policy.can(user,'records.contact'))+' · '+(t.assigneeName||'Sin asignar'),tone:t.priority==='Crítica'?'danger':'warning',target:{type:'ticket',ticketId:t.id}}))]}
+        return {notifications:[...communications.groupNotifications(notices),...items.filter(t=>!noticed.has(t.id)).map(t=>({id:'ticket:'+t.id,title:communications.notificationTitle(t,(t.priority==='Crítica'?'Crítico · ':'')+t.status,state,policy.can(user,'records.contact')),detail:registration.registrationFormTitle(t,policy.can(user,'records.contact'))+' · '+(t.assigneeName||'Sin asignar'),tone:t.priority==='Crítica'?'danger':'warning',target:{type:'ticket',ticketId:t.id}}))]}
       }
       const countQuery = 'SELECT status,COUNT(*) AS count FROM pignus_tickets'+clause()+' GROUP BY status'
       const countArgs = [...args]
@@ -476,13 +478,17 @@ function createTicketStore({ sql, db }) {
       if(!d.can(user,'view'))d.fail('No tenés acceso a Tickets.',403)
       return transaction(async q => {
         const config = (await settings(q)).config
-        const item = await principal(q, await ticket(q, input.id))
+        const item = await principal(q, await ticket(q, input.id, true), true)
         d.assertVisible(item, user, state, config)
+        // A reply may have arrived between displaying the detail and acknowledging it.
+        if (input.version != null && Number(input.version) !== item.version) return { acknowledged: 0 }
         const result = await communications.acknowledgeNotifications(q, user.id, { ticketId: item.id })
+        const sources = sourceTicketIds(item).filter(id => id !== item.id)
+        const alsoMerged = sources.length ? " OR ticket_id IN (" + sources.map(() => "?").join(",") + ")" : ""
         const mergedInto = pg ? "data::jsonb ->> 'mergedIntoId'" : "json_extract(data,'$.mergedIntoId')"
         await q(`UPDATE pignus_ticket_notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL
-          AND ticket_id IN (SELECT id FROM pignus_tickets WHERE status=? AND ${mergedInto}=?)`,
-          [new Date().toISOString(), String(user.id), 'Fusionado', String(item.id)])
+          AND (ticket_id IN (SELECT id FROM pignus_tickets WHERE status=? AND ${mergedInto}=?)${alsoMerged})`,
+          [new Date().toISOString(), String(user.id), 'Fusionado', String(item.id), ...sources])
         return result
       })
     }
@@ -727,21 +733,67 @@ function createTicketStore({ sql, db }) {
       const identifierCollision=Boolean(known&&known.sender!==mail.sender.email)
       if(identifierCollision){messageKey=mailIdentifier(namespace,`${mail.messageId}\u001f${mail.sender.email}`);known=(await q('SELECT ticket_id,sender FROM pignus_ticket_mail_ids WHERE message_id=?',[messageKey]))[0]}
       if(known){const current=await principal(q,await ticket(q,known.ticket_id));return {ticketId:current?.id||known.ticket_id,duplicate:true}}
+      const now=new Date().toISOString()
+      const form=registration.detectRegistrationForm(mail.subject,mail.text)
+      const key=!form && !identifierCollision && matching.fingerprint(mail,namespace,mode)
+      const rememberId=id=>q('INSERT INTO pignus_ticket_mail_ids (message_id,ticket_id,sender) VALUES (?,?,?)',[messageKey,id,mail.sender.email])
+      if(key){
+        const copy=await matching.recentCopy(q,key,mail.receivedAt,now)
+        if(copy){
+          const original=await principal(q,await ticket(q,copy.ticket_id,true),true)
+          if(sameMailContext(original,namespace,mode) && await matching.preserveCopy(q,copy,mail)){
+            await rememberId(original.id)
+            return {ticketId:original.id,duplicate:true}
+          }
+        }
+      }
       let item
-      if(!registration.detectRegistrationForm(mail.subject,mail.text)) for(const ref of [...(mail.references||[]),mail.inReplyTo].filter(Boolean).reverse()){const rows=await q('SELECT ticket_id FROM pignus_ticket_mail_ids WHERE message_id IN (?,?)',[mailIdentifier(namespace,`${ref}\u001f${mail.sender.email}`),mailIdentifier(namespace,ref)]);for(const row of rows){const candidate=await principal(q,await ticket(q,row.ticket_id,true),true);if(sameMailContext(candidate,namespace,mode)&&require('./ticket-mail.cjs').ticketParticipantEmails(candidate).includes(mail.sender.email)){item=candidate;break}}if(item)break}
-      if(!item&&!registration.detectRegistrationForm(mail.subject,mail.text))for(const number of mail.headerTicketNumbers||[]){const alias=(await q('SELECT ticket_id FROM pignus_ticket_aliases WHERE number=?',[number]))[0];const candidate=await principal(q,await ticket(q,alias?.ticket_id||number,true),true);if(sameMailContext(candidate,namespace,mode)&&require('./ticket-mail.cjs').ticketParticipantEmails(candidate).includes(mail.sender.email)){item=candidate;break}}
-      const now=new Date().toISOString(),isNew=!item,previousTicket=item?d.clone(item):null
+      if(!form){
+        let knownReference=false
+        const participant=candidate=>sameMailContext(candidate,namespace,mode) &&
+          require('./ticket-mail.cjs').ticketParticipantEmails(candidate).includes(mail.sender.email)
+        for(const ref of [...(mail.references||[]),mail.inReplyTo].filter(Boolean).reverse()){
+          const rows=await q('SELECT ticket_id FROM pignus_ticket_mail_ids WHERE message_id IN (?,?)',
+            [mailIdentifier(namespace,ref+'\u001f'+mail.sender.email),mailIdentifier(namespace,ref)])
+          if(rows.length)knownReference=true
+          for(const row of rows){
+            const candidate=await principal(q,await ticket(q,row.ticket_id,true),true)
+            if(participant(candidate)){item=candidate;break}
+          }
+          if(item)break
+        }
+        if(!item)for(const number of mail.headerTicketNumbers||[]){
+          const alias=(await q('SELECT ticket_id FROM pignus_ticket_aliases WHERE number=?',[number]))[0]
+          const candidate=await principal(q,await ticket(q,alias?.ticket_id||number,true),true)
+          if(participant(candidate)){item=candidate;break}
+        }
+        if(!item&&!knownReference&&!identifierCollision){
+          const match=await matching.findOpenThread(q,pg,mail,namespace,mode,now)
+          if(match){
+            const current=await ticket(q,match.id,true)
+            if(current?.version===match.version && participant(current))item=current
+          }
+        }
+      }
+      const isNew=!item,previousTicket=item?d.clone(item):null
       const mailCategory=configuration.config.categories.find(c=>c.id==='general'&&c.active)||configuration.config.categories.find(c=>c.active&&c.customerPolicy!=='required')
       if(!item&&!mailCategory)d.fail('Configurá una categoría activa sin cuenta obligatoria para recibir correos.',409)
       const mailRule=mailCategory&&d.classification(configuration.config,mailCategory.id,mailCategory.subcategories.find(c=>c.id==='review'&&c.active)?.id||'')
       if(!item)item={id:crypto.randomUUID(),number:await nextNumber(q,configuration),version:1,title:mail.subject.slice(0,160),description:mail.text.slice(0,10000),scope:'unlinked',mailReviewRequired:identifierCollision||mail.mailReviewRequired||false,mailMode:mode,mailboxKey:namespace,customerId:'',customerSnapshot:null,origin:'email',categoryId:mailRule.category.id,subcategoryId:mailRule.subcategory?.id||'',eventType:'',zone:'',createdAt:now,updatedAt:now,requesterId:'',requesterName:mail.sender.name||mail.sender.email,requesterEmail:mail.sender.email,createdById:'email',createdByName:mail.sender.name||mail.sender.email,externalParticipants:[mail.sender.email],participantIds:[],areaId:configuration.config.areas.find(area=>area.active!==false&&area.id===mail.areaId)?.id||mailRule.effective.areaId||'',assigneeId:'',assigneeName:'',status:'Nuevo',priority:mailRule.effective.priority,ruleVersion:configuration.version,serviceIds:[]}
       else {item.mailboxKey=namespace;item.mailMode=mode;item.version++;item.updatedAt=now;if(item.status==='Resuelto'||item.status==='En espera'){item.status='En gestión';item.resolvedAt='';delete item.closureReason;delete item.resolvedByServiceId;delete item.resolvedById;delete item.resolvedByName;delete item.resolutionMethod;item.nextReviewAt='';await addEntry(q,{...d.entry(item,{id:'email',name:'Correo'},'El cliente agregó información y el caso vuelve a gestión.',now,{kind:'event',action:'reopen'}),ticketId:item.id})}}
-      if(isNew && registration.detectRegistrationForm(mail.subject,mail.text)){item.registrationForm=registration.detectRegistrationForm(mail.subject,mail.text);item.autoReplySuppressed=true}
+      if(isNew && form){item.registrationForm=form;item.autoReplySuppressed=true}
       sla.transitionSla(item,previousTicket,'inbound',configuration.config,now)
       const attachments=validateAttachments((mail.attachments||[]).map(f=>({fileName:f.fileName||f.name,mimeType:f.mimeType||f.mime,data:Buffer.isBuffer(f.data)?f.data.toString('base64'):f.data})))
-      await save(q,item);await addEntry(q,{...d.entry(item,{id:'email',name:mail.sender.name||mail.sender.email},mail.text,now,{channel:'email',visibility:'public',messageId:mail.messageId,from:mail.sender.email,receivedAt:mail.receivedAt,...(mail.formattedBody ? {formattedBody:mail.formattedBody} : {}),reviewRequired:identifierCollision||mail.mailReviewRequired||false,truncated:mail.textTruncated||mail.truncated||false,attachments}),ticketId:item.id});await q('INSERT INTO pignus_ticket_mail_ids (message_id,ticket_id,sender) VALUES (?,?,?)',[messageKey,item.id,mail.sender.email])
+      const incoming={...d.entry(item,{id:'email',name:mail.sender.name||mail.sender.email},mail.text,now,{channel:'email',visibility:'public',messageId:mail.messageId,from:mail.sender.email,receivedAt:mail.receivedAt,...(mail.formattedBody ? {formattedBody:mail.formattedBody} : {}),reviewRequired:identifierCollision||mail.mailReviewRequired||false,truncated:mail.textTruncated||mail.truncated||false,attachments}),ticketId:item.id}
+      await save(q,item)
+      await addEntry(q,incoming)
+      await rememberId(item.id)
+      if(key)await matching.remember(q,key,incoming,mail.receivedAt,now)
       if(isNew)await communicate(q,item,'received','created',now,{},null,mail)
-      else if(previousTicket.status==='Resuelto')await communicate(q,item,'reopened',messageKey,now,{},null,mail)
+      else {
+        if(previousTicket.status==='Resuelto')await communicate(q,item,'reopened',messageKey,now,{},null,mail)
+        await communications.notifyReply(q,item,messageKey,now)
+      }
       return {ticketId:item.id,created:isNew}
     })
   }

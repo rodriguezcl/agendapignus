@@ -66,6 +66,14 @@ Los mensajes reconocen el reporte, agradecen la información y explican el estad
 
 Los avisos de avance dentro de Agentec se dirigen al creador y al solicitante autorizado; quien realizó la acción no recibe un aviso duplicado de su propia gestión. Los recordatorios SLA se dirigen al responsable asignado o al área y sus administradores cuando falta asignación. El correo automático se utiliza sólo para casos de origen correo, recibidos en modo operativo y asociados a la misma cuenta de soporte activa. No envía mensajes desde casos de prueba ni convierte notas internas en respuestas al cliente. Los envíos pasan por la cola existente, con trazabilidad e idempotencia. Las respuestas automáticas pueden incorporar la firma común del buzón bajo las mismas reglas de contenido y reintento que las respuestas manuales.
 
+### Respuestas, copias y avisos
+
+Cuando llega una respuesta se comprueban las referencias del correo y el número de ticket, el buzón, el modo y la participación del remitente. Si se perdieron las referencias, se busca un único caso abierto de ese remitente con el mismo asunto tras quitar el prefijo de respuesta. Esta búsqueda considera los últimos 14 días de actividad y exige un asunto de al menos 10 caracteres. Una coincidencia ambigua, un reenvío o un asunto genérico corto no autorizan el vínculo por asunto. Los formularios de alta siguen su propio circuito.
+
+La verificación por Message-ID se mantiene. Para identificadores diferentes, se comparan los datos de envío, el asunto, el texto, las referencias, los enlaces y los adjuntos. La fecha del mensaje y la de procesamiento deben coincidir dentro de una ventana de 20 segundos. Se excluyen mensajes truncados, en revisión o de menos de 16 caracteres sin adjuntos. Las copias conservan sus identificadores para reconocer futuras respuestas. En correos extensos sin adjuntos con la misma hora de envío, el mismo texto visible y enlaces a los mismos sitios, se pueden consultar hasta tres variantes de formato dentro del original.
+
+La campana reúne los motivos por ticket principal después de aplicar los permisos. Cada respuesta genera una novedad para el responsable asignado. Abrir el ticket marca los avisos como leídos si sigue vigente la versión consultada. El pendiente general puede seguir visible mientras el caso esté abierto. Una respuesta que reabre el caso queda junto a su actividad automática desplegable y no genera un nuevo correo de reapertura. El texto citado se puede desplegar sin modificar el mensaje guardado.
+
 ## Persistencia y concurrencia
 
 `api/_lib/tickets.cjs` contiene las reglas; `tickets-store.cjs`, las transacciones; `tickets-http.cjs`, el transporte compartido por PostgreSQL y SQLite. `src/features/tickets` contiene la bandeja, los formularios y la administración.

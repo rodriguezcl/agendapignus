@@ -74,6 +74,8 @@ function eventContent(type, ticket, context = {}, channel = 'platform') {
 }
 
 function canAutomaticallyEmail(ticket, runtime, type, inbound) {
+  // Replies already appear in the thread. Do not start an auto-reply loop on reopening.
+  if (inbound && (type === 'reopened' || inbound.automated || inbound.loop || inbound.bounce || inbound.mailReviewRequired || inbound.reviewRequired)) return false
   const customerNotice = ticket.origin === 'phone' && ticket.customerEmailNotifications === true && Boolean(ticket.customerId)
   if (ticket.registrationForm && !ticket.registrationForm.confirmedAt) return false
   // An intake ticket is an internal step; its confirmation/closure must not
@@ -132,9 +134,45 @@ async function communicateTicket({ q, ticket, type, eventKey, now = new Date().t
   return { created: true, notifications: recipientsToNotify.length, queued, entryId }
 }
 
+async function notifyReply(q, ticket, messageKey, now) {
+  if (!ticket.assigneeId) return
+  const recipient = String(ticket.assigneeId)
+  const id = 'ticket-notice:' + hash(ticket.id, 'reply', messageKey, recipient)
+  const eventLabel = 'Respuesta recibida por correo'
+  const notice = {
+    id, notificationId: id, title: notificationTitle(ticket, eventLabel), eventLabel,
+    detail: 'Abrí el ticket para leer la respuesta.', tone: 'info', createdAt: now,
+    target: { type: 'ticket', ticketId: ticket.id, notificationId: id }
+  }
+  await q('INSERT INTO pignus_ticket_notifications (id,ticket_id,recipient_id,created_at,read_at,data) VALUES (?,?,?,?,NULL,?) ON CONFLICT(id) DO NOTHING',
+    [id, ticket.id, recipient, now, JSON.stringify(notice)])
+}
+
+// Run only after resolving merges and checking recipient permissions. Keep the
+// event identities for sound and push, so a new answer on an open case is heard.
+function groupNotifications(notices) {
+  const groups = new Map()
+  for (const notice of notices) {
+    const key = notice.target.ticketId
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(notice)
+  }
+  const tones = ['success', 'info', 'warning', 'danger']
+  return Array.from(groups.values(), group => {
+    const first = group[0]
+    if (group.length === 1) return first
+    const labels = [...new Set(group.map(n => n.eventLabel || n.title.split(' · ').at(-1)))]
+    const tone = group.reduce((max, n) => tones.indexOf(n.tone) > tones.indexOf(max) ? n.tone : max, first.tone)
+    return { ...first, tone, soundKeys: group.map(n => n.id), pendingCount: group.length, reasons: labels }
+  })
+}
+
 async function readNotifications(q, recipientId, { limit = 50 } = {}) {
   if (!recipientId) return []
-  const rows = await q('SELECT data FROM pignus_ticket_notifications WHERE recipient_id=? AND read_at IS NULL ORDER BY created_at DESC,id DESC LIMIT ?', [String(recipientId), Math.max(1, Math.min(100, Number(limit) || 50))])
+  const rows = await q(`SELECT data FROM pignus_ticket_notifications WHERE recipient_id=? AND read_at IS NULL
+    AND ticket_id IN (SELECT ticket_id FROM pignus_ticket_notifications WHERE recipient_id=? AND read_at IS NULL
+      GROUP BY ticket_id ORDER BY MAX(created_at) DESC,ticket_id LIMIT ?)
+    ORDER BY created_at DESC,id DESC`, [String(recipientId), String(recipientId), Math.max(1, Math.min(100, Number(limit) || 50))])
   return rows.map(row => JSON.parse(row.data))
 }
 
@@ -149,4 +187,4 @@ async function acknowledgeNotifications(q, recipientId, { ids, ticketId } = {}, 
   return { acknowledged: rows.length }
 }
 
-module.exports = { NOTIFICATION_SCHEMA, REMINDERS, notificationTitle, eventContent, scheduledDate, canAutomaticallyEmail, communicateTicket, readNotifications, acknowledgeNotifications }
+module.exports = { notifyReply, groupNotifications, NOTIFICATION_SCHEMA, REMINDERS, notificationTitle, eventContent, scheduledDate, canAutomaticallyEmail, communicateTicket, readNotifications, acknowledgeNotifications }
