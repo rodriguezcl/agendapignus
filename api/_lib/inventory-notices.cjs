@@ -47,10 +47,11 @@ function inventoryNotices({ returns = [], canManage, state, user, now = new Date
 // Both notice types can need the same Agenda snapshot. Keep the promise scoped
 // to this request so different users and subsequent changes never share data.
 async function combinedMaterialNotices(options) {
-  const { inventoryRequest } = require('./inventory.cjs')
+  const { inventoryRequest, inventorySnapshotReader } = require('./inventory.cjs')
   const { materialOrdersRequest } = require('./material-orders.cjs')
   let agenda
   const shared = { ...options, method: 'GET', notice: true,
+    readInventory: inventorySnapshotReader(options.connection, options.kind),
     readState: () => agenda ||= Promise.resolve().then(() => options.readState()) }
   const [inventory, orders] = await Promise.allSettled([
     inventoryRequest(shared),

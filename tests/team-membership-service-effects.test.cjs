@@ -12,10 +12,10 @@ const visit = { id: 'scheduled', service: 'Instalación de alarma', status: 'Pen
   address: 'Dirección de prueba', customerId: 'account', phone: '+5493510000000', formEmail: 'cliente@example.com',
   technicianIds: ['one'], technicians: ['Técnico Uno'] }
 
-async function changeCrew(staffingOnly) {
-  const db = new DatabaseSync(':memory:')
+async function changeCrew(staffingOnly, sql) {
+  const db = sql ? null : new DatabaseSync(':memory:')
   try {
-    const email = createExperienceStore({ db }), whatsapp = createWhatsAppStore({ db, env })
+    const email = createExperienceStore({ db, sql }), whatsapp = createWhatsAppStore({ db, sql, env })
     const empty = { history: [], customers: [] }
     const sent = { ...visit, id: 'sent' }
     const seed = { ...empty, history: [visit, sent] }
@@ -28,8 +28,9 @@ async function changeCrew(staffingOnly) {
     const after = { ...previous, history: previous.history.map(record => ({ ...record, technicianIds: ['two'], technicians: ['Técnico Dos'] })) }
     const calls = []
     const tickets = { syncServices: (...args) => calls.push(args) }
-    const options = { connection: db, now: edited, staffingOnly }
-    await syncServiceEffects(tickets, previous, after, options, 'db')
+    const options = { connection: sql || db, now: edited, staffingOnly }
+    if (sql) options.queueSchema = { email: true, whatsapp: true }
+    await syncServiceEffects(tickets, previous, after, options, sql ? 'sql' : 'db')
     assert.deepEqual(calls, [[previous, after, options]])
     const results = { email: await email.list(), whatsapp: await whatsapp.list() }
     for (const [channel, rows] of Object.entries(results)) {
@@ -42,8 +43,19 @@ async function changeCrew(staffingOnly) {
       assert.deepEqual(delivered.payload.technicians, ['Técnico Uno'])
     }
     return results
-  } finally { db.close() }
+  } finally { db?.close() }
 }
+
+test('PostgreSQL lee ambas colas una sola vez y conserva los avisos enviados', async () => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const pg = await PGlite.create()
+  try {
+    const statements = []
+    const sql = require('./helpers/pglite-adapter.cjs').pgliteAdapter(pg, statements)
+    await changeCrew(true, sql)
+    assert.equal(statements.filter(query => query.includes('json_agg(r') && query.includes('pignus_appointment_whatsapp') && query.includes('pignus_installation_experience_mail')).length, 1)
+  } finally { await pg.close() }
+})
 
 test('un cambio de equipo conserva exactamente las colas de correo y WhatsApp, actualiza los nombres pendientes y sincroniza tickets', async () => {
   assert.deepEqual(await changeCrew(true), await changeCrew(false))

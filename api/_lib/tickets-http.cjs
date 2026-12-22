@@ -16,9 +16,9 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
     return { file }
   }
   const mode = query.view || (query.id ? 'detail' : 'list')
-  if (route === '/tickets' && method === 'GET' && mode === 'list' && kind === 'sql' && typeof state === 'function' && can(user, 'tickets.view')) {
+  if (route === '/tickets' && method === 'GET' && (mode === 'list' || mode === 'notifications') && kind === 'sql' && typeof state === 'function' && can(user, 'tickets.view')) {
     await store.ensure()
-    const projection = await require('./ticket-list-state.cjs').readTicketListState(connection, user)
+    const projection = await require('./ticket-list-state.cjs').readTicketListState(connection, user, mode === 'notifications')
     if (projection) {
       const calendar = require('./ticket-business-clock.cjs').calendarForWeekly(projection.agenda.weekly)
       return { body: await store.query(user, projection, { ...query, mode, search: query.search || query.q || '' }, calendar) }

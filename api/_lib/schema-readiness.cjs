@@ -13,4 +13,18 @@ async function ensureCommittedSchema(sql, key, initialize) {
   return schemas.get(key)
 }
 
-module.exports = { ensureCommittedSchema }
+// Static DDL only. The caller holds the schema lock until commit. Keep grants
+// and table creation in one server round trip, including on a cold worker.
+async function initializeProtectedTables(tx, statements, tables) {
+  const names = tables.join(', ')
+  const ddl = [
+    ...statements,
+    ...tables.map(table => 'ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY'),
+    'REVOKE ALL ON TABLE ' + names + ' FROM PUBLIC',
+    ...['anon', 'authenticated'].map(role =>
+      "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='" + role + "') THEN REVOKE ALL ON TABLE " + names + ' FROM ' + role + '; END IF')
+  ]
+  await tx.unsafe('DO $pignus$ BEGIN\n' + ddl.join(';\n') + ';\nEND $pignus$')
+}
+
+module.exports = { ensureCommittedSchema, initializeProtectedTables }

@@ -23,21 +23,32 @@ async function coordinateStateWrite(transaction, current, next, options = {}) {
   if (mode === 'controlled' && !options.prepared && !(await normalizedShadowIsPrepared(transaction))) return { mode: 'legacy', shadowWritten: false }
   const writeShadow = options.writeShadow || synchronizeNormalizedStateInTransaction
   const shadow = await writeShadow(transaction, current, next, options.prepared, options.membershipDay)
-  const [control] = await queryRows(transaction, 'select active_model, active_revision, active_fingerprint from normalized_shadow.storage_control where id = 1 for update')
+  const expectedRevision = shadow.idempotent ? Number(next.revision) : Number(current.revision)
+  const expectedFingerprint = shadow.idempotent ? shadow.sourceFingerprint : shadow.previousSourceFingerprint
+  // Keep the comparison under the same row lock and return the pre-update
+  // values for the usual conflict checks. A mismatch never advances the pointer.
+  const [control] = options.membershipDay ? await queryRows(transaction, `
+    with locked as materialized (
+      select active_model, active_revision, active_fingerprint from normalized_shadow.storage_control where id = 1 for update
+    ), advanced as (
+      update normalized_shadow.storage_control c set active_revision=$1, active_fingerprint=$2
+      from locked l where c.id=1 and l.active_model='normalized' and l.active_revision=$3 and l.active_fingerprint=$4
+      returning c.id
+    ) select locked.*, exists(select 1 from advanced) as advanced from locked`,
+    [Number(next.revision), shadow.sourceFingerprint, expectedRevision, expectedFingerprint])
+    : await queryRows(transaction, 'select active_model, active_revision, active_fingerprint from normalized_shadow.storage_control where id = 1 for update')
   if (!control) {
     const error = new Error('Falta el selector persistente del almacenamiento normalizado.')
     error.code = 'STORAGE_CONTROL_MISSING'
     throw error
   }
   if (control.active_model === 'normalized') {
-    const expectedRevision = shadow.idempotent ? Number(next.revision) : Number(current.revision)
-    const expectedFingerprint = shadow.idempotent ? shadow.sourceFingerprint : shadow.previousSourceFingerprint
-    if (Number(control.active_revision) !== expectedRevision || control.active_fingerprint !== expectedFingerprint) {
+    if (Number(control.active_revision) !== expectedRevision || control.active_fingerprint !== expectedFingerprint || (options.membershipDay && !control.advanced)) {
       const error = new Error('El selector de almacenamiento no coincide con la base de la escritura.')
       error.code = 'STORAGE_CONTROL_WRITE_CONFLICT'
       throw error
     }
-    await queryRows(transaction, 'update normalized_shadow.storage_control set active_revision = $1, active_fingerprint = $2 where id = 1', [Number(next.revision), shadow.sourceFingerprint])
+    if (!options.membershipDay) await queryRows(transaction, 'update normalized_shadow.storage_control set active_revision = $1, active_fingerprint = $2 where id = 1', [Number(next.revision), shadow.sourceFingerprint])
   }
   return { mode, activeModel: control.active_model, shadowWritten: true, shadow }
 }

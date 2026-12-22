@@ -67,6 +67,8 @@ test('planning clicks retain transactional guards, deltas, audit and both models
     assert.ok(assigned.queries.some(command => command.includes('update pignus_agendas set data = data ||')), 'patch the selected day in legacy storage')
     assert.ok(assigned.queries.some(command => command.includes('write_service_assignments as') && command.includes('write_planned_team_members as')), 'insert assignments together')
     assert.ok(assigned.queries.some(command => command.includes('remove_service_assignments as') && command.includes('remove_planned_team_members as')), 'remove former assignments together')
+    assert.ok(assigned.queries.length <= 15, 'crew update uses at most 15 queries on the initialized normalized fixture')
+    assert.equal(assigned.queries.filter(query => query.includes('pignus_appointment_whatsapp') && query.includes('json_agg(r')).length, 1)
     const saved = await readState(sql)
     assert.deepEqual(saved.history[0].technicianIds, ['two'])
     assert.deepEqual(await readNormalizedState(pg), saved)

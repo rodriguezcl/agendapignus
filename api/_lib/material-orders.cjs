@@ -109,7 +109,7 @@ function centralAvailability({ trackedProductIds, availableCentral }) {
   return { trackedProductIds, availableCentral }
 }
 
-async function materialOrdersRequest({ connection, kind, method, user, readState, readNoticeState = readState, input, service, notice = false, availability = false }) {
+async function materialOrdersRequest({ connection, kind, method, user, readState, readNoticeState = readState, readInventory, input, service, notice = false, availability = false }) {
   if (!user?.id) fail('No tenés permiso para consultar Materiales por pedir.', 403)
   user = permissions.permissionSnapshot(user)
   if (!['GET', 'POST'].includes(method)) fail('Acción de materiales no disponible.', 405)
@@ -175,7 +175,12 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
   }
 
   if (pg) {
-    if (!command) return apply(await savedOrders(connection, pg), await inventoryServiceCoverage({ connection, kind, state })).body
+    if (!command) {
+      const [orders, inventory] = await Promise.all([
+        savedOrders(connection, pg), inventoryServiceCoverage({ connection, kind, state, readInventory })
+      ])
+      return apply(orders, inventory).body
+    }
     return connection.begin(async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-material-orders'))")
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-inventory-v1'))")
@@ -184,7 +189,7 @@ async function materialOrdersRequest({ connection, kind, method, user, readState
       return result.body
     })
   }
-  const inventory = await inventoryServiceCoverage({ connection, kind, state })
+  const inventory = await inventoryServiceCoverage({ connection, kind, state, readInventory })
   if (!command) return apply(await savedOrders(connection, pg), inventory).body
   connection.exec('BEGIN IMMEDIATE')
   try {

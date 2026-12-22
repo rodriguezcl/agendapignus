@@ -94,13 +94,13 @@ export function StockDetails({ product, inventory, employees = [], vehicles = []
   </EditorModal>
 }
 
-export function Movements({ inventory, products, locations }) {
+export function Movements({ inventory, products, locations, readKey = inventory }) {
   const [filter, setFilter] = useState(''), [pageSize, setPageSize] = useState(50)
   const query = normalizeSearchText(filter)
-  const services = new Map(inventory.services.map(row => [String(row.id), serviceLabel(row)]))
   const [ledger, setLedger] = useState(null)
   const [retry, setRetry] = useState(0)
-  const current = ledger?.inventory === inventory ? ledger : null
+  // Start the first page alongside balances. Keep results scoped to the same user and refresh.
+  const current = ledger?.readKey === readKey ? ledger : null
   const entries = current?.items || []
   // Load more on demand. A text search must also cover older pages.
   const needed = !current || (current.more && (query || pageSize > entries.length))
@@ -113,13 +113,15 @@ export function Movements({ inventory, products, locations }) {
       .then(result => {
         if (controller.signal.aborted) return
         if (!Array.isArray(result.movements) || (result.more && !result.movements.length)) throw new Error('No se pudo leer el historial de movimientos.')
-        setLedger({ inventory, items: [...(current?.items || []), ...result.movements], more: result.more })
+        setLedger({ readKey, items: [...(current?.items || []), ...result.movements], more: result.more })
       })
       .catch(error => {
-        if (!controller.signal.aborted) setLedger({ inventory, items: current?.items || [], error: error.message })
+        if (!controller.signal.aborted) setLedger({ readKey, items: current?.items || [], error: error.message })
       })
     return () => controller.abort()
-  }, [needed, current, inventory, retry])
+  }, [needed, current, readKey, retry])
+  if (!inventory) return null
+  const services = new Map(inventory.services.map(row => [String(row.id), serviceLabel(row)]))
   const rows = entries.map(row => {
     const product = products.get(row.productId)
     const from = row.fromName || locations.get(row.fromId)?.name || row.fromId || ''

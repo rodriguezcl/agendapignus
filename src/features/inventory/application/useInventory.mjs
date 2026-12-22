@@ -98,5 +98,5 @@ export function useInventory(enabled = true, serviceId, view) {
       submitting.current = false
     }
   }, [endpoint, scope, refresh, retryKey, view])
-  return { inventory: current?.inventory ?? null, loading: enabled && (current?.loading ?? true), error: current?.error || '', refresh, command }
+  return { readKey: scope + '/' + revision, inventory: current?.inventory ?? null, loading: enabled && (current?.loading ?? true), error: current?.error || '', refresh, command }
 }

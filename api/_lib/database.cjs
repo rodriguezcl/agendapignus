@@ -148,7 +148,7 @@ async function readExportState(sql) {
 // A membership command can materialize a day and can update its daily mirror.
 // Only use the small JSON patch when every other part of the agenda is shared
 // with the revision-checked baseline, including planning configuration.
-async function replaceCollections(sql, state, previous = null, { membershipDay } = {}) {
+async function replaceCollections(sql, state, previous = null, { membershipDay, writeMembershipRevision = false } = {}) {
   const changed = key => !previous || (previous[key] !== state[key] && JSON.stringify(previous[key]) !== JSON.stringify(state[key]))
   // Callers run this synchronization inside the revision-locked transaction.
   // A missing baseline still means a full replacement (initialization/import).
@@ -227,7 +227,15 @@ async function replaceCollections(sql, state, previous = null, { membershipDay }
 
   const patch = membershipAgendaPatch(previous?.agenda, state.agenda, membershipDay)
   let savedAgenda = false
-  if (patch) {
+  if (patch && writeMembershipRevision && !changed('preferences')) {
+    const rows = await sql`with written as (
+      update pignus_agendas set data = data || ${sql.json(patch.mirror)}::jsonb ||
+        jsonb_build_object('weekly', coalesce(data->'weekly', '{}'::jsonb) || ${sql.json(patch.weekly)}::jsonb),
+        updated_at = now() where id = 'current' returning id
+    ) update pignus_preferences set value = ${String(state.revision)}, updated_at = now()
+      where key = 'state_revision' and exists (select 1 from written) returning key`
+    if (rows.length) return { revisionWritten: true }
+  } else if (patch) {
     const rows = await sql`update pignus_agendas set data = data || ${sql.json(patch.mirror)}::jsonb ||
       jsonb_build_object('weekly', coalesce(data->'weekly', '{}'::jsonb) || ${sql.json(patch.weekly)}::jsonb),
       updated_at = now() where id = 'current' returning id`

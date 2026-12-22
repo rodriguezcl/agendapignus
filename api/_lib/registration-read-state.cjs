@@ -29,7 +29,8 @@ function adminInboxProjection(normalized) {
   const payload = normalized ? 'original_payload' : 'data'
   const history = normalized ? 'normalized_shadow.history_evidence' : 'pignus_work_history'
   const customers = normalized ? "normalized_shadow.source_record_evidence WHERE collection='customers'" : 'pignus_customers'
-  const fields = serviceFields.map(key => `'${key}', h->'${key}'`).join(', ')
+  // Only expand qualifying visits, once per document, not once per field.
+  const fields = serviceFields.map(key => `"${key}" jsonb`).join(', ')
   return `WITH visits AS NOT MATERIALIZED (
     SELECT ${payload} AS h, ${payload}->>'id' AS id, ${payload}#>>'{serviceJourney,id}' AS journey,
       ${normalized ? 'source_position' : 'created_at, id AS original_id'}
@@ -39,14 +40,14 @@ function adminInboxProjection(normalized) {
   ), anchors AS (
     SELECT journey FROM visits WHERE id IN (SELECT service_id FROM native)
   )
-  SELECT (SELECT jsonb_agg(jsonb_build_object(${fields}) ORDER BY ${normalized ? 'source_position' : 'created_at,original_id'})
-    FROM visits WHERE id IN (SELECT service_id FROM native)
+  SELECT (SELECT jsonb_agg(record ORDER BY ${normalized ? 'source_position' : 'created_at,original_id'})
+    FROM (SELECT * FROM visits WHERE id IN (SELECT service_id FROM native)
       OR 'service:' || id IN (SELECT id FROM native)
       OR 'journey:' || journey IN (SELECT id FROM native)
       OR journey IN (SELECT journey FROM anchors)
       OR regexp_replace(normalize(concat_ws(' ',h->>'service',h->>'serviceType',h->>'serviceTypes'), NFD) COLLATE "C",
          '[\u0300-\u036f]', '', 'g') ~ '[Ii][Nn][Ss][Tt][Aa][Ll]|[Cc][Aa][Mm][Bb][Ii][Oo]'
-    ) AS history,
+    ) selected CROSS JOIN LATERAL jsonb_to_record(selected.h) AS record(${fields})) AS history,
     (SELECT jsonb_agg(jsonb_build_array(${payload}->'customerId', ${payload}->'account')
       ORDER BY ${normalized ? 'source_position' : 'created_at,account'}) FROM ${customers}) AS accounts`
 }

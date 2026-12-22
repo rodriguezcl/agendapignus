@@ -82,8 +82,8 @@ function createExperienceStore({sql,db,env=process.env}) {
       }
       await this.reconcile(next,now)
     },
-    async reconcile(state,at) {
-      await delivery.reconcile({rows:await this.list(),state,at,channel:'email',save:async(row,planned)=>{
+    async reconcile(state,at,snapshot) {
+      await delivery.reconcile({rows:snapshot ? snapshot.map(parse) : await this.list(),state,at,channel:'email',save:async(row,planned)=>{
         await query(`UPDATE ${TABLE} SET status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND status IN ('queued','retry','needs_email','skipped','needs_action')`,[planned.status,JSON.stringify(planned.payload),at,planned.nextAt,row.id])
       }})
     },

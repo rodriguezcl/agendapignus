@@ -23,7 +23,7 @@ const tabFor = value => ['pending', 'ordered'].includes(value) ? 'orders' : Obje
 export default function InventoryAdmin({ initialTab = 'products', openRequest, employees, vehicles }) {
   const [tab, setTab] = useState(() => tabFor(initialTab)), [orderView, setOrderView] = useState(initialTab === 'ordered' ? 'ordered' : 'pending')
   const productTab = tab === 'products'
-  const { inventory, loading, error, refresh, command } = useInventory(true, undefined, productTab ? 'stock' : 'balances')
+  const { readKey, inventory, loading, error, refresh, command } = useInventory(true, undefined, productTab ? 'stock' : 'balances')
   const catalogRef = useRef(null)
   const [dialog, setDialog] = useState(null), [notice, setNotice] = useState('')
   useEffect(() => {
@@ -73,12 +73,14 @@ export default function InventoryAdmin({ initialTab = 'products', openRequest, e
     {productTab && <Products inventoryStock={stock} stockError={error} catalogRef={catalogRef} onCatalogChange={refresh}
       onStockDetails={product => open({ type: 'stock', product: { ...product, name: productName(product) } })} />}
     {!productTab && !inventory && loading && <p className="inventory-empty" role="status">Cargando inventario…</p>}
+    {tab === 'movements' && (inventory || loading) && <Suspense fallback={null}>
+      <Movements readKey={readKey} inventory={inventory} products={products} locations={locations} />
+    </Suspense>}
     {inventory && <Suspense fallback={<p className="inventory-empty" role="status">Cargando detalle de inventario…</p>}>
       {tab === 'locations' && <InventoryAdminLocations inventory={inventory} products={products} onOpen={open} />}
       {tab === 'orders' && <InventoryPurchasing key={orderView} initialView={orderView} inventory={inventory} onCommand={command} />}
       {tab === 'returns' && <Returns inventory={inventory} products={products} locations={locations}
         onReceive={lines => open({ type: 'confirmReturn', lines })} />}
-      {tab === 'movements' && <Movements inventory={inventory} products={products} locations={locations} />}
       {dialog?.type === 'stock' && stock && <StockDetails product={dialog.product} inventory={inventory} employees={employees}
         vehicles={vehicles} command={command} onClose={() => setDialog(null)}
         onSuccess={() => { setNotice('Stock de Central actualizado.'); setDialog(null) }} />}

@@ -33,12 +33,8 @@ const installationIndexes = pg => ['serviceId', 'customerId'].map(key =>
 async function ensure(connection, pg) {
   if (pg) return ensureCommittedSchema(connection, 'inventory-v1', async tx => {
     await tx.unsafe(lock)
-    for (const query of [...schemas, ...installationIndexes(true)]) await tx.unsafe(query)
-    for (const table of [snapshotTable, commandTable, movementTable]) {
-      await tx.unsafe('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY')
-      await tx.unsafe('REVOKE ALL ON TABLE ' + table + ' FROM PUBLIC')
-      await tx.unsafe("DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE " + table + " FROM anon; END IF; IF EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE " + table + ' FROM authenticated; END IF; END $$')
-    }
+    await require('./schema-readiness.cjs').initializeProtectedTables(tx,
+      [...schemas, ...installationIndexes(true)], [snapshotTable, commandTable, movementTable])
   })
   if (!schemaReady.has(connection)) {
     connection.exec([...schemas, ...installationIndexes(false)].join(';'))
@@ -49,8 +45,13 @@ async function existingStore(connection, pg) {
   if (pg) return (await pgPresent(connection, snapshotTable)) ? readStore(await connection.unsafe(selectState)) : null
   return sqlitePresent(connection, snapshotTable) ? readStore(connection.prepare(selectState).all()) : null
 }
-async function inventoryServiceCoverage({ connection, kind, state, readState }) {
-  const store = await existingStore(connection, kind === 'sql')
+// Reconciliation mutates the working copy. Share only the database read.
+function inventorySnapshotReader(connection, kind) {
+  let pending
+  return async () => structuredClone(await (pending ||= existingStore(connection, kind === 'sql')))
+}
+async function inventoryServiceCoverage({ connection, kind, state, readState, readInventory }) {
+  const store = readInventory ? await readInventory() : await existingStore(connection, kind === 'sql')
   if (!store) return { coverage: [], receipts: [], availableCentral: [], trackedProductIds: [] }
   if (store.allocations.length) {
     const history = (state || await readState()).history || []
@@ -153,7 +154,7 @@ function output(store, ctx, catalog, movements, serviceId) {
     kits, receipts: canManage ? store.receipts : [], candidates: { people: canManage ? [...people.values()] : [], vehicles: canManage ? [...vehicles.values()] : [] }, services, products }
 }
 
-async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, input, serviceId, installedFor, installedId, view, beforeAt, beforeId, notice = false, now = new Date() }) {
+async function inventoryRequest({ connection, kind, method, user, readState, readNoticeState = readState, readInventory, input, serviceId, installedFor, installedId, view, beforeAt, beforeId, notice = false, now = new Date() }) {
   const pg = kind === 'sql'
   const canManage = user && domain.admin(user)
   if (!user?.id || !domain.eligible(user) || user.roleCode === 'inactive' || user.status === 'Inactivo') {
@@ -174,7 +175,7 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
     return installationHistory({ connection, pg, readState, installedFor, installedId, user })
   }
   if (notice && method === 'GET') {
-    const store = await existingStore(connection, pg)
+    const store = readInventory ? await readInventory() : await existingStore(connection, pg)
     const own = 'person:' + user.id
     if (!store) return { items: [] }
     const visible = row => canManage || row.locationId === own
@@ -281,4 +282,4 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
     return output(store, ctx, catalog, skipLedger ? [] : decode(await tx.unsafe(sqlParameters(queryMovements), moveArgs)), serviceId)
   })
 }
-module.exports = { inventoryRequest, inventoryServiceCoverage, inventoryProductPhotoAllowed }
+module.exports = { inventorySnapshotReader, inventoryRequest, inventoryServiceCoverage, inventoryProductPhotoAllowed }

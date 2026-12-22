@@ -26,7 +26,7 @@ function sqlParameters(query) {
   return query.replace(/\?/g, () => `$${++index}`)
 }
 
-function mailStore(query) {
+function mailStore(query, postgres = false) {
   const run = (sql, params = []) => query(sql, params)
   return {
     async ensure() { for (const sql of MAIL_SCHEMA) await run(sql) },
@@ -63,6 +63,15 @@ function mailStore(query) {
     async unapplied(key, limit = 100) { return run("SELECT id,ticket_id,entry_id,status,attempts,last_error,message_id,mailbox_key,finished_at FROM pignus_ticket_mail_outbox WHERE mailbox_key=? AND status NOT IN ('queued','sending') AND result_applied=0 ORDER BY created_at,id LIMIT ?", [key, limit]) },
     async applied(id, status, attempts) { await run('UPDATE pignus_ticket_mail_outbox SET result_applied=1 WHERE id=? AND status=? AND attempts=?', [id, status, attempts]) },
     async status(key) {
+      if (postgres) {
+        const [row] = await run(`SELECT c.activated_at, c.last_success_at, c.last_error,
+          (SELECT count(*) FROM pignus_ticket_mail_skipped WHERE mailbox_key=m.key) AS skipped,
+          (SELECT json_object_agg(status,total) FROM
+            (SELECT status,count(*) AS total FROM pignus_ticket_mail_outbox WHERE mailbox_key=m.key GROUP BY status) counts) AS outbound
+          FROM (SELECT ?::text AS key) m LEFT JOIN pignus_ticket_mail_cursor c ON c.mailbox_key=m.key`, [key])
+        return { activatedAt: row.activated_at || null, lastSuccessAt: row.last_success_at || null,
+          lastError: row.last_error ? JSON.parse(row.last_error) : null, outbound: row.outbound || {}, skipped: Number(row.skipped) }
+      }
       const [cursor, queue, skipped] = await Promise.all([
         this.cursor(key),
         run('SELECT status,count(*) AS total FROM pignus_ticket_mail_outbox WHERE mailbox_key=? GROUP BY status', [key]),
@@ -75,7 +84,7 @@ function mailStore(query) {
 
 const ensurePostgresMailSchema = require('./ticket-schema.cjs').postgresTicketSchema(MAIL_SCHEMA)
 function postgresTicketMailStore(sql) {
-  const store = mailStore((query, params) => sql.unsafe(sqlParameters(query), params))
+  const store = mailStore((query, params) => sql.unsafe(sqlParameters(query), params), true)
   store.ensure = () => ensurePostgresMailSchema(sql)
   return store
 }

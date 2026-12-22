@@ -966,7 +966,7 @@ export default function App() {
     independentService: !command.sourceDay && (!command.operation || ['service-preparation', 'team-members'].includes(command.operation)),
     separateUnrelatedDrafts: ['task-remove', 'team-remove'].includes(command.operation),
     quickAction: true, creationAttempt: command.creationAttempt,
-    recoverSlowEdit: ['task-remove', 'team-remove'].includes(command.operation) || Boolean(command.baseRecord && !command.operation && !command.sourceDay && !command.dailyDraft),
+    recoverSlowEdit: ['task-remove', 'team-remove', 'team-members'].includes(command.operation) || Boolean(command.baseRecord && !command.operation && !command.sourceDay && !command.dailyDraft),
     isolatedMove: Boolean(command.sourceDay && (command.task?.vehicleControl || command.advanceToFriday)) })
   const persistWeeklyConfiguration = buildNext => persistStateCommand(snapshot => stateOperations(snapshot, buildNext(snapshot)), { combinePendingState: true, rebaseOnRecordConflict: true })
   const roleBaseline = id => structuredClone(lastServerSnapshotRef.current?.roles?.find(role => String(role.id) === String(id)))

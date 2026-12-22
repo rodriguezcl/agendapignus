@@ -45,7 +45,7 @@ async function appendOperationalAudit(sql, entries, { shadowPrepared = false } =
       before_payload=excluded.before_payload, after_payload=excluded.after_payload, original_payload=excluded.original_payload`
   const legacyTrim = 'delete from pignus_audit_log where id in (select id from pignus_audit_log order by occurred_at desc offset 100)'
   const shadowTrim = 'delete from normalized_shadow.audit_events where id in (select id from normalized_shadow.audit_events order by occurred_at desc offset 100)'
-  if (shadowPrepared) {
+  if (shadowPrepared || await normalizedShadowIsPrepared(sql)) {
     // Both inserts share one round trip; both trims share the next. Trimming
     // must be a separate statement so its snapshot includes every inserted
     // event (including batches larger than the 100-event retention limit).
@@ -56,9 +56,6 @@ async function appendOperationalAudit(sql, entries, { shadowPrepared = false } =
   }
   await queryRows(sql, legacyInsert, [JSON.stringify([...first.values()])])
   await queryRows(sql, legacyTrim)
-  if (!(await normalizedShadowIsPrepared(sql))) return
-  await queryRows(sql, shadowInsert, [JSON.stringify([...last.values()])])
-  await queryRows(sql, shadowTrim)
 }
 
 async function upsertVehicleInsuranceDocument(sql, document) {

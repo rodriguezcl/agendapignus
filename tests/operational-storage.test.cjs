@@ -108,14 +108,14 @@ for (const shadowPrepared of [false, true]) test(`audit batches keep exact paylo
       before: null, after: { detail: 'Texto con comillas: \"prueba\"' }
     }))
     await appendOperationalAudit(sql, events, { shadowPrepared })
-    assert.equal(statements.length, shadowPrepared ? 2 : 6, 'known schema batches both inserts and both trims')
+    assert.equal(statements.length, shadowPrepared ? 2 : 4, 'known schema batches both inserts and both trims')
     const legacy = (await pg.query('select data from pignus_audit_log order by occurred_at')).rows.map(row => row.data)
     const shadow = (await pg.query('select original_payload from normalized_shadow.audit_events order by occurred_at')).rows.map(row => row.original_payload)
     assert.deepEqual(legacy, events.slice(-100))
     assert.deepEqual(shadow, legacy)
     statements.length = 0
     await appendOperationalAudit(sql, events, { shadowPrepared })
-    assert.equal(statements.length, shadowPrepared ? 2 : 6)
+    assert.equal(statements.length, shadowPrepared ? 2 : 4)
     assert.equal((await pg.query('select count(*)::int as n from pignus_audit_log')).rows[0].n, 100)
     statements.length = 0
     await appendOperationalAudit(sql, [], { shadowPrepared })

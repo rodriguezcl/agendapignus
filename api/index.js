@@ -69,10 +69,10 @@ async function persistStateCollections(transaction, current, next, nextRevision,
   if (!policyOptions?.unchangedJourneys && !policyOptions?.journeysPrepared) prepareServiceJourneys(next, current)
   if (!policyOptions?.saleCorrectionIds?.length) {
     const ticketStore = require('./_lib/tickets-http.cjs').storeFor(transaction, 'sql')
-    const [ticketSchema] = await transaction`select to_regclass('public.pignus_ticket_notifications') as relation`
+    const ticketSchema = policyOptions?.queueSchema ?? (await transaction`select to_regclass('public.pignus_ticket_notifications') as relation`)[0]
     if (!ticketSchema?.relation) await ticketStore.ensure()
     if (policyOptions?.ticketReportRecordId) await ticketStore.syncLegacy({ ...next, history: next.history.filter(record => String(record.id) === String(policyOptions.ticketReportRecordId)) }, { connection: transaction })
-    await require('./_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, next, { connection: transaction, user: policyOptions?.ticketActor, reportRecordId: policyOptions?.ticketReportRecordId, staffingOnly: policyOptions?.staffingOnly }, 'sql')
+    await require('./_lib/service-completion-effects.cjs').syncServiceEffects(ticketStore, current, next, { connection: transaction, user: policyOptions?.ticketActor, reportRecordId: policyOptions?.ticketReportRecordId, staffingOnly: policyOptions?.staffingOnly, queueSchema: policyOptions?.queueSchema }, 'sql')
   }
   const versionedNext = { ...next, revision: Number(nextRevision) }
   return coordinateStateWrite(transaction, current, versionedNext, {
@@ -80,8 +80,8 @@ async function persistStateCollections(transaction, current, next, nextRevision,
     prepared,
     membershipDay: policyOptions?.membershipDay,
     writeLegacy: async (sql, state, previous) => {
-      await replaceCollections(sql, state, previous, policyOptions)
-      await sql`update pignus_preferences set value = ${String(state.revision)}, updated_at = now() where key = 'state_revision'`
+      const saved = await replaceCollections(sql, state, previous, { ...policyOptions, writeMembershipRevision: policyOptions?.staffingOnly })
+      if (!saved?.revisionWritten) await sql`update pignus_preferences set value = ${String(state.revision)}, updated_at = now() where key = 'state_revision'`
     }
   })
 }
@@ -386,7 +386,8 @@ async function handleLogin(req, res, sql) {
   // One snapshot for the rate limit and the matching account. Keep password
   // verification, role validation and session replacement in their original order.
   const [lookup] = await sql`
-    select a.attempts, a.blocked_until, e.data as employee
+    select a.attempts, a.blocked_until, e.data as employee,
+      case when e.id is not null then (select json_agg(data) from pignus_roles) end as roles
     from (select ${fingerprint}::text as fingerprint) input
     left join pignus_login_attempts a on a.fingerprint = input.fingerprint
     left join pignus_employees e on e.email = ${String(email || '').trim().toLowerCase()}
@@ -410,8 +411,7 @@ async function handleLogin(req, res, sql) {
     delete employee.password
     await sql`update pignus_employees set data = ${sql.json(employee)} where id = ${String(employee.id)}`
   }
-  const roles = (await sql`select data from pignus_roles`).map(row => row.data)
-  const user = userForEmployee(employee, roles)
+  const user = userForEmployee(employee, lookup.roles || [])
   if (!user) return send(res, 401, { error: 'El usuario no tiene un rol válido.' })
   const token = crypto.randomBytes(32).toString('hex')
   const sessionIdleTimeoutMs = sessionIdleTimeoutFor(user)
@@ -536,10 +536,29 @@ async function handleSaveState(req, res, sql, user) {
       const normalizedSnapshot = require('./_lib/storage-router.cjs').preparedSnapshots.has(current)
       timing.mark('read_state')
       const currentRevision = Number(current.revision)
+      let staffingOnly = false
       const verifyRevision = async () => {
-        const revisionRows = await transaction`select value from pignus_preferences where key = 'state_revision' for update`
+        // Check the queue schema in the same round trip as the revision lock.
+        // No readiness decision is reused outside this transaction.
+        const revisionRows = staffingOnly ? await transaction`
+          with locked as (select value from pignus_preferences where key = 'state_revision' for update),
+          ready as (
+            select t.oid from pg_class t
+            where t.oid in (to_regclass('pignus_appointment_whatsapp'), to_regclass('pignus_installation_experience_mail'))
+              and t.relrowsecurity
+              and exists (select 1 from pg_index where indrelid=t.oid and indisvalid
+                and indexrelid = case when t.oid=to_regclass('pignus_appointment_whatsapp')
+                  then to_regclass('appointment_whatsapp_pending') else to_regclass('installation_experience_pending') end)
+              and not exists (select 1 from aclexplode(coalesce(t.relacl, acldefault('r',t.relowner))) a
+                where a.grantee=0 or a.grantee in (select oid from pg_roles where rolname in ('anon','authenticated')))
+          )
+          select value, to_regclass('public.pignus_ticket_notifications') as relation,
+            exists(select 1 from ready where oid=to_regclass('pignus_appointment_whatsapp')) as whatsapp,
+            exists(select 1 from ready where oid=to_regclass('pignus_installation_experience_mail')) as email
+          from locked` : await transaction`select value from pignus_preferences where key = 'state_revision' for update`
         timing.mark('lock_wait')
         assertPreparedRevision(currentRevision, Number(revisionRows[0]?.value || 0))
+        if (staffingOnly) return revisionRows[0]
       }
       if (receipt) {
         const [stored] = await transaction`select value from pignus_preferences where key = ${receipt.key}`
@@ -608,7 +627,7 @@ async function handleSaveState(req, res, sql, user) {
         entries.push(auditEntry(user, 'Modificó', 'Agenda técnica', 'agenda-actual', ...snapshots))
       }
       const unchangedJourneys = Boolean(normalizedSnapshot && membershipDay && changedHistory.every(({ before, after }) => before && after && !before.serviceJourney && !after.serviceJourney))
-      const staffingOnly = Boolean(membershipDay && changedHistory.every(onlyStaffingChanged))
+      staffingOnly = Boolean(membershipDay && changedHistory.every(onlyStaffingChanged))
       const nextRevision = currentRevision + 1
       timing.mark('prepare_audit')
       let prepared
@@ -618,8 +637,8 @@ async function handleSaveState(req, res, sql, user) {
         recentNormalizedProjection = prepared.next
       }
       timing.mark('prepare_projection')
-      await verifyRevision()
-      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly })
+      const queueSchema = await verifyRevision()
+      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly, queueSchema })
       if (receipt) await setAuxiliaryPreference(transaction, receipt.key, receipt.digest, { shadowPrepared: persisted.shadowWritten })
       timing.mark('persist')
       if (current.customers !== next.customers && JSON.stringify(current.customers) !== JSON.stringify(next.customers)) await setAuxiliaryPreference(transaction, CUSTOMER_IMPORT_BACKUP_KEY, null)
@@ -1776,8 +1795,8 @@ module.exports = async function handler(req, res) {
       const { cctvRequest, cctvError, attachmentHeaders } = require('./_lib/cctv-http.cjs')
       try {
         const query = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)
-        const state = req.method === 'GET' && route === '/cctv' && !query.customerId && query.serviceIds == null
-          ? await readModuleState(sql, 'cctv', session.user, () => saveSnapshots.forRequest(sql))
+        const state = req.method === 'GET' && route === '/cctv' && query.serviceIds == null
+          ? await readModuleState(sql, 'cctv', session.user, () => saveSnapshots.forRequest(sql), query.customerId)
           : await saveSnapshots.forRequest(sql)
         const result = await cctvRequest({ connection: sql, kind: 'sql', user: session.user, state, method: req.method, route, query, input: req.method === 'POST' ? requestBody(req) : {} })
         if (result.file) { securityHeaders(res); for (const [key, value] of Object.entries(attachmentHeaders(result.file))) res.setHeader(key, value); return res.status(200).send(result.file.data) }

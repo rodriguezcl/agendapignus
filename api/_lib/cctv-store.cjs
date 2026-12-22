@@ -80,12 +80,8 @@ function createCctvStore({ sql, db }) {
   async function ensure() {
     if (pg) return ensureCommittedSchema(sql, 'cctv-services-v2', async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('cctv-services-schema-v1'))")
-      for (const statement of SCHEMA) await tx.unsafe(statement.replace('content BLOB', 'content BYTEA'))
-      for (const table of TABLES) {
-        await tx.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)
-        await tx.unsafe(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`)
-        await tx.unsafe(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON TABLE ${table} FROM anon; END IF; IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON TABLE ${table} FROM authenticated; END IF; END $$`)
-      }
+      await require('./schema-readiness.cjs').initializeProtectedTables(tx,
+        SCHEMA.map(statement => statement.replace('content BLOB', 'content BYTEA')), TABLES)
     })
     if (!sqliteReady) {
       db.exec('BEGIN IMMEDIATE')

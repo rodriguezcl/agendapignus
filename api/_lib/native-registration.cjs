@@ -190,8 +190,10 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       const search=normalize(String(query.search||'').trim().slice(0,160))
       const ticketId=String(query.legacyId||'').startsWith('legacy:ticket:') ? query.legacyId.slice('legacy:ticket:'.length) : null
-      const related=await tickets.registrationInbox(q,state,user,ticketId)
-      const summaries=ticketId ? await q(`SELECT id,service_id FROM ${TABLE}`) : await store.list(true)
+      const [related,summaries]=await Promise.all([
+        tickets.registrationInbox(q,state,user,ticketId),
+        ticketId ? q(`SELECT id,service_id FROM ${TABLE}`) : store.list(true)
+      ])
       const legacy=require('./registration-inbox.cjs').legacyItems(state,user,related,summaries,Boolean(ticketId))
       if(query.legacyId) {
         const item=legacy.find(item=>item.id===query.legacyId)

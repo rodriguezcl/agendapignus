@@ -157,7 +157,7 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
   if (!attempts.current) attempts.current = createCctvCommandSession()
   const contactDirty = Object.keys(contactDraft).length > 0
   const dirty = Boolean(requirementDraft) || contactDirty || serialize(drafts) !== serialize(baseline.current)
-  useEffect(() => { onDraftStateChange?.({ dirty, busy: busy || fileBusy || loading }); return () => onDraftStateChange?.({ dirty: false, busy: false }) }, [dirty, busy, fileBusy, loading, onDraftStateChange])
+  useEffect(() => { onDraftStateChange?.({ dirty, busy: busy || fileBusy }); return () => onDraftStateChange?.({ dirty: false, busy: false }) }, [dirty, busy, fileBusy, onDraftStateChange])
   const load = async (preserveDraft = false) => {
     if (busyRef.current) return
     busyRef.current = true; setLoading(true); setLoadError('')
