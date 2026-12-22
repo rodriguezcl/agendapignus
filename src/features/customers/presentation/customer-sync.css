@@ -5,3 +5,12 @@
 .customer-sync-modal p { margin: 16px 0; }
 .customer-sync-modal section { margin-top: 24px; }
 .customer-sync-modal input { width: 100%; margin-top: 8px; }
+
+.customer-sync-modal .sync-times { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,210px),1fr)); gap:10px; }
+.customer-sync-modal .sync-times div { padding:12px; background:rgba(100,120,140,.08); border-radius:8px; }
+.customer-sync-modal .sync-times dt, .customer-sync-modal summary { font-weight:600; }
+.customer-sync-modal .sync-times dd { margin:4px 0 0; }
+.customer-sync-modal .sync-problem { padding:10px 12px; background:rgba(203,136,32,.10); border-left:3px solid #ba7600; overflow-wrap:anywhere; }
+.customer-sync-modal .sync-history { padding-left:20px; overflow-wrap:anywhere; }
+.customer-sync-modal .sync-history li { margin:8px 0; }
+.customer-sync-modal summary { cursor:pointer; }

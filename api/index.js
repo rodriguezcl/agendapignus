@@ -1487,7 +1487,7 @@ module.exports = async function handler(req, res) {
         await tx`select value from pignus_preferences where key = 'state_revision' for update`
         const current = await readState(tx)
         const activePigs=(current.customers||[]).filter(c=>/^PIG-\d+$/.test(c.account)&&c.kind!=='client'&&c.softguardPresence?.status!=='inactive').length
-        if(report.accounts.length<activePigs*0.9) throw Object.assign(new Error('Disminución de cuentas excesiva; requiere revisión.'),{statusCode:409})
+        if(report.accounts.length<activePigs*0.9) throw Object.assign(new Error('Disminución de cuentas excesiva; requiere revisión.'),{statusCode:409,code:'REPORT_DROP'})
         const customers = require('./_lib/softguard-presence.cjs').reconcilePresence(current.customers || [], report, previous, now)
         const changes = customerImportChanges(current.customers || [], customers)
         if(changes.upsert.length) {
@@ -1495,7 +1495,7 @@ module.exports = async function handler(req, res) {
           await appendAudit(tx,[auditEntry({id:'softguard-sync',name:'Sincronización SoftGuard'},'Actualizó presencia en SoftGuard','Abonados / Clientes','softguard-presence',{}, {modified:changes.upsert.length})])
         }
       } })) }
-      catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo procesar la sincronización.' }) }
+      catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo procesar la sincronización.', code: error.statusCode ? error.code : undefined }) }
     }
     if (route === '/tickets/mail/process') {
       const { createMailService, workerAuthorized } = require('./_lib/ticket-mail-service.cjs')
@@ -1525,10 +1525,11 @@ module.exports = async function handler(req, res) {
       try { return send(res, 200, await require('./_lib/web-push.cjs').request({ sql, user: session.user, sessionHash: session.hash, method: req.method, input: requestBody(req), readState })) }
       catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo configurar este dispositivo.' }) }
     }
-    if (route === '/customers/sync' || route === '/customers/sync/token') {
+    if (['/customers/sync', '/customers/sync/token', '/customers/sync/cancel'].includes(route)) {
       if (!(isGranular(session.user) ? canPermission(session.user, 'customers.import') : userCan(session.user, 'accountsImport'))) return send(res, 403, { error: 'No tenés permiso para sincronizar abonados.' })
-      const mode = route.endsWith('/token') ? (req.method === 'POST' ? 'token' : '') : req.method === 'GET' ? 'status' : req.method === 'POST' ? 'request' : ''
-      try { return send(res, 200, await require('./_lib/customer-sync.cjs').handle({ sql, mode, user: session.user })) }
+      const mode = route === '/customers/sync' ? (req.method === 'GET' ? 'status' : req.method === 'POST' ? 'request' : '')
+        : req.method === 'POST' ? route.split('/').pop() : ''
+      try { return send(res, 200, await require('./_lib/customer-sync.cjs').handle({ sql, mode, user: session.user, body: mode === 'cancel' ? requestBody(req) : {} })) }
       catch (error) { return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo procesar la sincronización.' }) }
     }
     try { endpointPolicy.assertEndpointPermission(session.user, req.method, route) } catch (error) { return send(res, error.statusCode || 403, { error: error.message, code: error.code, permission: error.permission }) }

@@ -1,5 +1,26 @@
 # Sincronizacion SoftGuard / Agentec para Windows
 
+## Etapa 1 · Monitoreo y recuperación
+
+Orden de publicación: primero la aplicación y su API, después el paquete de Windows con `worker.cjs` y `run.cjs` de la misma versión. Usar el actualizador existente, conservar el usuario de la tarea, la configuración y los archivos pendientes. La actualización no regenera credenciales. No ejecutar dos tareas. Una PC habilitada puede tomar el trabajo horario al reconectarse.
+
+### Administración
+
+En Abonados y clientes → Estado se ven el contacto válido, el último ciclo confirmado y las últimas 20 entradas de actividad desde la publicación. La campana de Administración abre este panel. El monitor usa el mismo canal de lectura que el panel. Con Agenda visible consulta cada minuto en los demás módulos y cada diez segundos en Abonados y clientes. Al recuperar visibilidad vuelve a consultar. No necesita una tarea de escritura para calcular vencimientos. No envía correos ni avisos externos con Agenda cerrada.
+
+- A los 3 minutos sin contacto, se deshabilita el pedido manual. A los 10 minutos hay aviso, o antes si consta un rechazo reciente y falta contacto válido. Un rechazo de clave del conector no identifica a la PC ni implica que la contraseña de SoftGuard haya fallado. Varios intentos se agrupan. Los datos anteriores sin fecha de contacto o vinculación se tratan como no verificados.
+- A las 2 horas sin un ciclo correcto, aparece un aviso independiente. Se resuelve con un ciclo confirmado, incluso sin cambios. Una carga manual por archivo no reinicia ese reloj.
+- Si se requiere renovar la clave, solo un administrador con acceso a importar puede cancelar un pedido aún sin tomar, confirmar la cancelación y generar la clave nueva. No es posible cancelar un trabajo ya en ejecución desde este panel. La tarea automática mantiene su propia programación.
+- Si el panel indica que la importación quedó guardada, no repetirla a mano. Revisar la causa del cierre incompleto y los totales del informe. Comprobar el siguiente ciclo válido.
+
+### Compatibilidad y diagnóstico
+
+El sondeo actualizado anuncia `protocol: 2`. La API entrega un identificador aleatorio por operación y reutiliza el comprobante transaccional existente del importador. La clave de control no habilita importaciones. La vinculación de comprobantes requiere ambas versiones y un trabajo nuevo. Los conectores anteriores mantienen su ruta y su formato de respuesta. Un cierre sin cambios puede no tener comprobante de escritura.
+
+Tras una respuesta perdida se vuelve a comunicar el mismo resultado. Solo un cierre confirmado o un rechazo tipificado como `ALREADY_RECORDED` permite retirar el pendiente como entregado. Frente a un 400 o 409 que necesita revisión se conserva el envío en `%LOCALAPPDATA%\AgentecSoftguard\review-<id>-<causa>.json` sin bloquear los siguientes sondeos. Estos archivos son privados y pueden incluir la lista de cuentas. No adjuntarlos a tickets ni compartirlos. Los errores transitorios y de autorización conservan `remote-job.json`. No borrar los marcadores para forzar un reintento.
+
+El estado distingue un comprobante confirmado del resultado de presencia. Se consultan comprobantes para la ejecución actual, incluyendo respuestas tardías durante los primeros 20 minutos posteriores al error mientras el intento siga siendo el actual. Para intentos anteriores revisar la auditoría y la recuperación habitual. La detección de bajas sigue requiriendo dos informes completos consecutivos. Una caída excesiva del padrón interrumpe esa verificación.
+
 ## Recuperacion automatica de importaciones (protocolo 1)
 
 Publicar primero Agentec y luego actualizar una sola vez la PC: extraer el paquete en Descargas (fuera de C:\AgentecSoftguard) y abrir Actualizar.cmd con el mismo usuario Windows de la tarea. El actualizador espera las ejecuciones activas, conserva un respaldo del codigo y reemplaza solo los archivos del conector. No cambia credenciales, configuracion, tareas ni marcadores pendientes; conserva si la tarea estaba habilitada. No requiere escribir comandos.

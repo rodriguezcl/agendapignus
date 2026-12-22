@@ -43,9 +43,12 @@ async function main() {
     assert.equal(report.count, 2)
     await importReport(context, config, report, false)
     assert.equal(confirmed, 0, 'Preview must not confirm')
+    process.env.AGENTEC_SYNC_OPERATION = require('node:crypto').randomUUID()
     await importReport(context, config, report, true)
     assert.equal(confirmed, 1)
     const marker = JSON.parse(await fs.readFile(path.join(temp, 'AgentecSoftguard/pending-import.json'), 'utf8'))
+    assert.equal(marker.operationId, process.env.AGENTEC_SYNC_OPERATION)
+    delete process.env.AGENTEC_SYNC_OPERATION
     assert.equal(marker.hash, report.hash, 'Recovery marker persists until caller commits completion')
     await recoverPending(context, config, marker)
     assert.equal(confirmed, 1, 'Recovery of a completed import never repeats the POST')

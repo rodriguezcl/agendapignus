@@ -102,7 +102,11 @@ async function importReport(context, config, report, apply) {
     if (count !== report.count) throw fail('PREVIEW_MISMATCH', 'La vista previa de Agentec no coincide con el reporte.')
     if (!apply) return
     await recovery.checkProtocol(page)
-    const marker = { operationId: randomUUID(), hash: report.hash, count: report.count, at: new Date().toISOString() }
+    const assigned = process.env.AGENTEC_SYNC_OPERATION
+    if (assigned && !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(assigned)) {
+      throw fail('INVALID_OPERATION', 'Identificador de importación inválido.')
+    }
+    const marker = { operationId: assigned || randomUUID(), hash: report.hash, count: report.count, at: new Date().toISOString() }
     const url = new URL(recovery.endpoint, config.agentecUrl).href
     // Attach the durable ID to the existing, permission-checked import request.
     await page.route(url, async route => {

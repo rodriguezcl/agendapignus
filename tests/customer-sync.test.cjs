@@ -52,6 +52,9 @@ test('persistencia SQL, clave limitada, rotación y resultados', async () => {
     const [stored] = await sql`select token_hash from pignus_customer_sync`
     assert.notEqual(stored.token_hash, token)
     await assert.rejects(handle({ sql, mode: 'worker', bearer: '0'.repeat(64), body: { action: 'poll' } }), { statusCode: 401 })
+    await assert.rejects(handle({ sql, mode: 'request', user }), { statusCode: 409 })
+    const initial = await handle({ sql, mode: 'worker', bearer: token, body: { action: 'poll' } })
+    await handle({ sql, mode: 'worker', bearer: token, body: { action: 'finish', jobId: initial.job.id, status: 'unchanged', count: 1064 } })
     const first = await handle({ sql, mode: 'request', user })
     const again = await handle({ sql, mode: 'request', user })
     assert.equal(first.job.id, again.job.id)
