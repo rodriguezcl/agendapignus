@@ -1216,7 +1216,7 @@ export default function App() {
     let stopped = false
     const pendingRemoteSnapshot = createRevisionSnapshotCache()
     const remoteCheckStatus = createRemoteCheckStatus(setNotice)
-    const refreshRemoteState = async () => {
+    const refreshRemoteState = async (sessionRevision) => {
       // Un PUT de esta misma pestaña aumenta la revisión del servidor antes de
       // que React alcance a actualizar stateRevision. No debe tratarse como un
       // cambio externo durante esa pequeña ventana.
@@ -1230,7 +1230,7 @@ export default function App() {
       })
       refreshing = true
       try {
-        const data = await stateRepository.revision()
+        const data = Number.isSafeInteger(sessionRevision) ? { revision: sessionRevision } : await stateRepository.revision()
         // A request can finish after our own save started or was acknowledged.
         if (stopped || loggingOutRef.current || confirmedSaveRef.current || pendingStateSaves.current > 0) return
         const remoteRevision = Number(data.revision)
@@ -1271,15 +1271,20 @@ export default function App() {
     // The session heartbeat already runs every five seconds for office roles.
     // Keep the independent cadence for technical users and explicit link events.
     onSessionRevision.current = revision => {
-      if (revision == null || Number(revision) !== Number(stateRevisionRef.current) || remoteConflictRevisionRef.current != null) refreshWhenVisible()
+      if (!Number.isSafeInteger(revision) || revision < Number(stateRevisionRef.current) || remoteConflictRevisionRef.current != null) refreshWhenVisible()
+      else if (revision > Number(stateRevisionRef.current)) void refreshRemoteState(revision)
       else remoteCheckStatus.recovered()
     }
     const timer = authUser.roleCode === 'technician' ? window.setInterval(refreshWhenVisible, 5000) : null
-    window.addEventListener('focus', refreshWhenVisible)
-    window.addEventListener('pageshow', refreshWhenVisible)
+    // Office users already request a fresh revision through useSessionLifecycle
+    // on these four events. Technical sessions have an independent clock.
+    if (authUser.roleCode === 'technician') {
+      window.addEventListener('focus', refreshWhenVisible)
+      window.addEventListener('pageshow', refreshWhenVisible)
+      window.addEventListener('online', refreshWhenVisible)
+      document.addEventListener('visibilitychange', refreshWhenVisible)
+    }
     window.addEventListener('agenda-form-linked', refreshWhenVisible)
-    window.addEventListener('online', refreshWhenVisible)
-    document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
       stopped = true
       onSessionRevision.current = null
@@ -1337,7 +1342,8 @@ export default function App() {
   const notificationAccess = useMemo(() => dashboardNotificationAccess(permissionUser), [permissionUser])
   const agendaNoticeState = useTechnicianAgendaNotices({ enabled: Boolean(authUser && databaseReady && (legacyTechnician || technicalEnabled)), userKey: authUser?.id })
   const notificationsEnabled = inventoryPersonal || agendaNoticeState.enabled || isAdministrator || modulePermissions.budgets || allowed('notifications.tickets') || Object.entries(notificationAccess).some(([key, value]) => key.startsWith('notifications.') && value === true)
-  const passwordResetState = usePasswordResetRequests({ enabled: Boolean(authUser && databaseReady && notificationAccess['notifications.passwordRequests']), accountKey: authUser?.id || authUser?.email })
+  const noticeUserKey = JSON.stringify([authUser?.id || authUser?.email, permissionUser?.roleCode, permissionUser?.permissions])
+  const passwordResetState = usePasswordResetRequests({ enabled: Boolean(authUser && databaseReady && notificationAccess['notifications.passwordRequests']), accountKey: noticeUserKey })
   const [notificationNow, setNotificationNow] = useState(Date.now)
   const [activeNotificationId, setActiveNotificationId] = useState(null)
   const [collectionOpenRequest, setCollectionOpenRequest] = useState(null)
@@ -1361,9 +1367,9 @@ export default function App() {
   }, [authUser?.id, databaseReady, notificationsEnabled])
   const registrationNotificationState = useRegistrationNotifications({enabled:Boolean(authUser && databaseReady && allowed('notifications.registration')),userKey:JSON.stringify([authUser?.id,permissionUser?.permissions,permissionUser?.roleCode])})
   const experienceNotificationState = useExperienceMailNotifications({enabled:Boolean(authUser && databaseReady && allowed('notifications.experience')),userKey:JSON.stringify([authUser?.id || authUser?.email,permissionUser?.permissions,permissionUser?.roleCode]),revision:stateRevision})
-  const ticketNotificationState = useTicketNotifications({ enabled: Boolean(authUser && databaseReady && allowed('notifications.tickets')), userKey: authUser?.id || authUser?.email })
-  const budgetNoticeState = useBudgetNotifications({ enabled: Boolean(authUser && databaseReady && modulePermissions.budgets), userKey: authUser?.id || authUser?.email })
-  const accountZonesNotices = useAccountAlarmZoneNotices(Boolean(authUser && databaseReady && isAdministrator), authUser?.id)
+  const ticketNotificationState = useTicketNotifications({ enabled: Boolean(authUser && databaseReady && allowed('notifications.tickets')), userKey: noticeUserKey })
+  const budgetNoticeState = useBudgetNotifications({ enabled: Boolean(authUser && databaseReady && modulePermissions.budgets), userKey: noticeUserKey })
+  const accountZonesNotices = useAccountAlarmZoneNotices(Boolean(authUser && databaseReady && isAdministrator), noticeUserKey)
   const { inventoryNoticeState, materialOrderNoticeState } = useMaterialOrderNotices({
     inventoryEnabled: Boolean(authUser && databaseReady && (isAdministrator || inventoryPersonal)),
     ordersEnabled: Boolean(authUser && databaseReady && allowed('notifications.materialOrders')),

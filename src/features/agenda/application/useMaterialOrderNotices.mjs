@@ -1,3 +1,4 @@
+import { noticeFreshness } from '../../../infrastructure/http/notice-freshness.mjs'
 import { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
@@ -10,6 +11,7 @@ export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userK
   useEffect(() => {
     if (!userKey || (!inventoryEnabled && !ordersEnabled)) { setSnapshot(null); return }
     const controller = new AbortController()
+    const freshness = noticeFreshness()
     let active = false, queuedInventory = false, queuedOrders = false
 
     function publish(inventory, materialOrders) {
@@ -23,6 +25,7 @@ export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userK
     }
 
     async function load(withInventory, withOrders, invalidate = false) {
+      if (invalidate) freshness.invalidate()
       if (document.hidden || controller.signal.aborted || !(withInventory || withOrders)) return
       if (active) {
         // A saved change needs a fresh read after the request already in flight.
@@ -39,6 +42,8 @@ export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userK
         withInventory ? '/api/inventory?notice=1' : '/api/material-orders?notice=1'
       try {
         const result = await requestJson(endpoint, { signal: controller.signal, cache: 'no-store' })
+        if (withInventory === inventoryEnabled && withOrders === ordersEnabled &&
+            (together ? Array.isArray(result.inventory) && Array.isArray(result.materialOrders) : Array.isArray(result.items))) freshness.received()
         publish(together ? result.inventory : withInventory ? result.items : null, together ? result.materialOrders : withOrders ? result.items : null)
       } catch (failure) {
         if (!controller.signal.aborted && [401, 403].includes(failure.status)) publish(withInventory ? [] : null, withOrders ? [] : null)
@@ -49,7 +54,7 @@ export function useMaterialOrderNotices({ inventoryEnabled, ordersEnabled, userK
         if (againInventory || againOrders) void load(againInventory, againOrders)
       }
     }
-    const refresh = () => load(inventoryEnabled, ordersEnabled)
+    const refresh = event => { if (!freshness.skip(event)) return load(inventoryEnabled, ordersEnabled) }
     const changed = () => load(inventoryEnabled, ordersEnabled, true)
     refreshOrders.current = () => load(false, ordersEnabled, true)
     // The initial request already covers the revision that enabled these notices.

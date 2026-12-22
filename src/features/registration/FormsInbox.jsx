@@ -1,5 +1,5 @@
 import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { requestJson, readList } from '../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../presentation/contexts/permissions-context.jsx'
 import ModuleIntroduction from '../../components/ModuleIntroduction.jsx'
@@ -15,6 +15,7 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
   const [search,setSearch]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState(''),[page,setPage]=useState(1),[retry,setRetry]=useState(0)
   const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false)
   const [openError,setOpenError]=useState(''),[openRetry,setOpenRetry]=useState(0)
+  const lastSearch=useRef(search)
   const pauseList=Boolean(openRequest||selected)
   useEffect(()=>{
     if(pauseList)return
@@ -22,6 +23,7 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
     const {signal}=controller
     setLoading(true);setError('')
     const timer=setTimeout(()=>{
+      lastSearch.current=search
       readList('/api/registration/forms?'+new URLSearchParams({list:'1',search,kind,status,page:String(page)}),'items',{signal})
         .then(result=>{if(!signal.aborted)setData(result)})
         .catch(e=>{
@@ -30,7 +32,7 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
           setError(e.message)
         })
         .finally(()=>{if(!signal.aborted)setLoading(false)})
-    },200)
+    },search && search!==lastSearch.current ? 200 : 0)
     return()=>{clearTimeout(timer);controller.abort()}
   },[pauseList,search,kind,status,page,retry])
   useEffect(()=>{const changed=()=>setRetry(n=>n+1);window.addEventListener('registration-changed',changed);window.addEventListener('tickets-changed',changed);return()=>{window.removeEventListener('registration-changed',changed);window.removeEventListener('tickets-changed',changed)}},[])

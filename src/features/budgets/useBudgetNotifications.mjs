@@ -1,3 +1,4 @@
+import { noticeFreshness } from '../../infrastructure/http/notice-freshness.mjs'
 import { useCallback, useEffect, useState } from 'react'
 import { requestJson } from '../../infrastructure/http/json-request.mjs'
 
@@ -15,7 +16,9 @@ export default function useBudgetNotifications({ enabled, userKey }) {
     }
     const controller = new AbortController()
     let loading = false
-    async function load() {
+    const freshness = noticeFreshness()
+    async function load(event) {
+      if (freshness.skip(event)) return
       if (loading || document.hidden) return
       loading = true
       try {
@@ -33,6 +36,7 @@ export default function useBudgetNotifications({ enabled, userKey }) {
           detail: request.processedBy?.name ? `${request.processedBy.name} adjuntó el PDF. Abrí la solicitud para descargarlo.` : 'Abrí la solicitud para descargar el PDF.',
           target: { type: 'budget', id: request.id }
         }))
+        freshness.received()
         setSnapshot({ userKey, items: [...readyNotices, ...items] })
       } catch (error) {
         if (!controller.signal.aborted && [401, 403].includes(error.status)) setSnapshot(null)

@@ -1,5 +1,5 @@
 const { storageMode, readApplicationState } = require('./storage-router.cjs')
-const { roleCode } = require('./permission-catalog.cjs')
+const { roleCode, readScope } = require('./permission-catalog.cjs')
 
 // The caller holds a repeatable-read snapshot. Retain all visits, including
 // out-of-scope ones needed to detect ambiguous matches before applying access.
@@ -22,7 +22,37 @@ function projection(normalized) {
 }
 const queries = [projection(false), projection(true)]
 
-async function readRegistrationState(tx, user, form) {
+// Only unrestricted administrators can discard unrelated history. Retain all
+// potential Google matches (including cancelled visits), native anchors, and
+// both the original and current journey of a moved anchor.
+function adminInboxProjection(normalized) {
+  const payload = normalized ? 'original_payload' : 'data'
+  const history = normalized ? 'normalized_shadow.history_evidence' : 'pignus_work_history'
+  const customers = normalized ? "normalized_shadow.source_record_evidence WHERE collection='customers'" : 'pignus_customers'
+  const fields = serviceFields.map(key => `'${key}', h->'${key}'`).join(', ')
+  return `WITH visits AS NOT MATERIALIZED (
+    SELECT ${payload} AS h, ${payload}->>'id' AS id, ${payload}#>>'{serviceJourney,id}' AS journey,
+      ${normalized ? 'source_position' : 'created_at, id AS original_id'}
+    FROM ${history}
+  ), native AS MATERIALIZED (
+    SELECT id,service_id FROM pignus_registration_forms
+  ), anchors AS (
+    SELECT journey FROM visits WHERE id IN (SELECT service_id FROM native)
+  )
+  SELECT (SELECT jsonb_agg(jsonb_build_object(${fields}) ORDER BY ${normalized ? 'source_position' : 'created_at,original_id'})
+    FROM visits WHERE id IN (SELECT service_id FROM native)
+      OR 'service:' || id IN (SELECT id FROM native)
+      OR 'journey:' || journey IN (SELECT id FROM native)
+      OR journey IN (SELECT journey FROM anchors)
+      OR regexp_replace(normalize(concat_ws(' ',h->>'service',h->>'serviceType',h->>'serviceTypes'), NFD) COLLATE "C",
+         '[\u0300-\u036f]', '', 'g') ~ '[Ii][Nn][Ss][Tt][Aa][Ll]|[Cc][Aa][Mm][Bb][Ii][Oo]'
+    ) AS history,
+    (SELECT jsonb_agg(jsonb_build_array(${payload}->'customerId', ${payload}->'account')
+      ORDER BY ${normalized ? 'source_position' : 'created_at,account'}) FROM ${customers}) AS accounts`
+}
+const adminQueries = [adminInboxProjection(false), adminInboxProjection(true)]
+
+async function readRegistrationState(tx, user, form, inbox = false) {
   // Technician visibility also depends on the daily agenda and vehicle controls.
   if (roleCode(user) === 'technician' || storageMode() === 'shadow-read') return readApplicationState(tx)
   let normalized = false
@@ -51,6 +81,10 @@ async function readRegistrationState(tx, user, form) {
           FROM ${table} WHERE ${payload}->>'id'=$1 LIMIT 1)
       ORDER BY ${order}`, [form.service_id, form.id])
     return { history: history.map(row => row.record) }
+  }
+  if (inbox && roleCode(user)==='administrator' && readScope(user)==='all' && readScope(user,'customers')==='all') {
+    const [state] = await tx.unsafe(adminQueries[Number(normalized)])
+    return { history: state.history || [], customers: (state.accounts || []).map(([customerId,account]) => ({ customerId, account })) }
   }
   const [state] = await tx.unsafe(queries[Number(normalized)])
   return { history: state.history || [], customers: state.customers || [] }

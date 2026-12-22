@@ -94,8 +94,9 @@ test('una sola consulta por intervalo visible, una actualización tras guardar y
   }
   const requestJson = (url, { signal }) => new Promise(resolve => requests.push({ url, signal, resolve }))
   const source = fs.readFileSync(require.resolve('../src/features/agenda/application/useMaterialOrderNotices.mjs'), 'utf8')
+  const freshness = await import('../src/infrastructure/http/notice-freshness.mjs')
   const env = { module: { exports: {} }, window, document, AbortController,
-    require: name => name === 'react' ? react : name.includes('json-request') ? { requestJson } : { materialOrdersChanged: changed } }
+    require: name => name === 'react' ? react : name.includes('notice-freshness') ? freshness : name.includes('json-request') ? { requestJson } : { materialOrdersChanged: changed } }
   vm.runInNewContext(transformSync(source, { format: 'cjs' }).code, env)
   const render = (options = {}) => {
     hookIndex = 0

@@ -1,3 +1,4 @@
+import { noticeFreshness } from '../../../infrastructure/http/notice-freshness.mjs'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchWithTimeout } from '../../../infrastructure/http/fetch-timeout.mjs'
 
@@ -16,7 +17,9 @@ export function usePasswordResetRequests({ enabled, accountKey }) {
     setError('')
     setState({ accountKey, requests: [] })
     if (!enabled) return undefined
-    const load = async () => {
+    const freshness = noticeFreshness()
+    const load = async event => {
+      if (freshness.skip(event)) return
       if (loading || document.hidden) return
       loading = true
       const startedAtRevision = revision.current
@@ -26,6 +29,7 @@ export function usePasswordResetRequests({ enabled, accountKey }) {
         if (generation.current !== epoch || revision.current !== startedAtRevision) return
         if (response.status === 403) { setState({ accountKey, requests: [] }); return }
         if (!response.ok) throw new Error(data.error || 'No se pudieron consultar las solicitudes.')
+        if (Array.isArray(data.requests)) freshness.received()
         setState({ accountKey, ready: true, requests: Array.isArray(data.requests) ? data.requests : [] })
       } catch (loadError) {
         console.warn('No se pudieron actualizar las solicitudes de contraseña.', loadError)

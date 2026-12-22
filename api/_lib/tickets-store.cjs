@@ -25,7 +25,59 @@ const SCHEMA = [
   ...MAIL_SCHEMA,
   ...communications.NOTIFICATION_SCHEMA
 ]
-const ensurePostgresSchema = require('./ticket-schema.cjs').postgresTicketSchema(SCHEMA)
+// Superset of detectRegistrationForm. All legacy forms include this phrase,
+// even across title/body, whitespace or accents. JS verifies exact matches.
+// The same predicate is maintained by PostgreSQL on edits, imports and merges.
+const registrationCandidates = `status <> 'Fusionado' AND (
+  data::jsonb->>'registrationForm' IS NOT NULL OR
+  regexp_replace(normalize(coalesce(data::jsonb->>'title','') || ' ' ||
+    coalesce(data::jsonb->>'description',''), NFD) COLLATE "C", '[\u0300-\u036f]', '', 'g')
+    ~ '[Aa][Ll][Tt][Aa].+[Dd][Ee].+[Ss][Ee][Rr][Vv][Ii][Cc][Ii][Oo]'
+)`
+const ensurePostgresSchema = require('./ticket-schema.cjs').postgresTicketSchema([
+  ...SCHEMA,
+  `CREATE INDEX IF NOT EXISTS pignus_tickets_registration_v1 ON pignus_tickets(updated_at DESC) WHERE ${registrationCandidates}`
+])
+// Only the first page needs a snapshot. Keep the original eligibility,
+// chronological order, first eligible representative and full result count.
+function formServiceChoices(state, user, params) {
+  const history = state.history || []
+  const groups = new Map()
+  for (const record of history) {
+    const key = record.serviceJourney?.id
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(record)
+  }
+  const writable = new Map()
+  function eligible(record) {
+    if (!registration.installation(record, state)) return false
+    if (params.customerId && String(read.customerForRecord(record, state)?.customerId || record.customerId) !== String(params.customerId)) return false
+    if (!record.serviceJourney) return read.serviceWritable(record, user, state)
+    const visits = groups.get(record.serviceJourney.id)
+    if (!writable.has(visits)) writable.set(visits, visits.every(visit => read.serviceWritable(visit, user, state)))
+    return writable.get(visits)
+  }
+  const records = history.filter(eligible).sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time).localeCompare(String(b.time)))
+  const seen = new Set(), needle = d.normalized(params.search), items = []
+  let total = 0
+  for (const r of records) {
+    const key = r.serviceJourney?.id || r.id
+    if (seen.has(key)) continue
+    seen.add(key)
+    const visits = r.serviceJourney ? groups.get(r.serviceJourney.id) : [r]
+    if (params.serviceId && !visits.some(v => String(v.id) === String(params.serviceId))) continue
+    const label = [r.client || r.clientAccount, r.date, r.time, r.service].filter(Boolean).join(' · ')
+    if (needle && !d.normalized(label).includes(needle)) continue
+    total++
+    if (items.length >= 50) continue
+    const ordered = visits.slice().sort((a,b) => String(a.id).localeCompare(String(b.id)))
+    items.push({ id:String(r.id), label, customerId:String(read.customerForRecord(r,state)?.customerId || r.customerId || ''),
+      reservation:Boolean(r.subscriberReservation), date:r.date, time:r.time, form:r.form || '', formEmail:r.formEmail || '',
+      existingFormEmails:[...new Set(ordered.map(visit => visit.formEmail).filter(Boolean))],
+      snapshot:registration.serviceSnapshot(state, r, ordered) })
+  }
+  return { items, total }
+}
 const parse = row => row ? JSON.parse(row.data) : null
 const commandFingerprint = input => crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex')
 const safeNum = value => Math.max(1, Math.min(100, Math.floor(Number(value) || 1)))
@@ -311,13 +363,7 @@ function createTicketStore({ sql, db }) {
       }
       if(mode==='formServices'){
         if(!d.can(user,'linkService')||!policy.can(user,'planning.commercial')||!policy.can(user,'records.contact'))d.fail('No tenés permiso para aplicar formularios.',403)
-        const needle=d.normalized(params.search), seen=new Set()
-        const items=(state.history||[]).filter(r=>registration.installation(r,state)&&registration.relatedServices(state,r).every(visit=>read.serviceWritable(visit,user,state))&&(!params.customerId||String(read.customerForRecord(r,state)?.customerId||r.customerId)===String(params.customerId)))
-          .sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time)))
-          .filter(r=>{const key=r.serviceJourney?.id||r.id;if(seen.has(key))return false;seen.add(key);return true})
-          .map(r=>({id:String(r.id),label:[r.client||r.clientAccount,r.date,r.time,r.service].filter(Boolean).join(' · '),customerId:String(read.customerForRecord(r,state)?.customerId||r.customerId||''),reservation:Boolean(r.subscriberReservation),date:r.date,time:r.time,form:r.form||'',formEmail:r.formEmail||'',existingFormEmails:[...new Set(registration.relatedServices(state,r).map(visit=>visit.formEmail).filter(Boolean))],snapshot:registration.serviceSnapshot(state,r)}))
-          .filter(r=>(!params.serviceId||registration.relatedServices(state,state.history.find(record=>String(record.id)===r.id)).some(visit=>String(visit.id)===String(params.serviceId)))&&(!needle||d.normalized(r.label).includes(needle)))
-        return {items:items.slice(0,50),total:items.length}
+        return formServiceChoices(state, user, params)
       }
       if(mode==='services'){if(!d.can(user,'linkService'))d.fail('No tenés permiso para vincular servicios.',403);return {items:(state.history||[]).filter(r=>read.serviceReadable(r,user,state)&&(!params.customerId||String(read.customerForRecord(r,state)?.customerId||r.customerId)===String(params.customerId))).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,100).map(r=>({id:String(r.id),date:r.date,label:`${r.date||''} · ${r.client||r.clientAccount||''} · ${r.service||r.serviceType||r.detail||'Servicio'}`}))}}
       if(mode==='duplicates') { const customer=d.duplicateCustomer(params,user,state,{allowNoCustomer:true});const customerId=String(customer?.customerId||customer?.id||''); return customerId?{...await duplicates(execute,customerId,user,state,config),customerId}:{customerId:'',candidates:[],duplicateToken:''} }
@@ -726,14 +772,16 @@ function createTicketStore({ sql, db }) {
     let rows
     if(ticketId!==null) rows=await q('SELECT data FROM pignus_tickets WHERE id=?',[ticketId])
     else if(pg) {
-      // Older emails may be recognized only from their text. Use the same
-      // normalizer and apply full visibility checks to every candidate below.
-      const candidates=await q(`SELECT id, data::jsonb->>'title' AS title, data::jsonb->>'description' AS description,
-        data::jsonb->>'registrationForm' AS form FROM pignus_tickets WHERE status<>'Fusionado'`)
-      const ids=candidates.filter(t=>t.form||registration.detectRegistrationForm(t.title,t.description)).map(t=>t.id)
-      if(!ids.length)return []
-      // Bind the pre-encoded array as text so postgres.js does not JSON-encode it again.
-      rows=await q("SELECT data FROM pignus_tickets WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)) AND status<>'Fusionado' ORDER BY updated_at DESC",[JSON.stringify(ids)])
+      // Readers with global visibility do not need conversations, commercial
+      // fields or even title/body when the ticket has explicit form metadata.
+      const globalScope = !d.personalScope(user) && d.can(user,'scope.all')
+      const fields = globalScope ? `coalesce((SELECT jsonb_object_agg(k,v) FROM jsonb_each(t) AS field(k,v)
+        WHERE k IN ('id','number','version','status','updatedAt','customerId','registrationForm')
+          OR (k IN ('title','description') AND jsonb_typeof(t->'registrationForm') IS DISTINCT FROM 'object')
+      ),'{}'::jsonb)::text` : 't::text'
+      rows = await q(`WITH candidates AS MATERIALIZED (
+        SELECT data::jsonb AS t, updated_at FROM pignus_tickets WHERE ${registrationCandidates}
+      ) SELECT ${fields} AS data FROM candidates ORDER BY updated_at DESC`)
     } else rows=await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
     return rows.map(parse)
       .filter(item=>item.status!=='Fusionado' && d.visible(item,user,state,config))

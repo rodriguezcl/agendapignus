@@ -7,7 +7,7 @@ const vm = require('node:vm')
 
 const source = frontendSource()
 const end = source.indexOf('const refreshWhenVisible =')
-const start = source.lastIndexOf('const refreshRemoteState = async () => {', end)
+const start = source.lastIndexOf('const refreshRemoteState = async (sessionRevision) => {', end)
 assert.ok(start >= 0 && end > start)
 
 async function refresh({ dirty = false, failures = 0, attempts = 1, initialNotice = '', repeatThenDiscard = false, hasUnsavedFormFields = () => dirty } = {}) {

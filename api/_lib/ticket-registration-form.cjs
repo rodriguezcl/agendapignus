@@ -24,7 +24,7 @@ function formServicePatch(state, record, email, form = 'Completo') {
  return {next,after}
 }
 function relatedServices(state,record) {return (record.serviceJourney ? (state.history||[]).filter(item=>item.serviceJourney?.id===record.serviceJourney.id) : [record]).sort((a,b)=>String(a.id).localeCompare(String(b.id)))}
-function serviceSnapshot(state,record) {return JSON.stringify(relatedServices(state,record).map(item=>({id:String(item.id),customerId:item.customerId||'',subscriberReservation:Boolean(item.subscriberReservation),status:item.status||'',service:item.service||'',serviceTypes:item.serviceTypes||[],form:item.form||'',formEmail:item.formEmail||'',date:item.date||'',time:item.time||'',journey:item.serviceJourney||null})))}
+function serviceSnapshot(state,record,visits=relatedServices(state,record)) {return JSON.stringify(visits.map(item=>({id:String(item.id),customerId:item.customerId||'',subscriberReservation:Boolean(item.subscriberReservation),status:item.status||'',service:item.service||'',serviceTypes:item.serviceTypes||[],form:item.form||'',formEmail:item.formEmail||'',date:item.date||'',time:item.time||'',journey:item.serviceJourney||null})))}
 function applied(ticket) {return Boolean(ticket.registrationForm?.serviceId && ticket.status==='Resuelto')}
 function installationSuggestion(state) { const found=(state.services||[]).filter(s=>s.status==='Activo'&&/^(instalacion de alarma|instalacion de alarmas)$/.test(normalize(s.name)));return found.length===1?String(found[0].id):'' }
 function registrationFormTitle(ticket, showEmail = true) {

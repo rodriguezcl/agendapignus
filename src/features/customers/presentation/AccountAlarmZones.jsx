@@ -1,3 +1,4 @@
+import { noticeFreshness } from '../../../infrastructure/http/notice-freshness.mjs'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import AlarmZonesEditor from '../../../components/AlarmZonesEditor.jsx'
@@ -202,14 +203,17 @@ export function useAccountAlarmZoneNotices(enabled, userKey) {
     const controller = new AbortController()
     let loading = false
     let queued = false
-    async function refresh() {
+    const freshness = noticeFreshness()
+    async function refresh(event) {
+      if (freshness.skip(event)) return
       if (document.hidden || controller.signal.aborted) return
-      if (loading) { queued = true; return }
+      if (loading) { if (event?.type !== 'focus' && event?.type !== 'visibilitychange') queued = true; return }
       loading = true
       try {
         const result = await read({ view: 'notifications' }, controller.signal)
         if (!controller.signal.aborted && Array.isArray(result.notifications) &&
             result.notifications.every(item => item?.id && typeof item.title === 'string')) {
+          freshness.received()
           setSnapshot({ userKey, items: result.notifications })
         }
       } catch (error) {

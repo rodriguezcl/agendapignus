@@ -1,3 +1,4 @@
+import { noticeFreshness } from '../infrastructure/http/notice-freshness.mjs'
 import { useEffect, useRef, useState } from 'react'
 import { requestJson } from '../infrastructure/http/json-request.mjs'
 
@@ -20,12 +21,15 @@ export default function useWebPush(userKey) {
     setEnabled(false); setBusy(true); setMessage('')
     config.current = null; registration.current = null
     if (!supported) { setBusy(false); return () => { alive.current = false } }
-    const init = async () => {
+    const freshness = noticeFreshness()
+    const init = async event => {
+      if (freshness.skip(event)) return
       if (canceled || running || operation.current) return
       running = true
       const token = {}; operation.current = token; setBusy(true)
       try {
         const settings = await requestJson(endpoint)
+        freshness.received()
         if (canceled) return
         if (!settings.available) { setMessage('Las notificaciones del dispositivo todavía no están disponibles.'); return }
         config.current = settings
@@ -53,7 +57,7 @@ export default function useWebPush(userKey) {
         } else if (preference === 'on' && Notification.permission === 'denied') {
           setMessage('Tu preferencia está guardada, pero el navegador bloqueó las notificaciones. Permitilas en los ajustes de este sitio o aplicación.')
         }
-      } catch { if (!canceled) setMessage('No se pudo conectar el dispositivo. Tu preferencia se conserva; reintentaremos cuando vuelvas a la plataforma o recuperes la conexión.') }
+      } catch { freshness.invalidate(); if (!canceled) setMessage('No se pudo conectar el dispositivo. Tu preferencia se conserva; reintentaremos cuando vuelvas a la plataforma o recuperes la conexión.') }
       finally { running = false; if (operation.current === token) operation.current = null; if (!canceled) setBusy(false) }
     }
     void init()

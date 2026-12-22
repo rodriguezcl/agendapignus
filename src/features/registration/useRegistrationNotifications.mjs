@@ -1,3 +1,4 @@
+import { noticeFreshness } from '../../infrastructure/http/notice-freshness.mjs'
 import { useEffect, useState } from 'react'
 import { readList } from '../../infrastructure/http/json-request.mjs'
 import { isRegistrationNotice, registrationDetail, registrationRefreshMs } from '../../../shared/registration/notifications.mjs'
@@ -13,16 +14,21 @@ export default function useRegistrationNotifications({ enabled, userKey }) {
     const controller = new AbortController()
     const { signal } = controller
     let running = false, invalidated = false
-    const refresh = async () => {
+    const freshness = noticeFreshness()
+    const refresh = async event => {
+      if (freshness.skip(event)) return
       if (signal.aborted || running || document.hidden) return
       running = true
       invalidated = false
       try {
         const data = await readList('/api/registration/forms?notices=1', valid, { signal })
-        if (!signal.aborted && !invalidated) setSnapshot({
-          key: userKey, items: data.items, stale: false,
-          legacyDetails: data.legacyDetails, receivedAt: Date.now()
-        })
+        if (!signal.aborted && !invalidated) {
+          freshness.received()
+          setSnapshot({
+            key: userKey, items: data.items, stale: false,
+            legacyDetails: data.legacyDetails, receivedAt: Date.now()
+          })
+        }
       } catch (error) {
         if (!signal.aborted) setSnapshot(previous => [401, 403].includes(error.status)
           ? empty : { ...previous, stale: true })

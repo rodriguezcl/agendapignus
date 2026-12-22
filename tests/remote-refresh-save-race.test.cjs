@@ -7,7 +7,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 async function harness() {
   const { canRefreshRemote, REMOTE_EDIT_NOTICE } = await import('../src/features/state/application/remote-refresh-policy.mjs')
   const source = fs.readFileSync(path.join(__dirname, '../src/App.jsx'), 'utf8')
-  const start = source.indexOf('    const refreshRemoteState = async () => {')
+  const start = source.indexOf('    const refreshRemoteState = async (sessionRevision) => {')
   const end = source.indexOf('    const refreshWhenVisible =', start)
   assert.ok(start > 0 && end > start)
   let revisionResolve, stateResolve
@@ -57,4 +57,17 @@ test('una revisión realmente nueva conserva el aviso y protege el formulario ab
   assert.equal(h.notices.length, 1)
   assert.match(h.notices[0], /otra sesión/)
   assert.deepEqual(h.applied, [])
+})
+
+test('la revisión nueva de sesión abre el estado sin repetir el pedido de revisión', async () => {
+  const h = await harness()
+  let reads = 0
+  h.context.stateRepository.revision = async () => { reads++; return {revision:11} }
+  const pending = h.refresh(11)
+  await tick()
+  h.state({revision:11,history:[]})
+  await pending
+  assert.equal(reads,0)
+  assert.equal(h.notices.length,1)
+  assert.equal(h.applied.length,0)
 })
