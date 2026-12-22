@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom'
 import Icon from '../../../components/ui/Icon.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
-import { NewTicket } from '../../tickets/Tickets.jsx'
 import { ticketDate, ticketNumber, ticketStatusLabel } from '../../tickets/ticket-ui.mjs'
 
+const NewTicket = React.lazy(() => import('../../tickets/Tickets.jsx').then(module => ({ default: module.NewTicket })))
 const pageSize = 20
 
 export default function CctvAccountTickets({ customer, onOpenTicket }) {
@@ -70,7 +70,9 @@ export default function CctvAccountTickets({ customer, onOpenTicket }) {
     {createError && <p className="cctv-alert" role="alert">{createError}</p>}
     {notice && <p className="cctv-success" role="status">{notice}</p>}
     {canCreate && creating && metadata && createPortal(
-      <NewTicket metadata={metadata} fixedCustomer={{ ...customer, id: customerId }} onClose={() => setCreating(false)} onSaved={ticketSaved} />,
+      <React.Suspense fallback={<p role="status">Cargando nuevo ticket…</p>}>
+        <NewTicket metadata={metadata} fixedCustomer={{ ...customer, id: customerId }} onClose={() => setCreating(false)} onSaved={ticketSaved} />
+      </React.Suspense>,
       document.querySelector('.app-shell') || document.body
     )}
     {error ? <div className="cctv-alert" role="alert">{error}

@@ -10,11 +10,10 @@ import { isGranular } from '../../../domain/access/permissions.mjs'
 import { usePermissions } from '../../../presentation/contexts/permissions-context.jsx'
 import { canReadRecord, canWriteRecord } from '../../../domain/access/record-scope.mjs'
 import FollowupSummary from '../../followups/FollowupSummary.jsx'
-import Tickets from '../../tickets/Tickets.jsx'
 import useTicketNotifications from '../../tickets/useTicketNotifications.mjs'
 import NotificationCenter from '../../../components/NotificationCenter.jsx'
 import { selectTechnicianPendingNotifications } from '../../../domain/dashboard/dashboard-notifications.mjs'
-import React, { useState, useRef, useEffect, Suspense, lazy } from "react";
+import React, { useState, useRef, useMemo, useEffect, Suspense, lazy } from "react";
 import { TechnicianPortalErrorBoundary } from "../../../presentation/components/TechnicianPortalErrorBoundary.jsx";
 import { fetchWithTimeout } from "../../../infrastructure/http/fetch-timeout.mjs";
 import { currentLocalDate, prettyDate } from "../../../presentation/formatting.mjs";
@@ -45,6 +44,7 @@ import TechnicianReportModal from "../../../components/TechnicianReportModal.jsx
 import { CustomerServiceHistory } from "../../customers/presentation/CustomerServiceHistory.jsx";
 import { serviceAdvanceRepository } from "../../../infrastructure/repositories/service-advance-repository.mjs";
 
+const Tickets = lazy(() => import('../../tickets/Tickets.jsx'))
 const CctvServices = lazy(() => import('../../cctv/presentation/CctvServices.jsx'))
 const PersonalInventory = lazy(() => import('../../inventory/presentation/PersonalInventory.jsx'))
 const Budgets = lazy(() => import('../../budgets/presentation/Budgets.jsx'))
@@ -126,7 +126,9 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const requestTicketNavigation = proceed => { const event = new CustomEvent('pignus:before-navigate', { cancelable: true, detail: { proceed } }); if (window.dispatchEvent(event)) proceed() }
   const openTicket = detail => requestTicketNavigation(() => { setTicketRequest(detail); setView('tickets'); setMenuOpen(false) })
   const today = currentLocalDate()
-  const pendingNotices = selectTechnicianPendingNotifications({ history, weekly, today, user: permissionSubject })
+  const pendingNotices = useMemo(() => selectTechnicianPendingNotifications({
+    history, weekly, today, user: permissionSubject
+  }), [history, weekly, today, permissionSubject])
   const personalReturnNotices = inventoryNoticeState?.items?.filter(item => item.target?.type === 'personal-returns') || []
   const openNotice = notice => {
     if (notice.target.type === 'personal-returns') return requestTicketNavigation(() => { setView('returns'); setMenuOpen(false) })
@@ -165,11 +167,18 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const expandedServiceCardsRef = useRef(new Set())
   const resolved = technicianRecordResolved
   const directChildWithClass = (element, className) => Array.from(element?.children || []).find(child => child.classList.contains(className)) || null
-  const assignedServices = history.filter(record => !controlPause.pausedVehicleControl(record, weekly) && canReadRecord(record, permissionSubject) && can(record.vehicleControl ? 'vehicle.controls.read' : 'records.read') && record.technicianIds?.some(id => String(id) === String(user.id))).sort((a, b) => `${a.date}-${a.time || ''}`.localeCompare(`${b.date}-${b.time || ''}`))
+  const readControls = can('vehicle.controls.read'), readServices = can('records.read')
+  const assignedServices = useMemo(() => history.filter(record =>
+    (record.vehicleControl ? readControls : readServices) &&
+    record.technicianIds?.some(id => String(id) === String(user.id)) &&
+    !controlPause.pausedVehicleControl(record, weekly) && canReadRecord(record, permissionSubject)
+  ).sort((a, b) => `${a.date}-${a.time || ''}`.localeCompare(`${b.date}-${b.time || ''}`)),
+  [history, weekly, permissionSubject, user.id, readControls, readServices])
   setVehicleControlAssignedRecords(assignedServices)
   const agendaCutoff = technicianAgendaCutoff(assignedServices, null, today, weekly)
-  const completedServices = assignedServices.filter(resolved).reverse()
-  const services = view === 'agenda' ? technicianAgendaServices(assignedServices, today, weekly) : view === 'history' && can('technical.history') ? filterTechnicianHistory(completedServices, historySearch) : []
+  const showHistory = view === 'history' && can('technical.history')
+  const completedServices = useMemo(() => showHistory ? assignedServices.filter(resolved).reverse() : [], [assignedServices, showHistory])
+  const services = view === 'agenda' ? technicianAgendaServices(assignedServices, today, weekly) : showHistory ? filterTechnicianHistory(completedServices, historySearch) : []
   const cameraServices = view === 'agenda' && can('cctv.view') ? services.filter((record, index) =>
     isCameraService(record) && (index === 0 || resolved(services[index - 1])) &&
     !blockingOverdueVehicleControl(services, index, today, weekly)) : []

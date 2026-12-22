@@ -16,13 +16,20 @@ export default function SubscriberMap({ customers, onOpenCustomer }) {
   const [filters, setFilters] = useState(initialFilters), [mode, setMode] = useState('heat'), [selectedKey, setSelectedKey] = useState(null), [page, setPage] = useState(1), [fitRequest, setFitRequest] = useState(0)
   const zonesMode = mode === 'zones'
   const rows = useMemo(() => subscriberMapRows(customers), [customers])
-  const scoped = useMemo(() => filterSubscriberMap(rows, { ...filters, quality: '' }), [rows, filters])
-  const filtered = useMemo(() => filterSubscriberMap(rows, filters), [rows, filters])
+  const { search, zone, city, neighborhood, quality } = filters
+  const scoped = useMemo(() => filterSubscriberMap(rows, { search, zone, city, neighborhood }), [rows, search, zone, city, neighborhood])
+  const filtered = useMemo(() => quality ? filterSubscriberMap(scoped, { quality }) : scoped, [scoped, quality])
   const located = useMemo(() => filtered.filter(row => row.coordinates), [filtered])
   const selected = filtered.find(row => row.key === selectedKey)
   const pages = Math.max(1, Math.ceil(filtered.length / 20)), currentPage = Math.min(page, pages)
-  const pending = scoped.filter(row => !row.coordinates).length
-  const references = scoped.filter(row => row.coordinates && row.quality !== 'coordinates').length
+  const { pending, references } = useMemo(() => {
+    let pending = 0, references = 0
+    for (const row of scoped) {
+      if (!row.coordinates) pending++
+      else if (row.quality !== 'coordinates') references++
+    }
+    return { pending, references }
+  }, [scoped])
   const cities = useMemo(() => options(filterSubscriberMap(rows, { zone: filters.zone }), 'city'), [rows, filters.zone])
   const neighborhoods = useMemo(() => options(filterSubscriberMap(rows, { zone: filters.zone, city: filters.city }), 'neighborhood'), [rows, filters.zone, filters.city])
   const update = (key, value) => { setFilters(old => ({ ...old, [key]: value, ...(key === 'zone' ? { city: '', neighborhood: '' } : key === 'city' ? { neighborhood: '' } : {}) })); setSelectedKey(null); setPage(1) }

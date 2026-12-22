@@ -8,6 +8,37 @@ export function sameGeneratedVehicleControl(item, record, day = '') {
     && vehicleControlFriday({ ...item, date: item.date || day }) === vehicleControlFriday(record)
 }
 
+// A rescheduled control can match by alias on a different day, or by
+// vehicle and original Friday. Keep all candidates, including duplicates.
+export function indexGeneratedControls(records) {
+  const byAlias = new Map(), byVehicle = new Map()
+  const aliases = row => [row.id, row.historyId, row.taskId, row.sourceTaskId].filter(Boolean).map(String)
+  const add = (map, key, row) => {
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(row)
+  }
+  for (const record of records) {
+    if (!record?.vehicleControl) continue
+    for (const key of new Set(aliases(record))) add(byAlias, key, record)
+    const vehicle = String(record.vehicleId)
+    if (!byVehicle.has(vehicle)) byVehicle.set(vehicle, new Map())
+    add(byVehicle.get(vehicle), vehicleControlFriday(record), record)
+  }
+  return (item, day = '') => {
+    if (!item?.vehicleControl) return []
+    const matches = new Set()
+    for (const key of aliases(item)) {
+      for (const row of byAlias.get(key) || []) matches.add(row)
+    }
+    const vehicle = item.vehicleId != null && byVehicle.get(String(item.vehicleId))
+    if (vehicle) {
+      const friday = vehicleControlFriday({ ...item, date: item.date || day })
+      for (const row of vehicle.get(friday) || []) matches.add(row)
+    }
+    return [...matches]
+  }
+}
+
 const protectedControl = (record, fromDate, day = '') => (record.date || day) < fromDate
   || Boolean(record.startedAt || record.completedAt || record.technicalStatus || record.technicalReportedAt)
   || Boolean(record.status && record.status !== 'Pendiente')
@@ -19,12 +50,23 @@ export function prepareVehicleControlGeneration(snapshot, generated, fromDate) {
   const history = snapshot.history || []
   const plans = [...Object.entries(snapshot.agenda?.weekly || {}).filter(([day]) => !day.startsWith('_'))]
   if (snapshot.agenda?.date) plans.push([snapshot.agenda.date, snapshot.agenda])
+  const matches = indexGeneratedControls(generated)
+  const blocked = new Set(), originals = new Map()
+  for (const row of history) {
+    for (const candidate of matches(row)) {
+      if (!originals.has(candidate)) originals.set(candidate, row)
+      if (protectedControl(row, fromDate)) blocked.add(candidate)
+    }
+  }
+  for (const [day, plan] of plans) {
+    for (const team of plan.teams || []) for (const task of team.tasks || []) {
+      if (!task?.vehicleControl || !protectedControl(task, fromDate, day)) continue
+      for (const candidate of matches(task, day)) blocked.add(candidate)
+    }
+  }
   const records = generated.flatMap(candidate => {
-    const existing = history.filter(record => sameGeneratedVehicleControl(record, candidate))
-    if (protectedControl(candidate, fromDate) || existing.some(record => protectedControl(record, fromDate))) return []
-    if (plans.some(([day, plan]) => (plan.teams || []).some(team => (team.tasks || []).some(task =>
-      sameGeneratedVehicleControl(task, candidate, day) && protectedControl(task, fromDate, day))))) return []
-    const original = existing[0]
+    if (protectedControl(candidate, fromDate) || blocked.has(candidate)) return []
+    const original = originals.get(candidate)
     return [{
       ...original, ...candidate,
       id: original?.id || candidate.id,

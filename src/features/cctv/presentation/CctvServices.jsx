@@ -8,11 +8,20 @@ import { ticketAuthorColors } from '../../tickets/ticket-author-colors.mjs'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
 import { cctvRepository, createCctvCommandSession, cctvAttachmentUrl, encodeCctvFile } from '../../../infrastructure/repositories/cctv-repository.mjs'
 import schema from '../../../../shared/cctv-schema.cjs'
-import PlanimetryEditor from './PlanimetryEditor.jsx'
-import EquipmentEditor from './EquipmentEditor.jsx'
 import PlanUploads from './PlanUploads.jsx'
 import CctvAccountTickets from './CctvAccountTickets.jsx'
 import './cctv.css'
+
+const LazyEquipmentEditor = React.lazy(() => import('./EquipmentEditor.jsx'))
+const LazyPlanimetryEditor = React.lazy(() => import('./PlanimetryEditor.jsx'))
+
+function EquipmentEditor(props) {
+  return <React.Suspense fallback={<p role="status">Cargando equipos…</p>}><LazyEquipmentEditor {...props} /></React.Suspense>
+}
+
+function PlanimetryEditor(props) {
+  return <React.Suspense fallback={<p role="status">Cargando plano…</p>}><LazyPlanimetryEditor {...props} /></React.Suspense>
+}
 
 const CONTACT_FIELDS = [
   ['contactName', 'Nombre del contacto', 'text', 160],

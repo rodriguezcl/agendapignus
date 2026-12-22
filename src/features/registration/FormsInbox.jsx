@@ -1,3 +1,4 @@
+import { affectsRegistration } from '../../../shared/registration/notifications.mjs'
 import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import React, { useEffect, useRef, useState } from 'react'
 import { requestJson, readList } from '../../infrastructure/http/json-request.mjs'
@@ -35,7 +36,7 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
     },search && search!==lastSearch.current ? 200 : 0)
     return()=>{clearTimeout(timer);controller.abort()}
   },[pauseList,search,kind,status,page,retry])
-  useEffect(()=>{const changed=()=>setRetry(n=>n+1);window.addEventListener('registration-changed',changed);window.addEventListener('tickets-changed',changed);return()=>{window.removeEventListener('registration-changed',changed);window.removeEventListener('tickets-changed',changed)}},[])
+  useEffect(()=>{const changed=event=>{ if (affectsRegistration(event)) setRetry(n=>n+1) };window.addEventListener('registration-changed',changed);window.addEventListener('tickets-changed',changed);return()=>{window.removeEventListener('registration-changed',changed);window.removeEventListener('tickets-changed',changed)}},[])
   useEffect(()=>{
     if(!openRequest)return
     const {id,serviceId}=openRequest

@@ -31,3 +31,9 @@ export function combineRegistrationNotifications(operational, tickets, registrat
     ...registrations
   ]
 }
+
+// Only a receipt for the notification itself is known not to change a form.
+// Legacy events and unknown operations must still invalidate the inbox.
+export function affectsRegistration(event) {
+  return event?.type !== 'tickets-changed' || event.detail?.action !== 'markNotificationsRead'
+}

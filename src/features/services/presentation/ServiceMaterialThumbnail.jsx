@@ -1,7 +1,7 @@
 import React from 'react'
 import catalog from '../../../../shared/product-catalog.cjs'
 import { useProductCatalog } from '../../products/application/useProductCatalog.mjs'
-import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
+import { ReferencePhoto } from '../../products/presentation/ReferencePhoto.jsx'
 import '../../products/presentation/products.css'
 
 export default function ServiceMaterialThumbnail({ material }) {

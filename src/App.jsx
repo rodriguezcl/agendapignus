@@ -1387,9 +1387,10 @@ export default function App() {
     ? [notificationYear, notificationDate.slice(5, 7) === '12' ? notificationYear + 1 : null]
     : [])
   const operationalNotifications = useMemo(() => selectDashboardNotifications({
+    includeFollowups: false,
     history, weekly, vehicles, customers, passwordResetRequests: passwordResetState.requests,
     today: notificationDate, holidays: reservationCalendar.records, now: notificationNow, isAdministrator, user: permissionUser
-  }).filter(item => item.target?.type !== 'followup'), [history, weekly, vehicles, customers, passwordResetState.requests, notificationDate, reservationCalendar.records, notificationNow, isAdministrator, permissionUser])
+  }), [history, weekly, vehicles, customers, passwordResetState.requests, notificationDate, reservationCalendar.records, notificationNow, isAdministrator, permissionUser])
   const notifications = useMemo(() => {
     const safeItems = items => Array.isArray(items) ? items.filter(item => item?.id &&
       typeof item.title === 'string' && (item.detail == null || typeof item.detail === 'string')) : []

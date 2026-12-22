@@ -1347,8 +1347,8 @@ async function handleSubscriptionCorrection(req, res, sql, user) {
 async function handleCustomerImport(req, res, sql, user) {
   if (req.method === 'GET') {
     if (!isGranular(user) && user.roleCode !== 'administrator') return send(res, 403, { error: 'Solamente un administrador puede consultar importaciones reversibles.' })
-    const rows = await sql`select value from pignus_preferences where key = ${CUSTOMER_IMPORT_BACKUP_KEY}`
-    return send(res, 200, { canUndo: Boolean(rows[0]?.value) })
+    const rows = await sql`select octet_length(value) > 0 as available from pignus_preferences where key = ${CUSTOMER_IMPORT_BACKUP_KEY}`
+    return send(res, 200, { canUndo: Boolean(rows[0]?.available) })
   }
   const undo = req.method === 'DELETE'
   let responseMode = ''

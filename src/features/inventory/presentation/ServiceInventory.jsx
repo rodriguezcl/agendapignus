@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import Icon from '../../../components/ui/Icon.jsx'
 import AlphabeticalSelect from '../../../presentation/components/forms/AlphabeticalSelect.jsx'
-import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
+import { ReferencePhoto } from '../../products/presentation/ReferencePhoto.jsx'
 import { personalAllocations, serviceFinished, settlementItems } from './PersonalInventoryRows.mjs'
 import './personal-inventory.css'
 

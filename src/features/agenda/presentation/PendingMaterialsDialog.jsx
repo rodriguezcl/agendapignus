@@ -4,7 +4,7 @@ import Icon from '../../../components/ui/Icon.jsx'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { materialOrdersChanged } from '../../services/application/service-material-orders.mjs'
 import { useProductCatalog } from '../../products/application/useProductCatalog.mjs'
-import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
+import { ReferencePhoto } from '../../products/presentation/ReferencePhoto.jsx'
 import '../../products/presentation/products.css'
 import './pending-materials.css'
 

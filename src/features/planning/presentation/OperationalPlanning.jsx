@@ -12,7 +12,7 @@ import { currentLocalDate, prettyDate } from '../../../presentation/formatting.m
 import { createTeamId } from '../../../infrastructure/browser/identity.mjs'
 import { useNationalHolidays } from '../../agenda/application/useNationalHolidays.js'
 import { defaultServiceTasksForDate, isSaturday, assignGuardToEmptySaturday, weeklyTaskRemovalAliases, sortTasksByTime } from '../../agenda/application/agenda-model.mjs'
-import { prepareVehicleControlGeneration, sameGeneratedVehicleControl } from '../../agenda/application/vehicle-control-generation.mjs'
+import { prepareVehicleControlGeneration, indexGeneratedControls } from '../../agenda/application/vehicle-control-generation.mjs'
 import { ConfigurationHistoryPanel } from '../../agenda/presentation/AgendaFields.jsx'
 import { monthlyTeamRotation, monthlyEligibleTechnicians } from '../../../domain/agenda/monthly-team-rotation.mjs'
 import { synchronizeMonthlyTeams } from '../../../domain/agenda/monthly-team-sync.mjs'
@@ -228,13 +228,14 @@ export default function OperationalPlanning({ weekly = {}, activeTechs = [], veh
       .filter(record => !weeklyTaskRemovalAliases(vehicleControlTask(record)).some(alias => (weekly?.[record.date]?.removedTaskIds || []).includes(alias)))
     const updateWeekly = (previous, generatedControls = []) => {
       let next = { ...previous }
+      const controlsFor = generateControls && indexGeneratedControls(generatedControls)
       if (generateControls) Object.entries(next).forEach(([day, plan]) => {
         if (day.startsWith('_') || !plan?.teams) return
         next[day] = {
           ...plan,
           teams: plan.teams.map(team => ({
             ...team,
-            tasks: (team.tasks || []).filter(task => !generatedControls.some(record => sameGeneratedVehicleControl(task, record, day)))
+            tasks: (team.tasks || []).filter(task => !controlsFor(task, day).length)
           }))
         }
       })

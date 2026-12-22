@@ -117,14 +117,15 @@ export function visibleNotificationCustomers(customers = [], history = [], user)
  * request state: this selector performs no requests, mutation or clock reads.
  * Targets describe navigation only; resolution remains in the existing modules.
  */
-export function selectDashboardNotifications({ history = [], weekly = {}, holidays = [], vehicles = [], customers = [], passwordResetRequests = [], today, now, isAdministrator = false, permissions = {}, user } = {}) {
+export function selectDashboardNotifications({ includeFollowups = true, history = [], weekly = {}, holidays = [], vehicles = [], customers = [], passwordResetRequests = [], today, now, isAdministrator = false, permissions = {}, user } = {}) {
   const subject = isAdministrator ? { ...user, roleCode: 'administrator' } : user || { permissions }
   const administrator = policy.roleCode(subject) === 'administrator'
   const access = dashboardNotificationAccess(subject)
   const can = key => access[key] === true
   const receives = category => administrator || can(`notifications.${category}`)
   const includePending = Object.values(pendingPermissions).some(receives) || (can('records.read') && technicalCapability.canPerformTechnicalServices(subject))
-  const needsHistory = includePending || ['softguard', 'reservations', 'collections', 'followups'].some(receives)
+  const showFollowups = includeFollowups && receives('followups') && can('followups.view')
+  const needsHistory = includePending || showFollowups || ['softguard', 'reservations', 'collections'].some(receives)
   if (needsHistory) {
     const readable = createRecordReadFilter(subject, customers)
     history = history.filter(record => !controlPause.pausedVehicleControl(record, weekly) && (administrator || readable(record)))
@@ -174,7 +175,7 @@ export function selectDashboardNotifications({ history = [], weekly = {}, holida
       notices.push({ id: 'pending-work:' + record.id, title: 'Trabajos pendientes de coordinación', detail: record.client + ' · ' + record.workCompletion.items.filter(item => item.status === 'pending').map(item => item.name).join(', '), tone: 'warning', target: { type: 'history', recordId: String(record.id) } })
     }
   }
-  if (receives('followups') && can('followups.view')) {
+  if (showFollowups) {
     for (const record of history.filter(item => item.followup && item.followup.status !== 'Resuelto')) notices.push({
       id: `followup:${record.id}`, title: `Seguimiento ${record.followup.status.toLowerCase()}: ${record.followup.type}`, tone: 'warning',
       detail: `${record.client || 'Cliente'} · ${record.followup.description} · Responsable: ${record.followup.assigneeName || 'Sin asignar'}`,

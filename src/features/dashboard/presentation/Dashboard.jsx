@@ -47,9 +47,15 @@ export default function DashboardStatusView({ history = [], services = [], custo
   [canDetail, history, services, month, todayKey, canViewCollections])
   const canEditSale = Boolean(persistHistoryRecord) && can('history.edit', user?.roleCode === 'administrator') &&
     can('planning.commercial', user?.roleCode === 'administrator')
-  const installationIds = new Set(canEditSale ? agentInstallations?.agents.flatMap(agent => agent.rows.map(row => String(row.id))) : [])
-  const editableSales = new Map(installationIds.size ? history.filter(record => installationIds.has(String(record.id)) &&
-    canWriteRecord(record, user, customers)).map(record => [String(record.id), record]) : [])
+  const editableSales = useMemo(() => {
+    const editable = new Map()
+    if (!canEditSale || !agentInstallations) return editable
+    const ids = new Set(agentInstallations.agents.flatMap(agent => agent.rows.map(row => String(row.id))))
+    if (ids.size) for (const record of history) {
+      if (ids.has(String(record.id)) && canWriteRecord(record, user, customers)) editable.set(String(record.id), record)
+    }
+    return editable
+  }, [agentInstallations, canEditSale, history, user, customers])
   const { alarms, retirements, months, projection, composition } = useMemo(() => {
     const records = history.filter(record => record.date?.startsWith(month) && record.date <= todayKey && record.status === 'Completado').sort((a, b) => b.date.localeCompare(a.date))
     const isAlarmRecord = record => isAlarmInstallationRecord(record, services)

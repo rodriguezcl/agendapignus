@@ -89,3 +89,20 @@ test('a new local editor can close untouched but prompts after changes without n
     assert.equal(h.requests.length, changed ? 1 : 0)
   }
 })
+
+test('navigation skips fully loaded days owned by others but resolves incomplete teams', () => {
+  const visits = []
+  const h = harness({
+    weekly: {
+      '2026-09-17': { teams: [{ tasks: [{ client: 'Other', createdBy: { id: 'other' } }] }] },
+      '2026-09-18': { teams: [{}] }
+    },
+    dayPlan: day => {
+      visits.push(day)
+      return { teams: [{ tasks: [{ client: 'Draft', createdBy: { id: 'me' } }] }] }
+    }
+  })
+  h.run(() => assert.fail('must preserve draft on a partial day'))
+  assert.deepEqual(visits, ['2026-09-18'])
+  assert.equal(h.opened.length, 1)
+})

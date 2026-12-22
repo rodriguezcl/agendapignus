@@ -224,10 +224,16 @@ function preparePlanningClick(current, operations, user, { canonical = false } =
   const dayRecordIds = new Set(history.map(record => String(record.id)))
   const dayRecordTasks = new Set(history.flatMap(record => [record.taskId, record.sourceTaskId]).filter(Boolean).map(String))
   const linksDayHistory = plan => plan?.teams?.some(team => team.tasks?.some(task =>
-    [task.historyId, task.sourceHistoryId].some(id => id && dayRecordIds.has(String(id))) ||
-    [task.taskId, task.sourceTaskId].some(id => id && dayRecordTasks.has(String(id)))))
-  if (history.length && (agenda.date !== day && linksDayHistory(agenda) ||
-      Object.entries(agenda.weekly || {}).some(([key, plan]) => key !== day && !key.startsWith('_') && linksDayHistory(plan)))) return null
+    (task.historyId && dayRecordIds.has(String(task.historyId))) ||
+    (task.sourceHistoryId && dayRecordIds.has(String(task.sourceHistoryId))) ||
+    (task.taskId && dayRecordTasks.has(String(task.taskId))) ||
+    (task.sourceTaskId && dayRecordTasks.has(String(task.sourceTaskId)))))
+  if (history.length) {
+    if (agenda.date !== day && linksDayHistory(agenda)) return null
+    for (const key of Object.keys(agenda.weekly || {})) {
+      if (key !== day && !key.startsWith('_') && linksDayHistory(agenda.weekly[key])) return null
+    }
+  }
   if (history.some(record => !record.status || needsDurationRepair(record)) ||
       dayTasks.some(needsDurationRepair)) return null
   const inactiveEmployees = current.employees.filter(employee => employee.status === 'Inactivo')

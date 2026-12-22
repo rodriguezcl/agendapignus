@@ -1,3 +1,4 @@
+import { compactProductReferences } from './scripts/compact-product-references.mjs'
 
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -27,7 +28,7 @@ const developmentSecurityHeaders = {
 }
 
 export default defineConfig({
-  plugins: [react(), versionManifest],
+  plugins: [react(), versionManifest, compactProductReferences],
   build: {
     manifest: true,
     rollupOptions: { output: {

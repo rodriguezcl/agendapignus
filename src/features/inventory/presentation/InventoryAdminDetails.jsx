@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { requestJson } from '../../../infrastructure/http/json-request.mjs'
 import { normalizeSearchText } from '../../../domain/shared/normalization.mjs'
-import { ReferencePhoto } from '../../products/presentation/ProductForm.jsx'
+import { ReferencePhoto } from '../../products/presentation/ReferencePhoto.jsx'
 import EditorModal from '../../../components/ui/EditorModal.jsx'
 
 export const byName = (left, right) => left.name.localeCompare(right.name, 'es-AR', { sensitivity: 'base', numeric: true })

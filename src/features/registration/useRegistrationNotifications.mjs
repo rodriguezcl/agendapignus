@@ -1,7 +1,7 @@
 import { noticeFreshness } from '../../infrastructure/http/notice-freshness.mjs'
 import { useEffect, useState } from 'react'
 import { readList } from '../../infrastructure/http/json-request.mjs'
-import { isRegistrationNotice, registrationDetail, registrationRefreshMs } from '../../../shared/registration/notifications.mjs'
+import { affectsRegistration, isRegistrationNotice, registrationDetail, registrationRefreshMs } from '../../../shared/registration/notifications.mjs'
 
 const empty = { key: null, items: [], stale: false }
 const valid = data => Array.isArray(data.items) && data.items.every(isRegistrationNotice)
@@ -37,7 +37,8 @@ export default function useRegistrationNotifications({ enabled, userKey }) {
         if (invalidated) refresh()
       }
     }
-    const changed = () => {
+    const changed = event => {
+      if (!affectsRegistration(event)) return
       invalidated = true
       setSnapshot(previous => ({ ...previous, legacyDetails: undefined }))
       refresh()

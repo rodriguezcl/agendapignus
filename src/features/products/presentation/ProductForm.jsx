@@ -6,7 +6,10 @@ import EditorModal from '../../../components/ui/EditorModal.jsx'
 import Icon from '../../../components/ui/Icon.jsx'
 import RequiredLabel from '../../../presentation/components/forms/RequiredLabel.jsx'
 import { productName } from '../domain/product-name.mjs'
+import { ReferencePhoto } from './ReferencePhoto.jsx'
 import ProductBarcodeInput from './ProductBarcodeInput.jsx'
+
+export { ReferencePhoto }
 
 const { EQUIPMENT_CATEGORIES, EQUIPMENT_KINDS } = schema
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
@@ -17,16 +20,6 @@ export function editableFields(product) {
     category: product.category, kind: product.kind, brand: product.brand || '', model: product.model || '',
     barcode: product.barcode || '', description: product.description || '', source: product.source || '', active: product.active,
   }
-}
-
-export function ReferencePhoto({ image, model, caption, large = false }) {
-  const [failed, setFailed] = useState('')
-  return <span className={large ? 'products-photo products-photo-large' : 'products-photo'}>
-    {image && failed !== image
-      ? <img src={image} loading={large ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
-        alt={`${caption || 'Foto de referencia'} de ${model || 'producto'}`} onError={() => setFailed(image)} />
-      : <span>{large ? 'Imagen no disponible' : 'Sin foto'}</span>}
-  </span>
 }
 
 export default function ProductForm({ initial, isNew, brands, onSave, onClose }) {

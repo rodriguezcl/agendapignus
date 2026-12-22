@@ -43,7 +43,8 @@ import { uploadAttachmentBatch } from "../../../components/Attachments.jsx";
 import { servicePhotoRepository } from "../../../infrastructure/repositories/service-photo-repository.mjs";
 import { canReorderService, reorderServices } from "../../../domain/agenda/reorder-services.mjs";
 import { ServiceConfirmationButton, ServiceEstimatedDurationField, BufferedInput, CustomerAutocomplete, BufferedTextarea, AgendaTechnicalNote, ServiceExtraFields, HolidayDecisionPanel, LunchCard, TaskStatusBadge } from "./AgendaFields.jsx";
-import { ServiceJourneys, JourneyIdentityField, journeyLabel } from "../../../components/ServiceJourneys.jsx";
+import { createJourneyLabeler } from "../../../domain/agenda/journey-progress.mjs";
+import { ServiceJourneys, JourneyIdentityField } from "../../../components/ServiceJourneys.jsx";
 import Icon from "../../../components/ui/Icon.jsx";
 import { fridayAdvanceDestination } from "../../../domain/agenda/friday-advance.mjs";
 import { vehicleControlResponsible, vehicleControlSwapCandidate } from "../../state/application/weekly-service-save.mjs";
@@ -104,6 +105,7 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
   const canConfigureWeekly = key => !readOnly && (granular ? can(configurationPermissions[key]) : isAdministrator || Boolean(permissions[key]))
   const canReadConfiguration = key => granular ? can({ weeklyHours: 'weekly.monthlyHours.read', weeklyTeams: 'weekly.monthlyTeams.read', weeklyVehicles: 'weekly.monthlyVehicles.read', weeklyGuards: 'weekly.guards.read' }[key]) : canConfigureWeekly(key)
   const historyRecords = history || globalThis.__pignusHistory || EMPTY_HISTORY
+  const labelForJourney = useMemo(() => createJourneyLabeler(historyRecords), [historyRecords])
   const operationalHistory = useMemo(() => createTaskHistoryIndex(historyRecords), [historyRecords])
   const hiddenSearchTask = useCallback((task, day) => pausedControl(task, day, operationalHistory), [weekly, operationalHistory])
   const localToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
@@ -487,11 +489,17 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
       (!taskEditor.baseRecord && taskHasContent(taskEditor.draft)) || taskEditor.photoData || taskEditor.photoRemoved
     )
     if (dirtyEditor) { setLeaveRequest({ action }); return }
-    for (const day of Object.keys(weekly).filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key) && !dayHasFinished(key)).sort()) {
+    // Default slots have no creator. Normalize only days that can contain
+    // a draft of this user, then verify visibility and history as before.
+    const ownsTask = task => authUser?.id && !task.vehicleControl &&
+      String(task.createdBy?.id || '') === String(authUser.id)
+    for (const day of Object.keys(weekly).filter(key => !dayHasFinished(key) && /^\d{4}-\d{2}-\d{2}$/.test(key)).sort()) {
+      const storedTeams = weekly[day]?.teams
+      // Partial plans require the full resolver even when no owner is visible yet.
+      if (storedTeams?.length && storedTeams.every(team => Array.isArray(team.tasks) && !team.tasks.some(ownsTask))) continue
       const plan = dayPlan(day)
       for (let teamIndex = 0; teamIndex < plan.teams.length; teamIndex++) {
-        const taskIndex = plan.teams[teamIndex].tasks.findIndex(task => taskHasContent(task) && !task.vehicleControl &&
-          String(task.createdBy?.id || '') === String(authUser?.id || '') && authUser?.id &&
+        const taskIndex = plan.teams[teamIndex].tasks.findIndex(task => ownsTask(task) && taskHasContent(task) &&
           !historyRecordForTask(task, day, operationalHistory))
         if (taskIndex >= 0) {
           openTaskEditor(day, teamIndex, taskIndex)
@@ -1032,7 +1040,7 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
               canAssign={!readOnly && can('planning.technicians')} onRemove={setTeamRemoval} boardActions={boardActions} />
             {team.tasks.map((task, taskIndex) => {
               const record = historyRecordForTask(task, day, operationalHistory)
-              const label = journeyLabel(record, historyRecords)
+              const label = labelForJourney(record)
               const locality = serviceLocality(task)
               const { name, formMissing } = serviceTitleFormStatus(task, serviceForWeeklyTask(task), record?.form ?? task.form)
               return <React.Fragment key={task.taskId || taskIndex}>{gaps.filter(gap => gap.beforeIndex === taskIndex).map(gap => gap.kind === 'lunch' ? <LunchCard key="lunch" hours={gap.hours} /> : <div className="weekly-time-gap" key={gap.start}><strong>Disponibilidad horaria desde las {gap.start} hs hasta las {gap.end} hs</strong>{!readOnly && can('planning.create') && !advancedGuard && <button title="Creá un servicio en esta franja horaria disponible del equipo." type="button" className="secondary" onClick={() => boardActions.current.addTask(day, teamIndex, gap.start)}><Icon name="plus" size={16} />Agregar servicio</button>}</div>)}<div style={pausedControl(task, day, operationalHistory) ? { display: 'none' } : undefined} title={task.vehicleControl ? 'Control semanal generado desde Planificación operativa' : undefined} className={`week-task week-task-summary ${task.vehicleControl ? 'weekly-vehicle-control' : ''} ${!task.client ? 'available-slot' : ''}`} data-weekly-search={task.client || ''} data-weekly-search-key={`${day}/${teamIndex}/${taskIndex}`} role="button" tabIndex={0} onClick={() => boardActions.current.openTaskEditor(day, teamIndex, taskIndex)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); boardActions.current.openTaskEditor(day, teamIndex, taskIndex) } }}>
@@ -1046,7 +1054,7 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
         {!readOnly && can('planning.teams.create') && !isSaturday(day) && <button title="Agregá otro equipo a la agenda para asignarle técnicos y servicios." className="weekly-add-team" onClick={() => boardActions.current.addTeam(day)}><Icon name="plus" size={16} />Agregar otro equipo</button>}
       </>}
     </section>
-  }, [dayPlan, weekly, technicianOptions, historyRecords, operationalHistory, serviceLocality, services, planningClock,
+  }, [dayPlan, weekly, technicianOptions, labelForJourney, historyRecords, operationalHistory, serviceLocality, services, planningClock,
     today, weather, holidayCalendar, readOnly, authUser, can, confirmedRevision,
     availableConfigurationSave, saveBoardService, setNotice])
   return <>
@@ -1145,7 +1153,7 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
       if (!task || !hours) return null
       const editable = canEditTask(task, day)
       const selectedService = serviceForWeeklyTask(task)
-      return <><div className="modal-backdrop weekly-editor-backdrop" onMouseDown={() => { if (!taskEditorSaving) requestWeeklyLeave(() => setTaskEditor(null)) }}><section key={`${day}-${taskEditor.taskId}-${teamIndex}-${taskIndex}`} className="modal weekly-task-modal" role="dialog" aria-modal="true" aria-label={`Servicio ${taskIndex + 1}`} onMouseDown={event => event.stopPropagation()}><button type="button" className="modal-close" aria-label="Cerrar edición del servicio" title="Cerrá la edición del servicio; si hay cambios sin guardar, podrás guardarlos o descartarlos." onClick={() => { if (!taskEditorSaving) requestWeeklyLeave(() => setTaskEditor(null)) }}><Icon name="close" size={18} /></button><p className="eyebrow">AGENDA SEMANAL · {prettyDate(day)}</p><h2>{task.vehicleControl ? 'Control semanal de vehículo' : `Servicio ${taskIndex + 1}`}</h2><p className="weekly-modal-team">{taskEditor.teamSnapshot?.label || `Equipo ${teamIndex + 1}`} · {taskEditor.teamSnapshot?.members?.join(' / ') || 'Sin técnicos asignados'}{journeyLabel(historyRecordForTask(task, day, operationalHistory) || task, historyRecords) && <small className="journey-label">{journeyLabel(historyRecordForTask(task, day, operationalHistory) || task, historyRecords)}</small>}</p>{!taskEditor.continuing && !taskEditor.pendingCreation && weeklyModalActions(taskEditor)}{task.sourceTicketId && <div className="ticket-service-reference"><strong>Ticket#{task.ticketNumber}</strong><small>Este servicio queda asociado al reclamo para informar sus avances.</small></div>}{task.salesBooking && <aside className="sales-feedback"><strong>Reserva de instalación · {task.salesBooking.byName}</strong><p>Traslados estimados por distancia en línea recta. Revisá dirección, duración y disponibilidad antes de confirmar la visita.</p>{task.salesBooking.reviewLocation && <p>Faltan ubicaciones de visitas contiguas: el traslado requiere revisión de Coordinación.</p>}{task.visitLocation?.coordinates && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(task.visitLocation.coordinates.join(','))}`} target="_blank" rel="noopener noreferrer">Ver punto indicado por el vendedor</a>}</aside>}{taskHasContent(task) && <div className="service-trace compact weekly-modal-trace">{traceLines(task).map(line => <span key={line}>{line}</span>)}</div>}<div className="weekly-task-form" inert={taskEditorSaving || taskEditor.pendingCreation ? '' : undefined}>{!taskEditor.baseRecord && !task.sourceTicketId && !task.vehicleControl && continueWork && can('planning.create') && can('planning.journeys') && <label className="continuation-mode">¿Qué vas a agendar?<select value={taskEditor.continuing ? 'continue' : 'new'} onChange={event => {
+      return <><div className="modal-backdrop weekly-editor-backdrop" onMouseDown={() => { if (!taskEditorSaving) requestWeeklyLeave(() => setTaskEditor(null)) }}><section key={`${day}-${taskEditor.taskId}-${teamIndex}-${taskIndex}`} className="modal weekly-task-modal" role="dialog" aria-modal="true" aria-label={`Servicio ${taskIndex + 1}`} onMouseDown={event => event.stopPropagation()}><button type="button" className="modal-close" aria-label="Cerrar edición del servicio" title="Cerrá la edición del servicio; si hay cambios sin guardar, podrás guardarlos o descartarlos." onClick={() => { if (!taskEditorSaving) requestWeeklyLeave(() => setTaskEditor(null)) }}><Icon name="close" size={18} /></button><p className="eyebrow">AGENDA SEMANAL · {prettyDate(day)}</p><h2>{task.vehicleControl ? 'Control semanal de vehículo' : `Servicio ${taskIndex + 1}`}</h2><p className="weekly-modal-team">{taskEditor.teamSnapshot?.label || `Equipo ${teamIndex + 1}`} · {taskEditor.teamSnapshot?.members?.join(' / ') || 'Sin técnicos asignados'}{labelForJourney(historyRecordForTask(task, day, operationalHistory) || task) && <small className="journey-label">{labelForJourney(historyRecordForTask(task, day, operationalHistory) || task)}</small>}</p>{!taskEditor.continuing && !taskEditor.pendingCreation && weeklyModalActions(taskEditor)}{task.sourceTicketId && <div className="ticket-service-reference"><strong>Ticket#{task.ticketNumber}</strong><small>Este servicio queda asociado al reclamo para informar sus avances.</small></div>}{task.salesBooking && <aside className="sales-feedback"><strong>Reserva de instalación · {task.salesBooking.byName}</strong><p>Traslados estimados por distancia en línea recta. Revisá dirección, duración y disponibilidad antes de confirmar la visita.</p>{task.salesBooking.reviewLocation && <p>Faltan ubicaciones de visitas contiguas: el traslado requiere revisión de Coordinación.</p>}{task.visitLocation?.coordinates && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(task.visitLocation.coordinates.join(','))}`} target="_blank" rel="noopener noreferrer">Ver punto indicado por el vendedor</a>}</aside>}{taskHasContent(task) && <div className="service-trace compact weekly-modal-trace">{traceLines(task).map(line => <span key={line}>{line}</span>)}</div>}<div className="weekly-task-form" inert={taskEditorSaving || taskEditor.pendingCreation ? '' : undefined}>{!taskEditor.baseRecord && !task.sourceTicketId && !task.vehicleControl && continueWork && can('planning.create') && can('planning.journeys') && <label className="continuation-mode">¿Qué vas a agendar?<select value={taskEditor.continuing ? 'continue' : 'new'} onChange={event => {
         const continuing = event.target.value === 'continue'
         setTaskEditorError('')
         setTaskEditor(previous => ({ ...previous, continuing, continuation: previous.continuation || { original: null, time: task.time, estimatedMinutes: task.estimatedMinutes || 60, detail: '' } }))

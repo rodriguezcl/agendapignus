@@ -299,4 +299,4 @@ function validateChangedAgendaSchedules(state, previousState = null) {
   })
 }
 
-module.exports = { agendaTaskForScheduleOccupancy, agendaTaskIsResolvedForPlanning, agendaTaskWasAlreadyScheduled, completedReleaseMinute, validateChangedAgendaSchedules }
+module.exports = { indexScheduleHistory, agendaTaskForScheduleOccupancy, agendaTaskIsResolvedForPlanning, agendaTaskWasAlreadyScheduled, completedReleaseMinute, validateChangedAgendaSchedules }
