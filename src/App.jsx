@@ -1407,7 +1407,8 @@ export default function App() {
     } else if (target.type === 'technician-pending' && technicalEnabled) {
       setModule('myServices')
     } else if (target.type === 'registration' && allowed('forms.view')) {
-      setFormsOpenRequest({id:target.id,serviceId:target.recordId}); setModule('forms')
+      setFormsOpenRequest({id:target.id,serviceId:target.recordId,detail:registrationNotificationState.detailFor(target)})
+      setModule('forms')
     } else if (target.type === 'ticket' && allowed('tickets.view')) {
       setTicketOpenRequest({ ticketId: target.ticketId }); setModule('tickets')
     } else if (target.type === 'budget' && modulePermissions.budgets) {

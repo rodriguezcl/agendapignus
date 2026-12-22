@@ -104,14 +104,24 @@ async function autoCreate(previous,next,connection,kind) {
   const store=createStore({[kind]:connection});await store.ensure()
   for(const record of added)await store.create(record,record.installationZone,{},next)
 }
-async function notices(connection,kind,state,user,transactionQuery) {
+async function notices(connection,kind,state,user,transactionQuery,legacyDetails) {
   if(!policy.can(user,'notifications.registration'))return []
   if(!state.formRecords)state=indexForms(state)
   const store=createStore({[kind]:connection})
   // handle() already checked the schema on the pool before opening its transaction.
   if(!transactionQuery)await store.ensure()
   const rows=await store.list(true)
-  const legacy=policy.can(user,'forms.view') ? require('./registration-inbox.cjs').legacyItems(state,user,await require('./tickets-http.cjs').storeFor(connection,kind).registrationInbox(transactionQuery,state,user),rows) : []
+  let legacy=[]
+  if(policy.can(user,'forms.view')) {
+    const {legacyItems,legacyDetail}=require('./registration-inbox.cjs')
+    const related=await require('./tickets-http.cjs').storeFor(connection,kind).registrationInbox(transactionQuery,state,user)
+    legacy=legacyItems(state,user,related,rows)
+    // Only the signed-in forms client receives these details, never web push.
+    if(legacyDetails) {
+      const ticketsById=new Map(related.map(ticket=>[ticket.id,ticket]))
+      for(const item of legacy)if(item.status==='submitted')legacyDetails.push(legacyDetail(item,ticketsById))
+    }
+  }
   return [...require('./registration-inbox.cjs').legacyNotices(legacy), ...rows.filter(row=>row.status==='submitted'&&(row.version>row.reviewed_version||currentRecord(row,state)?.subscriberReservation)&&currentRecord(row,state)&&visible(row,state,user)).map(row=>{
     const record=currentRecord(row,state)
     const pendingPig=row.reviewed_version>=row.version
@@ -159,9 +169,21 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       await require('./installation-experience-store.cjs').createExperienceStore({[kind]:q.connection}).enqueue(state,next)
       return {submitted:true}
     }
-    if(!state)state=indexForms(await formState.read(q.connection, inbox||query.notices==='1'))
+    // A single native form needs only its linked visits when neither permission
+    // depends on other accounts or assignments. Keep all scoped reads intact.
+    let directForm
+    if(!state && method==='GET' && query.id && !inbox && query.notices!=='1' && !query.customerId &&
+        policy.roleCode(user)==='administrator' && policy.readScope(user)==='all' && policy.readScope(user,'customers')==='all') {
+      directForm=await store.get(query.id)
+      if(!directForm)return {items:[]}
+    }
+    if(!state)state=indexForms(await formState.read(q.connection, inbox||query.notices==='1', directForm))
     else if(method==='GET')state=indexForms(state)
-    if(method==='GET'&&query.notices==='1')return {items:await notices(q.connection,kind,state,user,q)}
+    if(method==='GET'&&query.notices==='1') {
+      const legacyDetails=[]
+      const items=await notices(q.connection,kind,state,user,q,legacyDetails)
+      return {items,legacyDetails}
+    }
     if(method==='GET'&&!query.id&&!query.serviceId&&!query.customerId&&!query.legacyId&&query.list!=='1')fail('Seleccioná un servicio o una cuenta.')
     if(inbox) {
       // The inbox never decrypts answers or exposes public link tokens.
@@ -174,12 +196,7 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       if(query.legacyId) {
         const item=legacy.find(item=>item.id===query.legacyId)
         if(!item)fail('El formulario no está disponible dentro de tu alcance. Actualizá la bandeja.',404)
-        // Carry only the fields required by RegistrationFormPanel, never the conversation.
-        if(ticketId && related.length===1) {
-          const {id,version,status,customerId,form}=related[0]
-          item.ticket={id,version,status,customerId,registrationForm:form}
-        }
-        return {item}
+        return {item:require('./registration-inbox.cjs').legacyDetail(item,new Map(related.map(ticket=>[ticket.id,ticket])))}
       }
       const rows=summaries.filter(row=>visible(row,state,user))
       const items=[...legacy,...rows.map(row=>{
@@ -192,7 +209,7 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       const total=filtered.length,pageSize=20,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(pages,Math.max(1,Math.floor(Number(query.page)||1)))
       return {items:filtered.slice((page-1)*pageSize,page*pageSize),counts,total,page,pages,pageSize}
     }
-    const candidates=method==='POST'?[]:query.id?[await store.get(query.id)].filter(Boolean):await store.list()
+    const candidates=method==='POST'?[]:query.id?[directForm||await store.get(query.id)].filter(Boolean):await store.list()
     let rows=candidates.filter(row=>visible(row,state,user))
     if(query.customerId)rows=rows.filter(row=>recordsFor(row,state).some(r=>String(access.customerForRecord(r,state)?.customerId)===String(query.customerId)))
     if(query.serviceId)rows=rows.filter(row=>recordsFor(row,state).some(r=>String(r.id)===String(query.serviceId)))

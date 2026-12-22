@@ -41,6 +41,9 @@ export default function FormsInbox({ onOpenService, onOpenTicket, openRequest, o
     if(!String(id).startsWith('legacy:')){
       setSelected({id,serviceId});onOpenRequestHandled?.();return
     }
+    if(openRequest.detail?.id===id){
+      setSelected(openRequest.detail);onOpenRequestHandled?.();return
+    }
     const controller=new AbortController()
     const {signal}=controller
     requestJson('/api/registration/forms?'+new URLSearchParams({legacyId:id}),{signal})

@@ -76,7 +76,16 @@ function legacyItems(state, user, tickets, nativeRows = [], targetTicket = false
   }
   return [...rows.values()]
 }
+// The first ticket is the one LegacyRegistration selects. Do not carry the
+// conversation, attachments or any other ticket fields into the form.
+function legacyDetail(item, ticketsById) {
+  const selected = item.tickets.find(ticket => ticket.status !== 'Resuelto') || item.tickets[0]
+  const ticket = selected && ticketsById.get(selected.id)
+  if (!ticket) return item
+  const { id, version, status, customerId, form } = ticket
+  return { ...item, ticket: { id, version, status, customerId, registrationForm: form } }
+}
 function legacyNotices(items) {
   return items.filter(item => item.status === 'submitted').map(item => ({id:`registration:${item.id}`, source:'registration', title:item.match === 'unlinked' ? 'Formulario de Google recibido · vincular servicio' : 'Formulario de Google · gestión pendiente', detail:`${item.client}${item.email && item.email !== item.client ? ' · '+item.email : ''} · ${item.serviceId ? 'Revisá la vinculación del formulario y del PIG.' : 'Identificá la instalación o el cambio de titularidad correspondiente.'}`, tone:'info', target:{type:'registration', id:item.id, recordId:item.serviceId}, recordIds:item.recordIds, ticketIds:item.tickets.map(t => t.id)}))
 }
-module.exports = {legacyItems, legacyNotices}
+module.exports = {legacyItems, legacyNotices, legacyDetail}
