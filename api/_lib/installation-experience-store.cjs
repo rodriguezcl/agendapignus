@@ -58,7 +58,7 @@ function createExperienceStore({sql,db,env=process.env}) {
           if(alreadyQueued || available) whatsappOwned.add(item.journeyId)
         }
       }
-      await whatsappStore.enqueue(previous,next,now,{allowExperience:item=>!item.journeyId || whatsappOwned.has(item.journeyId)})
+      await whatsappStore.enqueue(previous,next,now,{schemaReady: Boolean(sql && queueSchema?.whatsapp), allowExperience:item=>!item.journeyId || whatsappOwned.has(item.journeyId)})
       const registrations=require('./registration-confirmation.cjs').confirmations(previous,next)
       // Preserve receipts already queued by the previous ticket workflow.
       const tickets=registrations.length ? (await query('SELECT data FROM pignus_tickets WHERE data LIKE ?', ['%"receiptSentAt"%'])).map(row=>JSON.parse(row.data)) : []

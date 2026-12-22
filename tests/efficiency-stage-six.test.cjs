@@ -115,7 +115,31 @@ test('Sexta etapa · lecturas de administrador aisladas', async t => {
     queries.length = 0
     assert.deepEqual(await read(), expected)
     assert.equal(queries.length, 2)
+    await pg.exec("alter table normalized_shadow.storage_control add column active_fingerprint text default 'a'")
+    const projections = []
+    const traced = { async unsafe(statement, args) {
+      const result = await sql.unsafe(statement, args)
+      if (statement.includes('AS inbox FROM selector')) projections.push(Boolean(result[0].inbox))
+      return result
+    } }
+    const cachedRead = (actor = admin) => readRegistrationState(traced,actor,null,true,sql)
+    const first = await cachedRead()
+    assert.deepEqual(first,expected)
+    first.history[0].id = 'do not share references'
+    assert.deepEqual(await cachedRead(),expected)
+    assert.deepEqual(projections,[true,false])
+    assert.deepEqual(await cachedRead({...admin,id:'another-admin'}),expected)
+    assert.deepEqual(await cachedRead(),expected)
+    assert.deepEqual(projections,[true,false,true,true])
+    // Changing native anchors affects which visits belong to the projection,
+    // even when no Agenda revision was written.
+    await pg.exec(`insert into normalized_shadow.history_evidence values (2,'{"id":"other","service":"Otro"}');
+      insert into pignus_registration_forms values ('service:other','other')`)
+    assert.equal((await cachedRead()).history.length,2)
+    await pg.exec("update normalized_shadow.storage_control set active_fingerprint='b'; update normalized_shadow.history_evidence set original_payload=original_payload || '{\"client\":\"New\"}'::jsonb where source_position=1")
+    assert.equal((await cachedRead()).history[0].client,'New')
     await pg.exec("update normalized_shadow.storage_control set active_revision=4")
+    await assert.rejects(cachedRead(), /revisión/)
     await assert.rejects(read(), /revisión/)
     assert.equal(await readBalanceSnapshot(sql,admin), null)
   })

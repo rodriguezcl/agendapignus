@@ -51,6 +51,7 @@ test('production PATCH handler commits compact responses, idempotent retries and
       agenda: { date: '2099-01-05', teams: [], weekly: {} } }
     state.services = [{ id: 's', code: 'other-service', name: 'Otro servicio', status: 'Activo', estimatedMinutes: 60 }]
     for (const record of state.history) { record.serviceId = 's'; record.service = 'Otro servicio' }
+    state.agenda.weekly['2099-01-03'] = { teams: [] }
     const seed = { ...normalizeStateForSave(state, state), revision: 1 }
     validateState(seed, seed)
     await replaceCollections(sql, seed)
@@ -130,6 +131,24 @@ test('production PATCH handler commits compact responses, idempotent retries and
     assert.equal((await save(altered)).status, 409)
     assert.equal((await save(create, { ...user, id: 'another-admin' })).status, 409)
     assert.deepEqual(await readNormalizedState(pg), committed)
+    // A service edit must use the same day in both models, without copying
+    // unrelated days to the audit log or changing the existing receipt.
+    const { weeklyServiceOperations } = await import('../src/features/state/application/weekly-service-save.mjs')
+    const visible = visibleStateForUser(committed,user)
+    const editedTeam = visible.agenda.weekly[day].teams.find(t=>t.teamId===team.teamId)
+    const baseTask = editedTeam.tasks.find(t=>t.taskId===task.taskId)
+    const baseRecord = visible.history.find(r=>r.id===record.id)
+    const edit = weeklyServiceOperations(visible, {day,team:editedTeam,baseRecord,baseTask,
+      task:{...baseTask,detail:'edited'},record:{...baseRecord,detail:'edited'}})
+    const edited = await save({revision:visible.revision,operations:edit,responseMode:'delta-v1'})
+    assert.equal(edited.status,200,JSON.stringify(edited.body))
+    const final = await readState(sql)
+    assert.equal(final.history.find(r=>r.id===record.id).detail,'edited')
+    assert.deepEqual(await readNormalizedState(pg),final)
+    assert.deepEqual(final.agenda.weekly['2099-01-03'],committed.agenda.weekly['2099-01-03'])
+    const audits = await pg.query("select data from pignus_audit_log where data->>'entity'='Agenda técnica' order by occurred_at desc limit 2")
+    assert.equal(audits.rows.length,2)
+    for (const {data} of audits.rows) assert.deepEqual(Object.keys(data.after.weekly),[day])
     // Generated history with a deterministic id may legitimately be removed and regenerated.
     const generated = { id: 'generated-work', sourceTaskId: 'generated-task', serviceId: 's', service: 'Otro servicio', date: '2099-01-08', time: '11:00', status: 'Pendiente' }
     const historyOps = (before, after) => stateOperations({ history: before }, { history: after })

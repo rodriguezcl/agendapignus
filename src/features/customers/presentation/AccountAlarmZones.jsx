@@ -1,4 +1,4 @@
-import { noticeFreshness } from '../../../infrastructure/http/notice-freshness.mjs'
+import { noticeFreshness, scheduleNotices } from '../../../infrastructure/http/notice-freshness.mjs'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import AlarmZonesEditor from '../../../components/AlarmZonesEditor.jsx'
@@ -208,6 +208,7 @@ export function useAccountAlarmZoneNotices(enabled, userKey) {
       if (freshness.skip(event)) return
       if (document.hidden || controller.signal.aborted) return
       if (loading) { if (event?.type !== 'focus' && event?.type !== 'visibilitychange') queued = true; return }
+      poll.requested()
       loading = true
       try {
         const result = await read({ view: 'notifications' }, controller.signal)
@@ -223,14 +224,13 @@ export function useAccountAlarmZoneNotices(enabled, userKey) {
         if (queued) { queued = false; void refresh() }
       }
     }
-    void refresh()
-    const timer = window.setInterval(refresh, 30000)
+    const poll = scheduleNotices('zones', refresh, 30000)
     window.addEventListener('focus', refresh)
     window.addEventListener('account-alarm-zones-changed', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       controller.abort()
-      window.clearInterval(timer)
+      poll.stop()
       window.removeEventListener('focus', refresh)
       window.removeEventListener('account-alarm-zones-changed', refresh)
       document.removeEventListener('visibilitychange', refresh)

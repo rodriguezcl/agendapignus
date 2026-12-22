@@ -1,4 +1,4 @@
-import { noticeFreshness } from '../../../infrastructure/http/notice-freshness.mjs'
+import { noticeFreshness, scheduleNotices } from '../../../infrastructure/http/notice-freshness.mjs'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchWithTimeout } from '../../../infrastructure/http/fetch-timeout.mjs'
 
@@ -21,6 +21,7 @@ export function usePasswordResetRequests({ enabled, accountKey }) {
     const load = async event => {
       if (freshness.skip(event)) return
       if (loading || document.hidden) return
+      poll.requested()
       loading = true
       const startedAtRevision = revision.current
       try {
@@ -36,14 +37,13 @@ export function usePasswordResetRequests({ enabled, accountKey }) {
       } finally { loading = false }
     }
     refreshRef.current = load
-    load()
-    const timer = window.setInterval(load, 30000)
+    const poll = scheduleNotices('passwords', load, 30000)
     window.addEventListener('focus', load)
     document.addEventListener('visibilitychange', load)
     return () => {
       generation.current++
       refreshRef.current = () => {}
-      window.clearInterval(timer)
+      poll.stop()
       window.removeEventListener('focus', load)
       document.removeEventListener('visibilitychange', load)
     }

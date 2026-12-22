@@ -53,17 +53,26 @@ function adminInboxProjection(normalized) {
 }
 const adminQueries = [adminInboxProjection(false), adminInboxProjection(true)]
 
-// Evaluate only the active directory in the same snapshot as its revision.
-// Direct form reads still use the narrower linked-visit lookup below.
-const selectedInbox = `WITH selector AS (
-  SELECT b.source_revision, c.active_revision, c.active_model
+// Keep one short-lived projection per pool, only for the last unrestricted
+// administrator. The same transaction validates the model, revision,
+// fingerprint and native anchors before skipping the expensive branch.
+// Never reuse the ticket rows, answers, form statuses or authorization.
+const recentInbox = new WeakMap()
+const selectedInbox = `WITH selector AS MATERIALIZED (
+  SELECT b.source_revision, c.active_revision, c.active_model,
+    CASE WHEN c.active_model='normalized' AND c.active_revision=b.source_revision
+         AND nullif(to_jsonb(c)->>'active_fingerprint','') IS NOT NULL THEN
+      jsonb_build_array(c.active_revision, to_jsonb(c)->>'active_fingerprint',
+        (SELECT jsonb_agg(jsonb_build_array(id,service_id) ORDER BY id) FROM pignus_registration_forms))::text
+    END AS version
   FROM normalized_shadow.import_batch b LEFT JOIN normalized_shadow.storage_control c ON c.id=1 WHERE b.id=1
-) SELECT active_model, active_revision, source_revision,
-  CASE WHEN active_model='normalized' THEN (SELECT row_to_json(d) FROM (${adminQueries[1]}) d)
+) SELECT active_model, active_revision, source_revision, version,
+  CASE WHEN version=$1::text THEN NULL
+       WHEN active_model='normalized' THEN (SELECT row_to_json(d) FROM (${adminQueries[1]}) d)
        WHEN active_model='legacy' THEN (SELECT row_to_json(d) FROM (${adminQueries[0]}) d)
   END AS inbox FROM selector`
 
-async function readRegistrationState(tx, user, form, inbox = false) {
+async function readRegistrationState(tx, user, form, inbox = false, pool) {
   // Technician visibility also depends on the daily agenda and vehicle controls.
   if (roleCode(user) === 'technician' || storageMode() === 'shadow-read') return readApplicationState(tx)
   const adminInbox = !form && inbox && roleCode(user)==='administrator' && readScope(user)==='all' && readScope(user,'customers')==='all'
@@ -72,13 +81,24 @@ async function readRegistrationState(tx, user, form, inbox = false) {
   if (storageMode() === 'persistent') {
     const [catalog] = await tx.unsafe("SELECT to_regclass('normalized_shadow.import_batch') IS NOT NULL AND to_regclass('normalized_shadow.storage_control') IS NOT NULL AS ready")
     if (catalog.ready) {
-      const [control] = await tx.unsafe(adminInbox ? selectedInbox : `SELECT b.source_revision, c.active_revision, c.active_model
-        FROM normalized_shadow.import_batch b LEFT JOIN normalized_shadow.storage_control c ON c.id=1 WHERE b.id=1`)
+      const canReuse = adminInbox && pool && user.id != null
+      const cached = canReuse && recentInbox.get(pool)
+      const previous = cached && cached.userId === user.id && cached.until > Date.now() ? cached : null
+      const [control] = adminInbox
+        ? await tx.unsafe(selectedInbox, [previous?.version ?? null])
+        : await tx.unsafe(`SELECT b.source_revision, c.active_revision, c.active_model
+           FROM normalized_shadow.import_batch b LEFT JOIN normalized_shadow.storage_control c ON c.id=1 WHERE b.id=1`)
       if (control && (!control.active_model || (control.active_model === 'normalized' && Number(control.active_revision) !== Number(control.source_revision)))) {
         throw new Error('La revisión de los formularios no coincide con la revisión activa.')
       }
       normalized = control?.active_model === 'normalized'
       inboxState = control?.inbox
+      if (canReuse && normalized && control.version) {
+        if (!inboxState && previous?.version === control.version) inboxState = structuredClone(previous.inbox)
+        else if (inboxState) recentInbox.set(pool, {
+          userId: user.id, until: Date.now() + 60000, version: control.version, inbox: structuredClone(inboxState)
+        })
+      }
     }
   }
   if (form) {

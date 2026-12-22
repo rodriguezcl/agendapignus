@@ -5,9 +5,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 test('el conector conserva resultados ante cortes y no repite importaciones', async () => {
   const files = new Map(), calls = []
-  let executions = 0, failFinish = true
+  let executions = 0, failFinish = true, unauthorized = false, modified = 0
   const home = path.join('test-home', 'AgentecSoftguard')
   const fakeFs = {
+    stat: async () => ({ mtimeMs: modified }),
     readFile: async file => { if (!files.has(file)) throw Object.assign(Error(), { code: 'ENOENT' }); return files.get(file) },
     writeFile: async (file, value) => files.set(file, value),
     rename: async (from, to) => { files.set(to, files.get(from)); files.delete(from) },
@@ -16,6 +17,7 @@ test('el conector conserva resultados ante cortes y no repite importaciones', as
   const sandbox = { module: { exports: {} }, __dirname: 'test-package', process: { env: { LOCALAPPDATA: 'test-home' }, execPath: 'node' }, console: { log() {} }, setInterval, clearInterval, AbortSignal,
     fetch: async (_, options) => {
       const body = JSON.parse(options.body); calls.push(body)
+      if (unauthorized) return { ok: false, status: 401 }
       if (body.action === 'finish' && failFinish) throw Error('network unavailable')
       return { ok: true, json: async () => body.action === 'poll' ? { job: { id: '00000000-0000-0000-0000-000000000001' } } : { ok: true } }
     },
@@ -35,6 +37,14 @@ test('el conector conserva resultados ante cortes y no repite importaciones', as
   await assert.rejects(sandbox.module.exports.main(), /network/)
   assert.equal(executions, 1)
   assert.ok(files.has(path.join(home, 'remote-job.json')))
+  unauthorized = true
+  await assert.rejects(sandbox.module.exports.main(), {status:401})
+  const total = calls.length
+  await assert.rejects(sandbox.module.exports.main(), {status:401})
+  assert.equal(calls.length,total)
+  assert.ok(files.has(path.join(home,'remote-job.json')))
+  modified = Date.now()+1000
+  unauthorized = false
   failFinish = false
   await sandbox.module.exports.main()
   assert.equal(executions, 1)

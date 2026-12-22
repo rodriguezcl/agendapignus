@@ -7,6 +7,8 @@ const { credentials } = require('./auth.cjs')
 const { acquireLock } = require('./lock.cjs')
 const home = path.join(process.env.LOCALAPPDATA, 'AgentecSoftguard')
 const journal = path.join(home, 'remote-job.json')
+const rejection = path.join(home, 'authorization-retry.json')
+const authDelay = 15 * 60 * 1000
 const execute = promisify(execFile)
 async function read(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')) } catch (e) { if (e.code === 'ENOENT') return null; throw e } }
 async function save(value) { await fs.writeFile(journal + '.tmp', JSON.stringify(value)); await fs.rename(journal + '.tmp', journal) }
@@ -14,10 +16,21 @@ async function main() {
   const release = await acquireLock(path.join(home, 'queue.guard'))
   let secret
   try {
+    const blocked = await read(rejection).catch(() => null)
+    if (blocked && blocked.retryAt > Date.now() && blocked.retryAt <= Date.now() + authDelay) {
+      const changed = await fs.stat(path.join(home, 'connector.credential.xml')).then(s => s.mtimeMs > blocked.at, () => false)
+      if (!changed) throw Object.assign(new Error('Conector pendiente de vinculación.'), { status: 401 })
+    }
     secret = await credentials('connector')
     const request = async body => {
       const response = await fetch('https://agenda.pignusarg.com/api/customers/sync/worker', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret.password}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000), redirect: 'error' })
+      // Leave the delivery journal intact, including a pending finish.
+      if (response.status === 401) {
+        const at = Date.now()
+        await fs.writeFile(rejection, JSON.stringify({ at, retryAt: at + authDelay }))
+      }
       if (!response.ok) throw Object.assign(new Error('No se pudo comunicar el conector con Agentec.'), { status: response.status })
+      if (blocked) await fs.unlink(rejection).catch(() => {})
       return response.json()
     }
     const finish = async record => {
@@ -56,5 +69,10 @@ async function main() {
     console.log('Resultado comunicado a Agentec.')
   } finally { if (secret) secret.password = ''; await release() }
 }
-if (require.main === module) main().catch(() => { console.error('No se completo la consulta del conector. Se reintentara en la proxima ejecucion.'); process.exitCode = 1 })
+if (require.main === module) main().catch(error => {
+  console.error(error.status === 401
+    ? 'Conector no autorizado. Revisá la clave con Conectar.ps1. Se reintentará en 15 minutos o al actualizar la clave.'
+    : 'No se completo la consulta del conector. Se reintentara en la proxima ejecucion.')
+  process.exitCode = 1
+})
 module.exports = { main }

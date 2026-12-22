@@ -80,8 +80,9 @@ async function persistStateCollections(transaction, current, next, nextRevision,
     prepared,
     membershipDay: policyOptions?.membershipDay,
     serviceCreation: policyOptions?.serviceCreation,
+    serviceEdit: Boolean(policyOptions?.servicePatch),
     writeLegacy: async (sql, state, previous) => {
-      const saved = await replaceCollections(sql, state, previous, { ...policyOptions, writeMembershipRevision: policyOptions?.staffingOnly })
+      const saved = await replaceCollections(sql, state, previous, { ...policyOptions, writeMembershipRevision: Boolean(policyOptions?.staffingOnly || policyOptions?.servicePatch) })
       if (!saved?.revisionWritten) await sql`update pignus_preferences set value = ${String(state.revision)}, updated_at = now() where key = 'state_revision'`
     }
   })
@@ -538,10 +539,11 @@ async function handleSaveState(req, res, sql, user) {
       timing.mark('read_state')
       const currentRevision = Number(current.revision)
       let staffingOnly = false
+      let servicePatch
       const verifyRevision = async () => {
         // Check the queue schema in the same round trip as the revision lock.
         // No readiness decision is reused outside this transaction.
-        const revisionRows = staffingOnly || receipt ? await transaction`
+        const revisionRows = staffingOnly || receipt || servicePatch ? await transaction`
           with locked as (select value from pignus_preferences where key = 'state_revision' for update),
           ready as (
             select t.oid from pg_class t
@@ -559,7 +561,7 @@ async function handleSaveState(req, res, sql, user) {
           from locked` : await transaction`select value from pignus_preferences where key = 'state_revision' for update`
         timing.mark('lock_wait')
         assertPreparedRevision(currentRevision, Number(revisionRows[0]?.value || 0))
-        if (staffingOnly || receipt) return revisionRows[0]
+        if (staffingOnly || receipt || servicePatch) return revisionRows[0]
       }
       if (receipt) {
         const [stored] = await transaction`select value from pignus_preferences where key = ${receipt.key}`
@@ -624,7 +626,11 @@ async function handleSaveState(req, res, sql, user) {
       const agendaChanged = current.agenda !== next.agenda && (Boolean(planningClick) || JSON.stringify(current.agenda) !== JSON.stringify(next.agenda))
       const membershipDay = ['team_membership', 'empty_team_removal', 'cancelled_card_removal'].includes(planningClick?.kind) ? planningClick.day : undefined
       if (agendaChanged) {
-        const snapshots = membershipDay ? membershipAgendaAudit(current.agenda, next.agenda, membershipDay) : [current.agenda, next.agenda]
+        if (individual && !membershipDay && entries.some(entry => entry.entity === 'Servicio / historial')) {
+          servicePatch = require('./_lib/service-agenda-patch.cjs').serviceAgendaPatch(current.agenda, next.agenda)
+        }
+        const snapshots = membershipDay ? membershipAgendaAudit(current.agenda, next.agenda, membershipDay)
+          : servicePatch?.snapshots || [current.agenda, next.agenda]
         entries.push(auditEntry(user, 'Modificó', 'Agenda técnica', 'agenda-actual', ...snapshots))
       }
       const unchangedJourneys = Boolean(normalizedSnapshot && membershipDay && changedHistory.every(({ before, after }) => before && after && !before.serviceJourney && !after.serviceJourney))
@@ -639,7 +645,7 @@ async function handleSaveState(req, res, sql, user) {
       }
       timing.mark('prepare_projection')
       const queueSchema = await verifyRevision()
-      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, serviceCreation: Boolean(receipt), unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly, queueSchema })
+      const persisted = await persistStateCollections(transaction, current, next, nextRevision, prepared, { ticketActor: user, membershipDay, servicePatch, serviceCreation: Boolean(receipt), unchangedJourneys, journeysPrepared: Boolean(prepared), staffingOnly, queueSchema })
       if (receipt) await setAuxiliaryPreference(transaction, receipt.key, receipt.digest, { shadowPrepared: persisted.shadowWritten })
       timing.mark('persist')
       if (current.customers !== next.customers && JSON.stringify(current.customers) !== JSON.stringify(next.customers)) await setAuxiliaryPreference(transaction, CUSTOMER_IMPORT_BACKUP_KEY, null)
@@ -1443,7 +1449,7 @@ async function handleNativeRegistration(req,res,sql,user=null,sales=false) {
   try {
     http.headers(req,res)
     const result=await require(sales?'./_lib/sales-booking.cjs':'./_lib/native-registration.cjs').handle({connection:sql,kind:'sql',user,method:req.method,input:req.method==='POST'?requestBody(req):{},query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams),publicRequest:!user,ip:req.headers['x-forwarded-for']?.split(',')[0]||req.socket?.remoteAddress,formState:{
-      read:(tx,summary,form)=>summary||form ? require('./_lib/registration-read-state.cjs').readRegistrationState(tx,user,form,summary) : saveSnapshots.read(tx),
+      read:(tx,summary,form)=>summary||form ? require('./_lib/registration-read-state.cjs').readRegistrationState(tx,user,form,summary,sql) : saveSnapshots.read(tx),
       load:async tx=>{await tx`insert into pignus_preferences (key,value) values ('state_revision','0') on conflict do nothing`;await tx`select value from pignus_preferences where key='state_revision' for update`;return readState(tx)},
       save:async(tx,current,next,event)=>{
         await persistStateCollections(tx,current,next,Number(current.revision||0)+1)
@@ -1533,7 +1539,7 @@ module.exports = async function handler(req, res) {
       if (['preview', 'development'].includes(process.env.VERCEL_ENV)) return send(res, 404, { error: 'Medición deshabilitada en esta vista.' })
       const { weeklyServiceSaveMetrics } = require('./_lib/weekly-service-save-metrics.cjs')
       try {
-        const result = await weeklyServiceSaveMetrics({ connection: sql, kind: 'sql', user: session.user, method: req.method, input: requestBody(req) })
+        const result = await weeklyServiceSaveMetrics({ operation: new URL(req.url, 'http://localhost').searchParams.get('operation'), connection: sql, kind: 'sql', user: session.user, method: req.method, input: requestBody(req) })
         return send(res, 200, result)
       } catch (error) {
         return send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo procesar la medición.' })

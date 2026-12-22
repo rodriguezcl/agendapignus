@@ -1896,7 +1896,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('Cache-Control', 'private, no-store')
     const { weeklyServiceSaveMetrics } = require('./api/_lib/weekly-service-save-metrics.cjs')
     const body = req.method === 'POST' ? readJson(req, 1024) : Promise.resolve()
-    return body.then(input => weeklyServiceSaveMetrics({ connection: db, kind: 'db', user, method: req.method, input }))
+    return body.then(input => weeklyServiceSaveMetrics({ operation: url.searchParams.get('operation'), connection: db, kind: 'db', user, method: req.method, input }))
       .then(result => send(res, 200, result))
       .catch(error => send(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'No se pudo procesar la medición.' }))
   }

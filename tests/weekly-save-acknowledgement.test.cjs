@@ -67,8 +67,10 @@ test('el alta con adjuntos se mide hasta el pintado de la confirmación y sólo 
   await new Promise(setImmediate)
   assert.deepEqual(samples, [{ durationMs: 310, retried: false, withAttachments: true }])
   // This installation editor stays open. A later save changes the record.
-  h.context.beginWeeklyServiceSaveTiming = () => assert.fail('Se midió una edición')
+  let operation
+  h.context.beginWeeklyServiceSaveTiming = (stamp, attached, options) => { operation = options.operation }
   assert.equal(await h.save({ type: 'click', timeStamp: 400 }), true)
+  assert.equal(operation, 'edit')
 })
 
 test('una pestaña que se oculta durante el guardado o antes de pintar descarta la muestra', async () => {

@@ -48,7 +48,17 @@ async function existingStore(connection, pg) {
 // Reconciliation mutates the working copy. Share only the database read.
 function inventorySnapshotReader(connection, kind) {
   let pending
-  return async () => structuredClone(await (pending ||= existingStore(connection, kind === 'sql')))
+  async function snapshot() {
+    if (kind !== 'sql') return existingStore(connection, false)
+    // This is the combined bell endpoint on the pool, outside a write
+    // transaction. Don't probe pg_class on every successful poll.
+    try { return readStore(await connection.unsafe(selectState)) }
+    catch (error) {
+      if (error.code === '42P01') return null
+      throw error
+    }
+  }
+  return async () => structuredClone(await (pending ||= snapshot()))
 }
 async function inventoryServiceCoverage({ connection, kind, state, readState, readInventory }) {
   const store = readInventory ? await readInventory() : await existingStore(connection, kind === 'sql')

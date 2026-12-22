@@ -23,7 +23,8 @@ test('el historial conserva el borrador y explica los cambios concurrentes sin u
     fs.readFileSync(path.join(__dirname, '..', 'src', 'constitution-ui.css'), 'utf8')
   ].join('\n')
 
-  assert.match(source, /const liveDetail = detail \? history\.find/)
+  assert.match(source, /const detailId = detail\?\.id/)
+  assert.match(source, /const liveDetail = useMemo\(\(\) => detailId == null \? null : history\.find\(record => String\(record\.id\) === String\(detailId\)\), \[history, detailId\]\)/)
   assert.match(source, /if \(!liveDetail\) \{ setDetail\(null\); return \}/)
   assert.match(source, /serviceRecordFingerprint\(detail\) !== serviceRecordFingerprint\(liveDetail\)/)
   assert.match(source, /const remotelyUpdated = recordFingerprint !== acceptedFingerprint/)

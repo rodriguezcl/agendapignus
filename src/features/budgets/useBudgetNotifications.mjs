@@ -1,4 +1,4 @@
-import { noticeFreshness } from '../../infrastructure/http/notice-freshness.mjs'
+import { noticeFreshness, scheduleNotices } from '../../infrastructure/http/notice-freshness.mjs'
 import { useCallback, useEffect, useState } from 'react'
 import { requestJson } from '../../infrastructure/http/json-request.mjs'
 
@@ -20,6 +20,7 @@ export default function useBudgetNotifications({ enabled, userKey }) {
     async function load(event) {
       if (freshness.skip(event)) return
       if (loading || document.hidden) return
+      poll.requested()
       loading = true
       try {
         const { requests, completed = [] } = await requestJson('/api/budgets/pending', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
@@ -44,14 +45,14 @@ export default function useBudgetNotifications({ enabled, userKey }) {
         loading = false
       }
     }
-    void load()
-    const interval = window.setInterval(load, 60000)
+    const poll = scheduleNotices('budgets', load, 60000)
+    if (revision) void load()
     window.addEventListener('focus', load)
     window.addEventListener('online', load)
     document.addEventListener('visibilitychange', load)
     return () => {
       controller.abort()
-      window.clearInterval(interval)
+      poll.stop()
       window.removeEventListener('focus', load)
       window.removeEventListener('online', load)
       document.removeEventListener('visibilitychange', load)

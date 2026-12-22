@@ -110,11 +110,13 @@ async function notices(connection,kind,state,user,transactionQuery,legacyDetails
   const store=createStore({[kind]:connection})
   // handle() already checked the schema on the pool before opening its transaction.
   if(!transactionQuery)await store.ensure()
-  const rows=await store.list(true)
+  const tickets = policy.can(user,'forms.view') ? require('./tickets-http.cjs').storeFor(connection,kind) : null
+  const sources = await tickets?.registrationSources(transactionQuery, state, user)
+  const rows = sources?.summaries ?? await store.list(true)
   let legacy=[]
   if(policy.can(user,'forms.view')) {
     const {legacyItems,legacyDetail}=require('./registration-inbox.cjs')
-    const related=await require('./tickets-http.cjs').storeFor(connection,kind).registrationInbox(transactionQuery,state,user)
+    const related = sources?.related ?? await tickets.registrationInbox(transactionQuery,state,user)
     legacy=legacyItems(state,user,related,rows)
     // Only the signed-in forms client receives these details, never web push.
     if(legacyDetails) {
@@ -190,7 +192,8 @@ async function handle({connection,kind,user,method,input={},query={},publicReque
       const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       const search=normalize(String(query.search||'').trim().slice(0,160))
       const ticketId=String(query.legacyId||'').startsWith('legacy:ticket:') ? query.legacyId.slice('legacy:ticket:'.length) : null
-      const [related,summaries]=await Promise.all([
+      const sources = ticketId ? null : await tickets.registrationSources(q, state, user)
+      const [related,summaries] = sources ? [sources.related, sources.summaries] : await Promise.all([
         tickets.registrationInbox(q,state,user,ticketId),
         ticketId ? q(`SELECT id,service_id FROM ${TABLE}`) : store.list(true)
       ])

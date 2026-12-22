@@ -403,7 +403,7 @@ function prepareNormalizedStateWrite(previousState, nextState, previousCandidate
   return { previous, next, changes: prepareTableChanges(previous, next) }
 }
 
-async function synchronizeNormalizedStateInTransaction(sql, previousState, nextState, prepared, membershipDay) {
+async function synchronizeNormalizedStateInTransaction(sql, previousState, nextState, prepared, membershipDay, serviceEdit = false) {
   const projection = prepared || prepareNormalizedStateWrite(previousState, nextState, null, membershipDay, { deltaOnly: true })
   const { previous, next } = projection
   const changes = projection.changes || prepareTableChanges(previous, next)
@@ -422,7 +422,7 @@ async function synchronizeNormalizedStateInTransaction(sql, previousState, nextS
   }
   let changedRows = 0
   const singleService = Math.abs(nextState.history?.length - previousState.history?.length) === 1
-  const grouped = (singleService || membershipDay) && serviceUpsert(changes, membershipDay)
+  const grouped = (singleService || membershipDay || serviceEdit) && serviceUpsert(changes, membershipDay)
   // Release any occupied unique positions before inserting their new owners.
   // Other mutations retain their original dependency-ordered batches.
   for (const { table, keys, changed, positionBuckets, transferredOwnerIds, shift, shiftedOnly } of changes) {

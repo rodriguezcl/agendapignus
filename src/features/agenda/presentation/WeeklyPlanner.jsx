@@ -428,7 +428,9 @@ export function WeeklyPlanner({ continueWork, onOpenInventoryOrders, onOpenPlann
   const submitTaskEditorCommand = async (command, click) => {
     const { day, task: savedTask, record, baseRecord: previousRecord } = command
     const withAttachments = Array.isArray(taskEditor.photoData) ? taskEditor.photoData.length > 0 : Boolean(taskEditor.photoData)
-    const timing = !previousRecord && click?.type === 'click' ? beginWeeklyServiceSaveTiming(click.timeStamp, withAttachments) : null
+    const timing = click?.type === 'click' ? beginWeeklyServiceSaveTiming(click.timeStamp, withAttachments, {
+      operation: previousRecord ? 'edit' : 'create'
+    }) : null
     if (timing) {
       saveTimingRef.current?.cancel()
       saveTimingRef.current = timing

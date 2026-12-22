@@ -1,7 +1,8 @@
 import { afterInteractionPaint } from '../../../presentation/pending-interaction.mjs'
 
-function report(sample) {
-  return fetch('/api/metrics/weekly-service-save', {
+function report(sample, operation) {
+  const suffix = operation === 'edit' ? '?operation=edit' : ''
+  return fetch('/api/metrics/weekly-service-save' + suffix, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
@@ -17,6 +18,7 @@ export function beginWeeklyServiceSaveTiming(clickTimestamp, withAttachments, {
   doc = globalThis.document,
   clock = () => performance.now(),
   afterPaint = afterInteractionPaint,
+  operation = 'create',
   send = report
 } = {}) {
   if (doc?.visibilityState !== 'visible') return null
@@ -50,7 +52,7 @@ export function beginWeeklyServiceSaveTiming(clickTimestamp, withAttachments, {
         if (cancelled || doc.visibilityState !== 'visible') return
         const durationMs = Math.max(1, Math.round(clock() - started))
         cancel()
-        return send({ durationMs, retried, withAttachments })
+        return send({ durationMs, retried, withAttachments }, operation)
       }).catch(cancel)
     }
   }

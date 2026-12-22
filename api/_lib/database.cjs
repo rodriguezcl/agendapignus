@@ -145,10 +145,9 @@ async function readExportState(sql) {
   return { services: state?.services || [], history: state?.history || [] }
 }
 
-// A membership command can materialize a day and can update its daily mirror.
-// Only use the small JSON patch when every other part of the agenda is shared
-// with the revision-checked baseline, including planning configuration.
-async function replaceCollections(sql, state, previous = null, { membershipDay, writeMembershipRevision = false, serviceCreation = false } = {}) {
+// A service patch covers every changed date. Team commands derive a single
+// day patch from the shared references in the revision-checked baseline.
+async function replaceCollections(sql, state, previous = null, { membershipDay, writeMembershipRevision = false, serviceCreation = false, servicePatch } = {}) {
   const changed = key => !previous || (previous[key] !== state[key] && JSON.stringify(previous[key]) !== JSON.stringify(state[key]))
   // Callers run this synchronization inside the revision-locked transaction.
   // A missing baseline still means a full replacement (initialization/import).
@@ -225,9 +224,8 @@ async function replaceCollections(sql, state, previous = null, { membershipDay, 
   if (reviewsDelta.removed.length) await sql`delete from pignus_reviews where id in ${sql(reviewsDelta.removed)}`
   if (reviewsDelta.changed.length) await sql`insert into pignus_reviews ${sql(reviewsDelta.changed.map(record => ({ id: String(record.id), data: sql.json(record) })))} on conflict (id) do update set data = excluded.data`
 
-  // The coordinator already holds the revision lock. A creation may also
-  // update several days, so persist the whole agenda and its revision together.
-  if (serviceCreation && previous && !changed('preferences') && changed('agenda')) {
+  // Fall back to a full replacement for a creation outside the day patch.
+  if (serviceCreation && !servicePatch && previous && !changed('preferences') && changed('agenda')) {
     const rows = await sql`with written as (
       insert into pignus_agendas (id, data, updated_at) values ('current', ${sql.json(state.agenda || {})}, now())
       on conflict (id) do update set data = excluded.data, updated_at = now() returning id
@@ -235,7 +233,7 @@ async function replaceCollections(sql, state, previous = null, { membershipDay, 
       where key = 'state_revision' and exists (select 1 from written) returning key`
     return { revisionWritten: rows.length > 0 }
   }
-  const patch = membershipAgendaPatch(previous?.agenda, state.agenda, membershipDay)
+  const patch = servicePatch || membershipAgendaPatch(previous?.agenda, state.agenda, membershipDay)
   let savedAgenda = false
   if (patch && writeMembershipRevision && !changed('preferences')) {
     const rows = await sql`with written as (

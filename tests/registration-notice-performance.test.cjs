@@ -45,12 +45,16 @@ test('el aviso sin vincular abre solo su ticket, sin bloquear Agenda ni cargar c
   assert.match(tickets[0],/WHERE id=\$1/)
   assert.equal(statements.filter(s=>/FROM pignus_registration_forms/i.test(s)).length,1)
   assert.ok(statements.some(s=>/REPEATABLE READ, READ ONLY/.test(s)))
+  statements.length=0
   const bell = await open({notices:'1'})
+  assert.equal(statements.filter(s=>/FROM pignus_(ticket_settings|tickets|registration_forms)\b/i.test(s)).length,1)
   assert.equal(bell.items[0].target.id,item.id)
   assert.deepEqual(bell.legacyDetails,[item])
   assert.equal(bell.items[0].ticket,undefined)
   assert.doesNotMatch(JSON.stringify(bell),/description|messages|token_secret|private/)
+  statements.length=0
   assert.equal((await open({list:'1'})).total,1)
+  assert.equal(statements.filter(s=>/FROM pignus_(ticket_settings|tickets|registration_forms)\b/i.test(s)).length,1)
   assert.doesNotMatch(statements.join('\n'),/FOR UPDATE|ALTER TABLE|REVOKE |pignus_ticket_entries|token_secret|pignus_agendas|pignus_registration_responses/i)
   const limited={id:'other',roleCode:'custom',permissions:{__catalogV2:true,'forms.view':true,'accounts.view':true,'registration.read':true,'records.read':true,'records.contact':true,'scope.services.read.assigned':true,'planning.commercial':true,'tickets.view':true}}
   await assert.rejects(open(query,limited),{statusCode:404})

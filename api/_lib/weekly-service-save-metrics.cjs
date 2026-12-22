@@ -1,19 +1,25 @@
 const { can, roleCode } = require('./permission-catalog.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 
-const table = 'pignus_weekly_service_save_metrics'
+// Keep the original endpoint and its seven-day history specific to creations.
+const creations = 'pignus_weekly_service_save_metrics'
+const edits = 'pignus_weekly_service_edit_metrics'
+const metricTable = operation => operation === 'edit' ? edits : creations
 const windowDays = 7
 const windowMs = windowDays * 24 * 60 * 60 * 1000
 const fields = ['durationMs', 'retried', 'withAttachments']
 const groups = ['all', 'firstAttempt', 'retried', 'withoutAttachments', 'withAttachments']
-const sqliteReady = new WeakSet()
-const createTable = `CREATE TABLE IF NOT EXISTS ${table} (
-  recorded_at_ms BIGINT NOT NULL,
-  duration_ms INTEGER NOT NULL CHECK (duration_ms BETWEEN 1 AND 2147483647),
-  retried BOOLEAN NOT NULL CHECK (retried IN (TRUE, FALSE)),
-  with_attachments BOOLEAN NOT NULL CHECK (with_attachments IN (TRUE, FALSE))
-)`
-const createIndex = `CREATE INDEX IF NOT EXISTS weekly_service_save_metrics_recorded ON ${table} (recorded_at_ms)`
+const readyByTable = new Map([[creations, new WeakSet()], [edits, new WeakSet()]])
+function schema(table) {
+  const createTable = `CREATE TABLE IF NOT EXISTS ${table} (
+    recorded_at_ms BIGINT NOT NULL,
+    duration_ms INTEGER NOT NULL CHECK (duration_ms BETWEEN 1 AND 2147483647),
+    retried BOOLEAN NOT NULL CHECK (retried IN (TRUE, FALSE)),
+    with_attachments BOOLEAN NOT NULL CHECK (with_attachments IN (TRUE, FALSE))
+  )`
+  const createIndex = `CREATE INDEX IF NOT EXISTS ${table === edits ? 'weekly_service_edit_metrics_recorded' : 'weekly_service_save_metrics_recorded'} ON ${table} (recorded_at_ms)`
+  return { createTable, createIndex }
+}
 
 function assertMetricsPermission(user, method) {
   if (method !== 'POST' && method !== 'GET') {
@@ -34,10 +40,13 @@ function validateSample(input) {
   }
 }
 
-async function storeSample(connection, kind, sample) {
+async function storeSample(connection, kind, sample, operation) {
+  const table = metricTable(operation)
+  const sqliteReady = readyByTable.get(table)
+  const { createTable, createIndex } = schema(table)
   const now = Date.now()
   if (kind === 'sql') {
-    await ensureCommittedSchema(connection, 'weekly-service-save-metrics-v1', async tx => {
+    await ensureCommittedSchema(connection, table + '-v1', async tx => {
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('pignus-weekly-service-save-metrics-schema'))")
       await tx.unsafe(createTable)
       await tx.unsafe(createIndex)
@@ -69,7 +78,8 @@ async function storeSample(connection, kind, sample) {
   }
 }
 
-async function readWeeklyServiceSaveSummary({ connection, kind }) {
+async function readWeeklyServiceSaveSummary({ connection, kind, operation }) {
+  const table = metricTable(operation)
   const summary = { windowDays }
   for (const group of groups) summary[group] = { count: 0, p50Ms: null, p95Ms: null }
   const exists = kind === 'sql'
@@ -98,11 +108,11 @@ async function readWeeklyServiceSaveSummary({ connection, kind }) {
   return summary
 }
 
-async function weeklyServiceSaveMetrics({ connection, kind, user, method, input }) {
+async function weeklyServiceSaveMetrics({ connection, kind, user, method, input, operation }) {
   assertMetricsPermission(user, method)
-  if (method === 'GET') return readWeeklyServiceSaveSummary({ connection, kind })
+  if (method === 'GET') return readWeeklyServiceSaveSummary({ connection, kind, operation })
   validateSample(input)
-  await storeSample(connection, kind, input)
+  await storeSample(connection, kind, input, operation)
   return { ok: true }
 }
 

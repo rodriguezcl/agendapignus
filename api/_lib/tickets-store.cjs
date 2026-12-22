@@ -767,29 +767,53 @@ function createTicketStore({ sql, db }) {
       if(JSON.stringify(item.sla)!==JSON.stringify(before.sla))await save(q,item)
     })
   }
-  async function registrationInbox(q, state, user, ticketId = null) {
-    if (!policy.can(user,'tickets.view') || !policy.can(user,'planning.commercial') || !policy.can(user,'records.contact')) return []
-    if (!q) { await ensure(); q=execute }
-    // Visibility uses area membership only. Loading the SLA calendar is unnecessary.
-    const config=parse((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',['config']))[0]).config
-    let rows
-    if(ticketId!==null) rows=await q('SELECT data FROM pignus_tickets WHERE id=?',[ticketId])
-    else if(pg) {
-      // Readers with global visibility do not need conversations, commercial
-      // fields or even title/body when the ticket has explicit form metadata.
-      const globalScope = !d.personalScope(user) && d.can(user,'scope.all')
-      const fields = globalScope ? `coalesce((SELECT jsonb_object_agg(k,v) FROM jsonb_each(t) AS field(k,v)
-        WHERE k IN ('id','number','version','status','updatedAt','customerId','registrationForm')
-          OR (k IN ('title','description') AND jsonb_typeof(t->'registrationForm') IS DISTINCT FROM 'object')
-      ),'{}'::jsonb)::text` : 't::text'
-      rows = await q(`WITH candidates AS MATERIALIZED (
+  function registrationTicketSql(user) {
+    // Readers with global visibility do not need conversations, commercial
+    // fields or even title/body when the ticket has explicit form metadata.
+    const globalScope = !d.personalScope(user) && d.can(user,'scope.all')
+    const fields = globalScope ? `coalesce((SELECT jsonb_object_agg(k,v) FROM jsonb_each(t) AS field(k,v)
+      WHERE k IN ('id','number','version','status','updatedAt','customerId','registrationForm')
+        OR (k IN ('title','description') AND jsonb_typeof(t->'registrationForm') IS DISTINCT FROM 'object')
+    ),'{}'::jsonb)::text` : 't::text'
+    return `WITH candidates AS MATERIALIZED (
         SELECT data::jsonb AS t, updated_at FROM pignus_tickets WHERE ${registrationCandidates}
-      ) SELECT ${fields} AS data FROM candidates ORDER BY updated_at DESC`)
-    } else rows=await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
+      ) SELECT ${fields} AS data FROM candidates ORDER BY updated_at DESC`
+  }
+
+  function canReadRegistrationTickets(user) {
+    return policy.can(user,'tickets.view') && policy.can(user,'planning.commercial') && policy.can(user,'records.contact')
+  }
+
+  function registrationRows(rows, state, user, config) {
     return rows.map(parse)
       .filter(item=>item.status!=='Fusionado' && d.visible(item,user,state,config))
       .map(item=>({id:item.id,number:item.number,status:item.status,updatedAt:item.updatedAt,version:item.version,customerId:item.customerId,form:item.registrationForm||registration.detectRegistrationForm(item.title,item.description)}))
       .filter(item=>item.form)
+  }
+
+  // Both inbox views need the same metadata. Fetch it in one statement inside
+  // the caller's repeatable-read transaction. Never select responses or tokens.
+  async function registrationSources(q, state, user) {
+    if (!pg || !q || !canReadRegistrationTickets(user)) return null
+    const [source] = await q(`SELECT
+      (SELECT data FROM pignus_ticket_settings WHERE id='config') AS settings,
+      (SELECT json_agg(candidate) FROM (${registrationTicketSql(user)}) candidate) AS candidates,
+      (SELECT json_agg(summary ORDER BY updated_at DESC) FROM (
+        SELECT id, service_id, kind, status, version, reviewed_version, updated_at FROM pignus_registration_forms
+      ) summary) AS summaries`)
+    const config = JSON.parse(source.settings).config
+    return { related: registrationRows(source.candidates || [], state, user, config), summaries: source.summaries || [] }
+  }
+
+  async function registrationInbox(q, state, user, ticketId = null) {
+    if (!canReadRegistrationTickets(user)) return []
+    if (!q) { await ensure(); q=execute }
+    const config=parse((await q('SELECT data FROM pignus_ticket_settings WHERE id=?',['config']))[0]).config
+    let rows
+    if(ticketId!==null) rows=await q('SELECT data FROM pignus_tickets WHERE id=?',[ticketId])
+    else if(pg) rows=await q(registrationTicketSql(user))
+    else rows=await q("SELECT data FROM pignus_tickets WHERE status<>'Fusionado' ORDER BY updated_at DESC")
+    return registrationRows(rows, state, user, config)
   }
   async function budgetSource(user, id) {
     if (policy.roleCode(user) !== 'administrator') d.fail('Solo Administración puede solicitar presupuestos desde Tickets.', 403)
@@ -799,6 +823,6 @@ function createTicketStore({ sql, db }) {
     if (item.mergedIntoId || item.status === 'Fusionado') d.fail('Abrí el ticket principal para solicitar un presupuesto.', 409)
     return { id: String(item.id), number: String(item.number), title: String(item.title || '') }
   }
-  return {ensure,query,run,syncLegacy,syncServices,processSla,attachment,ingestMail,applyDelivery,transaction,registrationInbox,budgetSource}
+  return {ensure,query,run,syncLegacy,syncServices,processSla,attachment,ingestMail,applyDelivery,transaction,registrationInbox,registrationSources,budgetSource}
 }
 module.exports={createTicketStore,SCHEMA}

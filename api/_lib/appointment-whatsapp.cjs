@@ -74,12 +74,12 @@ function createStore({ sql, db, env = process.env }) {
     END $$`)
   }
   return { ensure, query,
-    async enqueue(previous, next, at = new Date().toISOString(), { allowExperience = () => true } = {}) {
+    async enqueue(previous, next, at = new Date().toISOString(), { allowExperience = () => true, schemaReady = false } = {}) {
       const items = [
         ...notice.changes(previous, next, 'whatsapp').filter(item => item.date >= notice.today(at)),
         ...experience.changes(previous, next).filter(allowExperience)
       ].filter(item => configuration(env, item.kind, item.installationType).enabled)
-      await ensure()
+      if (!schemaReady) await ensure()
       const existing = await this.list()
       const cancellations = delivery.cancellations(previous, next, existing, at, 'whatsapp')
       items.push(...cancellations.map(row => row.payload))
@@ -90,14 +90,15 @@ function createStore({ sql, db, env = process.env }) {
         await query(`UPDATE ${TABLE} SET service_id=?,customer_id=?,status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND ${updateGuard}`, [item.serviceId, item.customerId, planned.status, JSON.stringify(planned.payload), at, planned.nextAt, item.id])
         await query(`INSERT INTO ${TABLE} (id,service_id,customer_id,status,payload,created_at,updated_at,next_attempt_at,history) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, [item.id, item.serviceId, item.customerId, planned.status, JSON.stringify(planned.payload), at, at, planned.nextAt, JSON.stringify([{ at, action: planned.status === 'skipped' ? 'skipped' : 'created' }])])
       }
-      await this.reconcile(next, at)
+      // Reuse the transaction snapshot only if the queue was not modified.
+      await this.reconcile(next, at, undefined, items.length ? undefined : existing)
     },
     async list({ notices = false } = {}) {
       const where = notices ? " WHERE status IN ('needs_email','needs_phone','failed','uncertain','draft','needs_action','queued','retry')" : ''
       return (await query(`SELECT * FROM ${TABLE}${where} ORDER BY created_at DESC`)).map(parse)
     },
-    async reconcile(state, at, snapshot) {
-      const rows = snapshot ? snapshot.map(parse) : await this.list()
+    async reconcile(state, at, snapshot, parsedRows) {
+      const rows = parsedRows ?? (snapshot ? snapshot.map(parse) : await this.list())
       await delivery.reconcile({ rows, state, at, channel: 'whatsapp', save: async (row, planned) => {
         await query(`UPDATE ${TABLE} SET status=?,payload=?,updated_at=?,next_attempt_at=?,last_error=NULL WHERE id=? AND status IN ('queued','retry','needs_phone','skipped','needs_action')`, [planned.status, JSON.stringify(planned.payload), at, planned.nextAt, row.id])
       } })

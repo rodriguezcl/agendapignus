@@ -22,12 +22,12 @@ async function coordinateStateWrite(transaction, current, next, options = {}) {
   if (mode === 'legacy') return { mode, shadowWritten: false }
   if (mode === 'controlled' && !options.prepared && !(await normalizedShadowIsPrepared(transaction))) return { mode: 'legacy', shadowWritten: false }
   const writeShadow = options.writeShadow || synchronizeNormalizedStateInTransaction
-  const shadow = await writeShadow(transaction, current, next, options.prepared, options.membershipDay)
+  const shadow = await writeShadow(transaction, current, next, options.prepared, options.membershipDay, options.serviceEdit)
   const expectedRevision = shadow.idempotent ? Number(next.revision) : Number(current.revision)
   const expectedFingerprint = shadow.idempotent ? shadow.sourceFingerprint : shadow.previousSourceFingerprint
   // Keep the comparison under the same row lock and return the pre-update
   // values for the usual conflict checks. A mismatch never advances the pointer.
-  const advanceWithLock = options.membershipDay || options.serviceCreation
+  const advanceWithLock = options.membershipDay || options.serviceCreation || options.serviceEdit
   const [control] = advanceWithLock ? await queryRows(transaction, `
     with locked as materialized (
       select active_model, active_revision, active_fingerprint from normalized_shadow.storage_control where id = 1 for update

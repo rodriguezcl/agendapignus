@@ -1,4 +1,4 @@
-import { noticeFreshness } from '../../infrastructure/http/notice-freshness.mjs'
+import { noticeFreshness, scheduleNotices } from '../../infrastructure/http/notice-freshness.mjs'
 import { useEffect, useState } from 'react'
 import { readList } from '../../infrastructure/http/json-request.mjs'
 import { affectsRegistration, isRegistrationNotice, registrationDetail, registrationRefreshMs } from '../../../shared/registration/notifications.mjs'
@@ -18,6 +18,7 @@ export default function useRegistrationNotifications({ enabled, userKey }) {
     const refresh = async event => {
       if (freshness.skip(event)) return
       if (signal.aborted || running || document.hidden) return
+      poll.requested()
       running = true
       invalidated = false
       try {
@@ -43,14 +44,13 @@ export default function useRegistrationNotifications({ enabled, userKey }) {
       setSnapshot(previous => ({ ...previous, legacyDetails: undefined }))
       refresh()
     }
-    refresh()
-    const timer = setInterval(refresh, registrationRefreshMs)
+    const poll = scheduleNotices('forms', refresh, registrationRefreshMs)
     window.addEventListener('focus', refresh)
     const events = ['registration-changed', 'tickets-changed', 'agenda-form-linked']
     for (const event of events) window.addEventListener(event, changed)
     return () => {
       controller.abort()
-      clearInterval(timer)
+      poll.stop()
       window.removeEventListener('focus', refresh)
       for (const event of events) window.removeEventListener(event, changed)
     }

@@ -47,6 +47,11 @@ for (const kind of ['db', 'sql']) test(`${kind}: aggregate actual durations inde
   for (const [durationMs, retried, withAttachments] of [[10, false, false], [50, true, true], [100, false, true], [400, false, false]]) {
     assert.deepEqual(await post(store, { durationMs, retried, withAttachments }), { ok: true })
   }
+  const editStore = { ...store, operation: 'edit' }
+  assert.deepEqual((await get(editStore)).all, empty)
+  await post(editStore, sample)
+  assert.deepEqual((await get(editStore)).all, { count: 1, p50Ms: 731, p95Ms: 731 })
+  await assert.rejects(get(editStore, planner), {statusCode: 403})
   const insertExpired = `INSERT INTO ${table} VALUES (0, 2000000, TRUE, TRUE)`
   if (kind === 'sql') await connection.unsafe(insertExpired)
   else connection.exec(insertExpired)
