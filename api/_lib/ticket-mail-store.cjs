@@ -63,9 +63,11 @@ function mailStore(query) {
     async unapplied(key, limit = 100) { return run("SELECT id,ticket_id,entry_id,status,attempts,last_error,message_id,mailbox_key,finished_at FROM pignus_ticket_mail_outbox WHERE mailbox_key=? AND status NOT IN ('queued','sending') AND result_applied=0 ORDER BY created_at,id LIMIT ?", [key, limit]) },
     async applied(id, status, attempts) { await run('UPDATE pignus_ticket_mail_outbox SET result_applied=1 WHERE id=? AND status=? AND attempts=?', [id, status, attempts]) },
     async status(key) {
-      const cursor = await this.cursor(key)
-      const queue = await run('SELECT status,count(*) AS total FROM pignus_ticket_mail_outbox WHERE mailbox_key=? GROUP BY status', [key])
-      const skipped = await run('SELECT count(*) AS total FROM pignus_ticket_mail_skipped WHERE mailbox_key=?', [key])
+      const [cursor, queue, skipped] = await Promise.all([
+        this.cursor(key),
+        run('SELECT status,count(*) AS total FROM pignus_ticket_mail_outbox WHERE mailbox_key=? GROUP BY status', [key]),
+        run('SELECT count(*) AS total FROM pignus_ticket_mail_skipped WHERE mailbox_key=?', [key])
+      ])
       return { activatedAt: cursor?.activated_at || null, lastSuccessAt: cursor?.last_success_at || null, lastError: cursor?.last_error ? JSON.parse(cursor.last_error) : null, outbound: Object.fromEntries(queue.map(row => [row.status, Number(row.total)])), skipped: Number(skipped[0]?.total || 0) }
     }
   }

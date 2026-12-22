@@ -45,6 +45,7 @@ const { writeProfessionalPdf } = require('../scripts/professional-pdf.cjs')
 const { installationReportTable } = require('./_lib/subscription-report.cjs')
 const { isAlarmInstallationSale } = require('../shared/installation-sale.cjs')
 const { createContactResolver, completionContacts } = require('../shared/installation-address.cjs')
+const { readModuleState } = require('./_lib/module-read-state.cjs')
 const { database, readAuditSummaries, replaceCollections } = require('./_lib/database.cjs')
 const { readApplicationRevision: readRevision, readApplicationState: readState, readApplicationTechnicianState } = require('./_lib/storage-router.cjs')
 const { coordinateStateWrite } = require('./_lib/state-write-coordinator.cjs')
@@ -381,11 +382,17 @@ async function handleVehicleInsurance(req, res, sql, user, vehicleId) {
 
 async function handleLogin(req, res, sql) {
   const fingerprint = requestFingerprint(req)
-  const attempts = await sql`select attempts, blocked_until from pignus_login_attempts where fingerprint = ${fingerprint}`
-  if (attempts[0]?.attempts >= LOGIN_MAX_ATTEMPTS && new Date(attempts[0].blocked_until).getTime() > Date.now()) return send(res, 429, { error: 'Demasiados intentos. Esperá 15 minutos antes de volver a intentar.' })
   const { email, password, includeState } = requestBody(req)
-  const employees = await sql`select data from pignus_employees where email = ${String(email || '').trim().toLowerCase()}`
-  const employee = employees[0]?.data
+  // One snapshot for the rate limit and the matching account. Keep password
+  // verification, role validation and session replacement in their original order.
+  const [lookup] = await sql`
+    select a.attempts, a.blocked_until, e.data as employee
+    from (select ${fingerprint}::text as fingerprint) input
+    left join pignus_login_attempts a on a.fingerprint = input.fingerprint
+    left join pignus_employees e on e.email = ${String(email || '').trim().toLowerCase()}
+    limit 1`
+  if (lookup.attempts >= LOGIN_MAX_ATTEMPTS && new Date(lookup.blocked_until).getTime() > Date.now()) return send(res, 429, { error: 'Demasiados intentos. Esperá 15 minutos antes de volver a intentar.' })
+  const employee = lookup.employee
   if (!employee) {
     await sql`insert into pignus_login_attempts (fingerprint, attempts, blocked_until, updated_at) values (${fingerprint}, 1, ${new Date(Date.now() + LOGIN_WINDOW)}, now()) on conflict (fingerprint) do update set attempts = case when pignus_login_attempts.blocked_until > now() then pignus_login_attempts.attempts + 1 else 1 end, blocked_until = ${new Date(Date.now() + LOGIN_WINDOW)}, updated_at = now()`
     return send(res, 404, { error: 'El correo ingresado no está dado de alta en el sistema. Ponete en contacto con un Administrador.' })
@@ -410,9 +417,10 @@ async function handleLogin(req, res, sql) {
   const sessionIdleTimeoutMs = sessionIdleTimeoutFor(user)
   const expiresAt = new Date(Date.now() + sessionIdleTimeoutMs)
   await sql.begin(async transaction => {
-    await transaction`delete from pignus_login_attempts where fingerprint = ${fingerprint}`
-    await transaction`delete from pignus_sessions where expires_at <= now()`
-    await transaction`select id from pignus_employees where id = ${String(user.id)} for update`
+    await transaction`
+      with cleared as (delete from pignus_login_attempts where fingerprint = ${fingerprint}),
+           expired as (delete from pignus_sessions where expires_at <= now())
+      select id from pignus_employees where id = ${String(user.id)} for update`
     // Una identidad sólo puede conservar una sesión activa. El último ingreso
     // invalida los tokens anteriores del mismo empleado en cualquier dispositivo.
     const revoked = await transaction`delete from pignus_sessions where employee_id = ${String(user.id)} returning token_hash`
@@ -1524,7 +1532,9 @@ module.exports = async function handler(req, res) {
         }
         const { inventoryRequest } = require('./_lib/inventory.cjs')
         const result = await inventoryRequest({ connection: sql, kind: 'sql', method: req.method, user: session.user,
-          readState: (tx = sql) => saveSnapshots.read(tx), readNoticeState, serviceId: query.get('service') || undefined,
+          readState: (tx = sql) => req.method === 'GET' && query.get('view') === 'balances' && !query.get('installedFor')
+            ? readModuleState(tx, 'balances', session.user, () => saveSnapshots.read(tx))
+            : saveSnapshots.read(tx), readNoticeState, serviceId: query.get('service') || undefined,
           beforeAt: query.get('beforeAt'), beforeId: query.get('beforeId'), view: query.get('view') || undefined, installedFor: query.get('installedFor') || undefined, installedId: query.get('id') || undefined,
           notice: query.get('notice') === '1', input: req.method === 'POST' ? requestBody(req) : undefined })
         return send(res, 200, result)
@@ -1765,7 +1775,11 @@ module.exports = async function handler(req, res) {
     if (route === '/cctv' || route === '/cctv/attachments') {
       const { cctvRequest, cctvError, attachmentHeaders } = require('./_lib/cctv-http.cjs')
       try {
-        const result = await cctvRequest({ connection: sql, kind: 'sql', user: session.user, state: await saveSnapshots.forRequest(sql), method: req.method, route, query: Object.fromEntries(new URL(req.url, 'http://localhost').searchParams), input: req.method === 'POST' ? requestBody(req) : {} })
+        const query = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)
+        const state = req.method === 'GET' && route === '/cctv' && !query.customerId && query.serviceIds == null
+          ? await readModuleState(sql, 'cctv', session.user, () => saveSnapshots.forRequest(sql))
+          : await saveSnapshots.forRequest(sql)
+        const result = await cctvRequest({ connection: sql, kind: 'sql', user: session.user, state, method: req.method, route, query, input: req.method === 'POST' ? requestBody(req) : {} })
         if (result.file) { securityHeaders(res); for (const [key, value] of Object.entries(attachmentHeaders(result.file))) res.setHeader(key, value); return res.status(200).send(result.file.data) }
         return send(res, 200, result.body)
       } catch (error) { const failure = cctvError(error); return send(res, failure.status, failure.body) }

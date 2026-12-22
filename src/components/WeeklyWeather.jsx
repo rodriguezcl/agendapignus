@@ -1,24 +1,33 @@
 import React, { useEffect, useState } from 'react'
 import './weekly-weather.css'
 
+// The forecast is public and common to all weeks. Never keep a failed response.
+let forecast
+const freshForecast = () => forecast && Date.now() < forecast.until ? forecast.value : null
+
 export function useWeeklyWeather() {
-  const [weather, setWeather] = useState({ days: [], loading: true })
+  const [weather, setWeather] = useState(() => freshForecast() || { days: [], loading: true })
   useEffect(() => {
     let active = true
     let controller
     const refresh = async () => {
       if (document.hidden) return
       controller?.abort()
-      controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 9000)
+      const cached = freshForecast()
+      if (cached) { setWeather(cached); return }
+      const current = new AbortController()
+      controller = current
+      const timeout = setTimeout(() => current.abort(), 9000)
       try {
-        const response = await fetch('/api/weather', { credentials: 'same-origin', signal: controller.signal })
+        const response = await fetch('/api/weather', { credentials: 'same-origin', signal: current.signal })
         if (!response.ok) throw new Error('Clima no disponible')
         const data = await response.json()
         if (!Array.isArray(data.days)) throw new Error('Pronóstico inválido')
-        if (active) setWeather(data)
+        if (!active || current !== controller) return
+        if (data.days.length && !data.stale && !data.unavailable) forecast = { value: data, until: Date.now() + 5 * 60000 }
+        setWeather(data)
       } catch {
-        if (active) setWeather(previous => ({ ...previous, loading: false, unavailable: !previous.days.length, stale: Boolean(previous.days.length) }))
+        if (active && current === controller) setWeather(previous => ({ ...previous, loading: false, unavailable: !previous.days.length, stale: Boolean(previous.days.length) }))
       } finally { clearTimeout(timeout) }
     }
     refresh()

@@ -254,6 +254,16 @@ async function inventoryRequest({ connection, kind, method, user, readState, rea
   return connection.begin(async tx => {
     if (method === 'POST') await tx.unsafe(lock)
     else await tx.unsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+    if (method === 'GET' && skipLedger) {
+      // Pipeline independent reads on the same repeatable-read snapshot.
+      const [state, overrides, rows] = await Promise.all([
+        readState(tx), require('./product-store.cjs').postgresProductOverrides(tx), tx.unsafe(selectState)
+      ])
+      const ctx = currentContext(state)
+      const catalog = productMap(overrides)
+      const { store } = apply(ctx, rows, [], catalog, [])
+      return output(store, ctx, catalog, [], serviceId)
+    }
     const ctx = currentContext(await readState(tx))
     const commands = method === 'POST' ? await tx.unsafe(sqlParameters(checkCommand), [actor, input.commandId]) : []
     const catalog = productMap(await require('./product-store.cjs').postgresProductOverrides(tx))

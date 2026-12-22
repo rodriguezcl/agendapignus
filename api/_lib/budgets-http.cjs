@@ -21,11 +21,15 @@ async function budgetRequest({ connection, kind, user, state, method, route, inp
   }
   if (method === 'POST' && input?.action === 'process') return { body: { request: await store.processRequest(user, input) } }
   if (method !== 'GET' && !(method === 'POST' && input?.action === 'create')) fail('Acción de Presupuestos no disponible.', 405)
-  const directory = typeof state === 'function' ? await state({ includeCustomers: method === 'GET' || Boolean(input.customerId), customerId: method === 'POST' ? input.customerId : '' }) : state
-  assertBudgetAccess(user, directory)
-  if (method === 'POST') return { body: { request: await store.create(user, directory, input, id => storeFor(connection, kind).budgetSource(user, id)) } }
+  const loadDirectory = () => typeof state === 'function' ? state({ includeCustomers: method === 'GET' || Boolean(input.customerId), customerId: method === 'POST' ? input.customerId : '' }) : state
+  if (method === 'POST') {
+    const directory = await loadDirectory()
+    assertBudgetAccess(user, directory)
+    return { body: { request: await store.create(user, directory, input, id => storeFor(connection, kind).budgetSource(user, id)) } }
+  }
   const page = query.paged === '1' ? query : null
-  const rows = await store.list(user, page)
+  const [directory, rows] = await Promise.all([loadDirectory(), store.list(user, page)])
+  assertBudgetAccess(user, directory)
   const result = page ? { requests: rows.slice(0, 50), more: rows.length > 50 } : { requests: rows }
   return { body: {
     ...result, assignees: assigneeOptions(directory),

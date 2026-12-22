@@ -24,7 +24,7 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
       return { body: await store.query(user, projection, { ...query, mode, search: query.search || query.q || '' }, calendar) }
     }
   }
-  if (typeof state === 'function') state = await state()
+  if (typeof state === 'function' && !(route === '/tickets/mail' && method === 'GET')) state = await state()
   if (route === '/tickets/mail') {
     const service = require('./ticket-mail-service.cjs').createMailService({ [kind]: connection, ticketStore: store })
     return { body: await service.request({ method, input, user, state }) }
@@ -36,7 +36,11 @@ async function ticketRequest({ connection, kind, user, state, method, route, que
   }
   if (route !== '/tickets' || !['GET', 'POST'].includes(method)) throw Object.assign(new Error('Ruta de tickets no disponible.'), { statusCode: 405 })
   if (method === 'POST') return { body: await store.run(user, state, input, formState) }
-  return { body: await store.query(user, state, { ...query, mode, search: query.search || query.q || '' }) }
+  // A direct ticket open already has the full weekly calendar in this request.
+  const calendar = kind === 'sql' && mode === 'detail' && state.agenda?.weekly
+    ? require('./ticket-business-clock.cjs').calendarForWeekly(state.agenda.weekly)
+    : undefined
+  return { body: await store.query(user, state, { ...query, mode, search: query.search || query.q || '' }, calendar) }
 }
 function ticketError(error) {
   const status = error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500

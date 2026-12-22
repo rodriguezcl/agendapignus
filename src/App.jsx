@@ -254,6 +254,11 @@ export default function App() {
   const remoteConflictRevisionRef = useRef(null)
   const serviceDefaultsRef = useRef(new Map())
   const [authUser, setAuthUser] = useState(null)
+  useEffect(() => {
+    if (authUser?.roleCode === 'administrator' && !databaseReady && !globalThis.navigator?.connection?.saveData) {
+      void import('./features/dashboard/presentation/Dashboard.jsx').catch(() => {})
+    }
+  }, [authUser?.roleCode, databaseReady])
   const themeAccountKey = authUser?.id || authUser?.email || ''
   const setTheme = value => {
     setThemeState(value)

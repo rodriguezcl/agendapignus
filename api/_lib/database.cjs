@@ -238,7 +238,8 @@ async function replaceCollections(sql, state, previous = null, { membershipDay }
 }
 
 function readAuditSummaries(sql, limit) {
-  return sql`select data - 'before' - 'after' as data from pignus_audit_log order by occurred_at desc limit ${limit}`
+  return sql`select data - array['before','after']::text[] as data
+    from pignus_audit_log order by occurred_at desc limit ${limit}`
 }
 
 async function appendAudit(sql, entries) {

@@ -41,6 +41,19 @@ function groupItems(items) {
   return groups
 }
 
+// Prepare the code on explicit navigation intent. Do not fetch any account
+// data until the user actually opens the module.
+function warmModule(id) {
+  if (globalThis.navigator?.connection?.saveData) return
+  const load = {
+    weekly: () => import('../../../features/agenda/presentation/WeeklyPlanner.jsx'),
+    budgets: () => import('../../../features/budgets/presentation/Budgets.jsx'),
+    audit: () => import('../../../features/audit/presentation/AuditPage.jsx'),
+    cctv: () => import('../../../features/cctv/presentation/CctvServices.jsx')
+  }[id]
+  if (load) void load().catch(() => {})
+}
+
 function SidebarNavigationMenu({ items, activeId, onNavigate, storageKey, compact, onExpand }) {
   const idPrefix = useId()
   const groups = useMemo(() => groupItems(items), [items])
@@ -72,6 +85,8 @@ function SidebarNavigationMenu({ items, activeId, onNavigate, storageKey, compac
       aria-current={activeId === item.id ? 'page' : undefined}
       aria-label={item.label}
       title={item.label}
+      onPointerEnter={() => warmModule(item.id)}
+      onFocus={() => warmModule(item.id)}
       onClick={() => onNavigate(item.id)}
     >
       <Icon name={item.icon} />

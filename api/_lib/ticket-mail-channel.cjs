@@ -155,8 +155,23 @@ function createMailChannelStore({ sql, db, query: executor, env = process.env })
     }
     return secrets
   }
+  function runtimeFrom(previous) {
+    if (!previous.configured) return { ...ticketMailConfig(env), signature: emptySignature() }
+    const { record } = previous, settings = record.settings
+    const config = { ...ticketMailConfig({ ...env, TICKETS_MAIL_ENABLED: 'false', TICKETS_MAIL_MODE: settings.mode }), enabled: record.enabled, mode: settings.mode, address: settings.address, senderName: settings.senderName, areaId: settings.areaId, user: settings.incoming.user, password: '', imapHost: settings.incoming.host, imapPort: settings.incoming.port, imapSecurity: settings.incoming.security, mailbox: settings.incoming.folder, smtpHost: settings.outgoing.host, smtpPort: settings.outgoing.port, smtpSecurity: settings.outgoing.security, smtpUser: settings.outgoing.useIncomingCredentials ? settings.incoming.user : settings.outgoing.user, smtpPassword: '', testSourceConfirmed: settings.testSourceConfirmed, configurationVersion: record.version }
+    config.signature = normalizeSignature(record.signature)
+    if (record.enabled) { const secrets = completeCredentials(previous); config.password = secrets.incoming; config.smtpPassword = settings.outgoing.useIncomingCredentials ? secrets.incoming : secrets.outgoing }
+    config.mailboxKey = createHash('sha256').update([config.imapHost, config.address, config.mailbox, config.mode].join('\n')).digest('hex')
+    return config
+  }
   return {
     async get() { const previous = await read(); return dto(previous.record, previous.configured) },
+    async readStatusSettings() {
+      const previous = await read()
+      const settings = dto(previous.record, previous.configured)
+      try { return { settings, mailboxKey: runtimeFrom(previous).mailboxKey } }
+      catch { return { settings, credentialsError: true } }
+    },
     async saveSignature({ version, signature }, user) {
       const previous = await read(); checkVersion(previous.record, version)
       if (!previous.configured || !emailAddress(previous.record.settings.address) || !previous.record.credentials?.incoming) throw failure('Guardá la configuración de correo antes de agregar una firma.', 'MAIL_NOT_CONFIGURED', 409)
@@ -238,16 +253,7 @@ function createMailChannelStore({ sql, db, query: executor, env = process.env })
       record.enabled = false; audit(record, 'disable', user, new Date().toISOString())
       return persist(previous, record)
     },
-    async runtime() {
-      const previous = await read()
-      if (!previous.configured) return { ...ticketMailConfig(env), signature: emptySignature() }
-      const { record } = previous, settings = record.settings
-      const config = { ...ticketMailConfig({ ...env, TICKETS_MAIL_ENABLED: 'false', TICKETS_MAIL_MODE: settings.mode }), enabled: record.enabled, mode: settings.mode, address: settings.address, senderName: settings.senderName, areaId: settings.areaId, user: settings.incoming.user, password: '', imapHost: settings.incoming.host, imapPort: settings.incoming.port, imapSecurity: settings.incoming.security, mailbox: settings.incoming.folder, smtpHost: settings.outgoing.host, smtpPort: settings.outgoing.port, smtpSecurity: settings.outgoing.security, smtpUser: settings.outgoing.useIncomingCredentials ? settings.incoming.user : settings.outgoing.user, smtpPassword: '', testSourceConfirmed: settings.testSourceConfirmed, configurationVersion: record.version }
-      config.signature = normalizeSignature(record.signature)
-      if (record.enabled) { const secrets = completeCredentials(previous); config.password = secrets.incoming; config.smtpPassword = settings.outgoing.useIncomingCredentials ? secrets.incoming : secrets.outgoing }
-      config.mailboxKey = createHash('sha256').update([config.imapHost, config.address, config.mailbox, config.mode].join('\n')).digest('hex')
-      return config
-    }
+    async runtime() { return runtimeFrom(await read()) }
   }
 }
 

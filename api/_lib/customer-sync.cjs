@@ -57,6 +57,20 @@ async function ensure(sql) {
 }
 async function handle({ sql, mode, body = {}, bearer = '', user, reconcileReport }) {
   if (mode === 'worker' && !/^[a-f0-9]{64}$/.test(bearer)) fail(401, 'Conector no autorizado.')
+  // A status poll must not provision a connector, take a write lock or renew its lease.
+  if (mode === 'status') {
+    let row
+    try {
+      ;[row] = await sql`select coalesce(token_hash,'') <> '' as configured, state - 'lastReport' as state
+        from pignus_customer_sync where id = 1`
+    } catch (error) {
+      if (error.code !== '42P01') throw error
+    }
+    const state = { ...row?.state }
+    const now = Date.now()
+    expire(state, now)
+    return publicStatus(state, Boolean(row?.configured), now)
+  }
   await ensure(sql)
   return sql.begin(async tx => {
     const [row] = await tx`select token_hash, state from pignus_customer_sync where id = 1 for update`
@@ -86,7 +100,7 @@ async function handle({ sql, mode, body = {}, bearer = '', user, reconcileReport
     } else if (mode === 'request') {
       if (!tokenHash) fail(409, 'Primero conectá la PC de sincronización.')
       request(state, now, String(user.id))
-    } else if (mode !== 'status') fail(405, 'Método no permitido.')
+    } else fail(405, 'Método no permitido.')
     expire(state, now)
     await tx`update pignus_customer_sync set token_hash = ${tokenHash}, state = ${tx.json(state)} where id = 1`
     return result || publicStatus(state, Boolean(tokenHash), now)

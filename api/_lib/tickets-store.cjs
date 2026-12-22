@@ -317,8 +317,11 @@ function createTicketStore({ sql, db }) {
     return { available: true, signatureEnabled: channel.signature?.enabled === true }
   }
   async function detailed(q, item, user, state = {}, config) {
-    const aliases = (await q('SELECT number FROM pignus_ticket_aliases WHERE ticket_id=? ORDER BY number',[item.id])).map(row=>row.number)
-    const conversation = await entries(q,item.id)
+    const [numbers, conversation] = await Promise.all([
+      q('SELECT number FROM pignus_ticket_aliases WHERE ticket_id=? ORDER BY number',[item.id]),
+      entries(q,item.id)
+    ])
+    const aliases = numbers.map(row=>row.number)
     if (policy.can(user, 'service.documents.read')) conversation.push(...require('./service-observation-history.cjs').ticketServiceObservations(item, state.history, record => read.serviceReadable(record, user, state)))
     conversation.sort((a,b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id)))
     return { ...d.present(item,user,conversation,aliases,true,config || (await settings(q)).config), registrationForm: policy.can(user,'planning.commercial') && policy.can(user,'records.contact') ? item.registrationForm || registration.detectRegistrationForm(item.title,item.description) : undefined, suggestedServiceId: registration.detectRegistrationForm(item.title,item.description) ? registration.installationSuggestion(state) : serviceSuggestions.suggestedServiceId(item, config || (await settings(q)).config, state) }
