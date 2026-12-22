@@ -26,12 +26,13 @@ export function History({ history: allHistory, setHistory, customers, services, 
   const [reminderFilter, setReminderFilter] = useState(initialFilter)
   useEffect(() => { setReminderFilter(initialFilter) }, [initialFilter])
   const weekly = historyScheduling?.weekly
+  const paused = controlPause.vehicleControlsPaused(weekly)
   const history = useMemo(() => {
-    const visible = controlPause.vehicleControlsPaused(weekly)
+    const visible = paused
       ? allHistory.filter(record => !controlPause.pausedVehicleControl(record, weekly))
       : allHistory
     return historyReminderRecords(visible, reminderFilter, authUser?.id)
-  }, [allHistory, weekly, reminderFilter, authUser?.id])
+  }, [allHistory, paused, reminderFilter, authUser?.id])
   const supervisorView = granular ? readScope(authUser, 'services') === 'cctv' : (authUser?.roleCode === 'supervisor' || normalizeRoleName(authUser?.role) === 'supervisor')
   const clearReminderFilter = () => setReminderFilter(null)
   return <>{canManage
@@ -99,11 +100,14 @@ export function HistoryBulkView({ history, setHistory, customers, services, empl
   const matchingRecords = useMemo(() => filterHistoryRecords(searchIndex, { search, fromDate, toDate, serviceFilter, statusFilter }), [searchIndex, search, fromDate, toDate, serviceFilter, statusFilter])
   const technicianNames = record => record.technicians?.map(name => String(name).trim()).filter(Boolean).join(' / ') || 'Sin asignar'
   const status = record => historyStatusLabel(record)
-  const liveDetail = detail ? history.find(record => String(record.id) === String(detail.id)) : null
+  const detailId = detail?.id
+  const liveDetail = useMemo(() => detailId == null ? null : history.find(record => String(record.id) === String(detailId)), [history, detailId])
   useEffect(() => { setSelected([]) }, [search, fromDate, toDate, statusFilter, serviceFilter, reminderFilter])
   useEffect(() => {
     setSelected(previous => {
-      const available = previous.filter(id => history.some(record => record.id === id))
+      if (!previous.length) return previous
+      const ids = new Set(history.map(record => record.id))
+      const available = previous.filter(id => ids.has(id))
       return available.length === previous.length ? previous : available
     })
   }, [history])

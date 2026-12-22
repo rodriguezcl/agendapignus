@@ -5,8 +5,12 @@ export function mileageStatistics(history, vehicleId, today) {
   let warnings = 0
   for (const row of history) {
     if (!row.vehicleControl || String(row.vehicleId) !== String(vehicleId) || row.vehicleMileage == null || row.vehicleMileage === '' || row.status === 'Cancelado') continue
-    if (row.vehicleControlReportedAt && !Number.isFinite(Date.parse(row.vehicleControlReportedAt))) { warnings++; continue }
-    const date = row.vehicleControlReportedAt ? controlDate.format(new Date(row.vehicleControlReportedAt)) : row.date
+    let date = row.date
+    if (row.vehicleControlReportedAt) {
+      const reportedAt = Date.parse(row.vehicleControlReportedAt)
+      if (!Number.isFinite(reportedAt)) { warnings++; continue }
+      date = controlDate.format(reportedAt)
+    }
     const time = Date.parse(date + 'T00:00:00Z'), value = Number(row.vehicleMileage)
     if (!Number.isFinite(time) || !Number.isFinite(value) || value < 0 || date > today) continue
     if (!grouped.has(time)) grouped.set(time, new Set())
@@ -17,7 +21,7 @@ export function mileageStatistics(history, vehicleId, today) {
   let previous = null
   for (const [time, values] of readings) {
     if (values.size !== 1) { warnings++; previous = null; continue }
-    const value = [...values][0]
+    const value = values.values().next().value
     if (previous && value < previous.value) { warnings++; previous = null; continue }
     if (previous) {
       const daily = (value - previous.value) / ((time - previous.time) / DAY)

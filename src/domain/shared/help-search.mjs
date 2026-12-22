@@ -19,6 +19,8 @@ export function createHelpSearch(available, faqEntries) {
           : `${item.section.title} ${item.title} ${item.intro || ''} ${item.body || ''} ${(item.steps || []).join(' ')} ${item.note || ''}`)
       }))
     }
-    return index.filter(entry => entry.text.includes(term)).map(entry => entry.item)
+    const results = []
+    for (const entry of index) if (entry.text.includes(term)) results.push(entry.item)
+    return results
   }
 }

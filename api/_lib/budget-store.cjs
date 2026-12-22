@@ -73,21 +73,26 @@ function createBudgetStore(connection, kind) {
     const rows = await read(`SELECT ${fields} FROM pignus_budget_requests b WHERE ${filters.join(' AND ')}${newest}${page ? ' LIMIT 51' : ''}`, values)
     return rows.map(row => present(row, user))
   }
+  // Keep full documents for the inbox and downloads. The bell only needs
+  // the customer and the actors relevant to each kind of notification.
   async function pending(user) {
-    const rows = await read(`SELECT b.id,b.creation FROM pignus_budget_assignees a JOIN pignus_budget_requests b ON b.id=a.request_id WHERE a.employee_id=? AND b.resolution IS NULL${newest}`, [String(user.id)])
-    return rows.map(row => {
-      const { observations, customer, createdBy, createdAt } = JSON.parse(row.creation)
-      return { id: row.id, observations, customer, createdBy, createdAt }
-    })
+    const columns = pg
+      ? 'c.observations, c.customer, c."createdBy", c."createdAt"'
+      : "json_extract(b.creation,'$.observations') AS observations, json_extract(b.creation,'$.customer') AS customer, json_extract(b.creation,'$.createdBy') AS createdBy, json_extract(b.creation,'$.createdAt') AS createdAt"
+    const project = pg ? 'CROSS JOIN LATERAL json_to_record(b.creation::json) AS c(observations text, customer json, "createdBy" json, "createdAt" text)' : ''
+    const rows = await read(`SELECT b.id, ${columns} FROM pignus_budget_assignees a JOIN pignus_budget_requests b ON b.id=a.request_id ${project}
+      WHERE a.employee_id=? AND b.resolution IS NULL${newest}`, [String(user.id)])
+    return pg ? rows : rows.map(row => ({ ...row, customer: JSON.parse(row.customer), createdBy: JSON.parse(row.createdBy) }))
   }
   async function completedNotices(user) {
-    const rows = await read(`SELECT ${fields} FROM pignus_budget_requests b
+    const columns = pg
+      ? 'b.creation::json -> \'customer\' AS customer, r."processedBy", r."processedAt"'
+      : "json_extract(b.creation,'$.customer') AS customer, json_extract(b.resolution,'$.processedBy') AS processedBy, json_extract(b.resolution,'$.processedAt') AS processedAt"
+    const project = pg ? 'CROSS JOIN LATERAL json_to_record(b.resolution::json) AS r("processedBy" json, "processedAt" text)' : ''
+    const rows = await read(`SELECT b.id, ${columns} FROM pignus_budget_requests b ${project}
       WHERE b.creator_id=? AND b.resolution IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM pignus_budget_seen s WHERE s.request_id=b.id)${newest}`, [String(user.id)])
-    return rows.map(row => {
-      const { id, customer, processedBy, processedAt } = present(row, user)
-      return { id, customer, processedBy, processedAt }
-    })
+    return pg ? rows : rows.map(row => ({ ...row, customer: JSON.parse(row.customer), processedBy: JSON.parse(row.processedBy) }))
   }
   async function markSeen(user, id) {
     if (typeof id !== 'string' || !id || id.length > 150) fail('Solicitud de presupuesto no disponible.', 404)

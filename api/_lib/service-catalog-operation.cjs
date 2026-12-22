@@ -11,13 +11,15 @@ function serviceIsReferenced(serviceId, state = {}) {
   const matches = record => String(record?.serviceId ?? '') === String(serviceId)
   if ((state.history || []).some(matches)) return true
   const agenda = state.agenda || {}
-  const teams = [
-    ...(agenda.teams || []),
-    ...Object.entries(agenda.weekly || {}).flatMap(([key, value]) => key === '_monthlyTeams'
-      ? Object.values(value || {}).flatMap(config => config?.teams || [])
-      : key.startsWith('_') ? [] : value?.teams || [])
-  ]
-  return teams.some(team => (team.tasks || []).some(matches))
+  const hasReference = plan => (plan?.teams || []).some(team => (team.tasks || []).some(matches))
+  if (hasReference(agenda)) return true
+  const weekly = agenda.weekly || {}
+  for (const key of Object.keys(weekly)) {
+    if (key === '_monthlyTeams') {
+      if (Object.values(weekly[key] || {}).some(hasReference)) return true
+    } else if (!key.startsWith('_') && hasReference(weekly[key])) return true
+  }
+  return false
 }
 
 function operationError(message, statusCode = 400, code = '') {

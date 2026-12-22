@@ -25,7 +25,7 @@ function RuleFields({ item, parent, areas, services, onChange, disabled }) {
   </div>
 }
 
-export default function TicketSettings({ onChanged }) {
+export default function TicketSettings({ onChanged, reader }) {
   const { can } = usePermissions()
   const [metadata, setMetadata] = useState(null), [draft, setDraft] = useState(null), [baseline, setBaseline] = useState(''), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const command = useRef(null), lock = useRef(false)
@@ -34,10 +34,10 @@ export default function TicketSettings({ onChanged }) {
   const guard = useDiscardGuard({ dirty, busy, onDiscard: reset, title: 'Configuración de tickets sin guardar' })
   const load = async () => {
     setLoading(true); setError('')
-    try { const result = await requestJson('/api/tickets/config?includeMailStatus=false'); const config = clone(result.config); delete config.mail; delete config.numbering; config.sla ||= initialSlaConfig(); setMetadata(result); setDraft(config); setBaseline(JSON.stringify(config)) }
+    try { const result = await (reader ? reader.read() : requestJson('/api/tickets/config?includeMailStatus=false')); const config = clone(result.config); delete config.mail; delete config.numbering; config.sla ||= initialSlaConfig(); setMetadata(result); setDraft(config); setBaseline(JSON.stringify(config)) }
     catch (failure) { setError(failure.message) } finally { setLoading(false) }
   }
-  useEffect(() => { if (can('tickets.configure')) load(); else setLoading(false) }, [can])
+  useEffect(() => { if (can('tickets.configure')) load(); else setLoading(false) }, [can, reader])
   const update = patch => { setDraft(previous => ({ ...previous, ...patch })); setError(''); setNotice(''); command.current = null }
   const updateList = (key, id, patch) => update({ [key]: draft[key].map(item => item.id === id ? { ...item, ...patch } : item) })
   const updateSubcategory = (categoryId, id, patch) => update({ categories: draft.categories.map(category => category.id === categoryId ? { ...category, subcategories: category.subcategories.map(item => item.id === id ? { ...item, ...patch } : item) } : category) })
@@ -49,7 +49,9 @@ export default function TicketSettings({ onChanged }) {
     const signature = JSON.stringify(payload)
     if (command.current?.signature !== signature) command.current = { signature, id: newCommandId() }
     try {
+      reader?.invalidate()
       const result = await requestJson('/api/tickets/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, commandId: command.current.id }) })
+      reader?.remember(result)
       const config = clone(result.config || draft); delete config.mail; delete config.numbering
       setMetadata(previous => ({ ...previous, config: { ...config, mail: previous.config.mail }, configVersion: result.configVersion ?? previous.configVersion + 1 })); setDraft(config); setBaseline(JSON.stringify(config)); command.current = null; setNotice('Configuración guardada. Las reglas se aplicarán a los nuevos tickets.'); onChanged?.()
     } catch (failure) { setError(failure.message) } finally { lock.current = false; setBusy(false) }

@@ -30,9 +30,9 @@ function applyServiceSchedules(next, previous = {}) {
     const changed = []
     if (!old || !same(record, old)) changed.push(record)
     for (const task of copies) {
-      const baseline = oldCopies.find(item => item.taskId && String(item.taskId) === String(task.taskId) && same(item, task))
-        || oldCopies.find(item => item.taskId && String(item.taskId) === String(task.taskId))
-      if (!baseline || !same(task, baseline)) changed.push(task)
+      // A matching baseline anywhere in the original day is enough, even
+      // when the daily and weekly copies used to disagree.
+      if (!oldCopies.some(item => item.taskId && String(item.taskId) === String(task.taskId) && same(item, task))) changed.push(task)
     }
     if (!changed.length) continue
     const source = changed[0]

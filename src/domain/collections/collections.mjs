@@ -75,6 +75,31 @@ export function collectionBase(record) {
 
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }) }
 
+// A receipt alone never changes the schedule. For changes to the amount or
+// payment method, copy only the branches containing a linked task. Legacy
+// calendars may also store copies outside weekly[day].teams.
+function syncCollectionAgenda(agenda, recordIds, taskIds, patch) {
+  if (!Object.keys(patch).length) return agenda
+  function sync(value) {
+    if (!value || typeof value !== 'object') return value
+    let next = value
+    if ((value.historyId && recordIds.has(String(value.historyId))) ||
+        (value.taskId && taskIds.has(String(value.taskId)))) next = { ...value, ...patch }
+    const patched = next !== value
+    for (const key of Object.keys(value)) {
+      if (patched && Object.hasOwn(patch, key)) continue
+      const child = value[key]
+      if (!child || typeof child !== 'object') continue
+      const updated = sync(child)
+      if (updated === child) continue
+      if (next === value) next = Array.isArray(value) ? value.slice() : { ...value }
+      next[key] = updated
+    }
+    return next
+  }
+  return sync(agenda)
+}
+
 // Receipt evidence is supplied separately by the server after validating the
 // upload or reading the stored file. Client-provided metadata is never evidence.
 export function manageCollection(state, input, user, now = new Date().toISOString(), { receipt = null, receiptUploaded = false, uploadedReceipts } = {}) {
@@ -105,9 +130,10 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
     const recordIds = state.history.filter(r => r === before || before.serviceJourney && r.serviceJourney?.id === before.serviceJourney.id).map(r => String(r.id))
     const patch = { amount: '0', paymentMethod: 'No aplica', serviceCharges: undefined, collectionReview: undefined, collectionCancellation: cancellation }
     const after = { ...before, ...patch }
-    const taskIds = new Set(state.history.filter(r => recordIds.includes(String(r.id))).map(r => String(r.sourceTaskId || '')).filter(Boolean))
-    const sync = value => Array.isArray(value) ? value.map(sync) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value.historyId && recordIds.includes(String(value.historyId)) || value.taskId && taskIds.has(String(value.taskId)) ? { ...value, ...patch } : value).map(([key, item]) => [key, sync(item)])) : value
-    return { before, after, recordIds, state: { ...state, history: state.history.map(r => recordIds.includes(String(r.id)) ? { ...r, ...patch } : r), agenda: sync(state.agenda) } }
+    const ids = new Set(recordIds)
+    const taskIds = new Set(state.history.filter(r => ids.has(String(r.id))).map(r => String(r.sourceTaskId || '')).filter(Boolean))
+    const history = state.history.map(r => ids.has(String(r.id)) ? { ...r, ...patch } : r)
+    return { before, after, recordIds, state: { ...state, history, agenda: syncCollectionAgenda(state.agenda, ids, taskIds, patch) } }
   }
   if (collectionNeedsReview(before) && input.action !== 'correct') fail('Rectificá el monto correspondiente a lo realizado o anulá la cobranza antes de confirmar un pago.', 409)
   if (collectionNeedsReview(before) && !String(input.note || '').trim()) fail('Indicá el motivo y qué trabajos estás cobrando.')
@@ -162,11 +188,5 @@ export function manageCollection(state, input, user, now = new Date().toISOStrin
   const related = state.history.filter(record => record === before || (input.action !== 'receipt' && before.serviceJourney && record.serviceJourney?.id === before.serviceJourney.id))
   const recordIds = new Set(related.map(record => String(record.id)))
   const taskIds = new Set(related.map(record => String(record.sourceTaskId || '')).filter(Boolean))
-  const sync = value => {
-    if (Array.isArray(value)) return value.map(sync)
-    if (!value || typeof value !== 'object') return value
-    const matched = (value.historyId && recordIds.has(String(value.historyId))) || (value.taskId && taskIds.has(String(value.taskId)))
-    return Object.fromEntries(Object.entries(matched ? { ...value, ...patch } : value).map(([key, item]) => [key, sync(item)]))
-  }
-  return { before, after, recordIds: [...recordIds], state: { ...state, history: state.history.map(record => record === before ? after : recordIds.has(String(record.id)) ? { ...record, ...patch } : record), agenda: sync(state.agenda) } }
+  return { before, after, recordIds: [...recordIds], state: { ...state, history: state.history.map(record => record === before ? after : recordIds.has(String(record.id)) ? { ...record, ...patch } : record), agenda: syncCollectionAgenda(state.agenda, recordIds, taskIds, patch) } }
 }

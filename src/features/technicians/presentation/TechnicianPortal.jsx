@@ -82,12 +82,12 @@ export function showAdvanceRequestConfirmation(record, onRequested) {
   actions.append(cancel, confirm); modal.append(icon, title, detail, error, actions); layer.append(modal); document.body.append(layer)
 }
 
-export function PersonalTechnicalServices({ user, agendaNoticeState, budgetNoticeState, inventoryNoticeState, logout, sessionInvalidated, onBack }) {
+export function PersonalTechnicalServices({ user, agendaNoticeState, budgetNoticeState, inventoryNoticeState, sharedTicketNotices, logout, sessionInvalidated, onBack }) {
   // Keep technical snapshots isolated from management autosave and permissions.
   const [history, setHistory] = useState([])
   const [vehicles, setVehicles] = useState([])
   const [weekly, setWeekly] = useState({})
-  return <TechnicianPortalErrorBoundary logout={logout}><TechnicianPortal {...{ user, history, setHistory, weekly, setWeekly, vehicles, setVehicles, agendaNoticeState, budgetNoticeState, inventoryNoticeState, logout, sessionInvalidated, onBack }} /></TechnicianPortalErrorBoundary>
+  return <TechnicianPortalErrorBoundary logout={logout}><TechnicianPortal {...{ user, history, setHistory, weekly, setWeekly, vehicles, setVehicles, agendaNoticeState, budgetNoticeState, inventoryNoticeState, sharedTicketNotices, logout, sessionInvalidated, onBack }} /></TechnicianPortalErrorBoundary>
 }
 
 export async function loadPersonalTechnicalState(revision, day) {
@@ -97,7 +97,7 @@ export async function loadPersonalTechnicalState(revision, day) {
   return data
 }
 
-export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWeekly, vehicles = [], setVehicles, agendaNoticeState, budgetNoticeState, inventoryNoticeState, logout, sessionInvalidated, onBack }) {
+export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWeekly, vehicles = [], setVehicles, agendaNoticeState, budgetNoticeState, inventoryNoticeState, sharedTicketNotices, logout, sessionInvalidated, onBack }) {
   const { can, user: permissionUser } = usePermissions()
   const permissionSubject = permissionUser || user
   const canViewVehicles = can('vehicle.insurance.read') || can('vehicle.documents.read')
@@ -122,7 +122,9 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const refreshAgenda = useRef(null)
   const [ticketRequest, setTicketRequest] = useState(null)
   const [budgetRequest, setBudgetRequest] = useState(null)
-  const ticketNotificationState = useTicketNotifications({ enabled: can('notifications.tickets'), userKey: user.id })
+  const canSeeTicketNotices = can('notifications.tickets')
+  const localTicketNotices = useTicketNotifications({ enabled: canSeeTicketNotices && !sharedTicketNotices, userKey: user.id })
+  const ticketNotificationState = canSeeTicketNotices && sharedTicketNotices ? sharedTicketNotices : localTicketNotices
   const requestTicketNavigation = proceed => { const event = new CustomEvent('pignus:before-navigate', { cancelable: true, detail: { proceed } }); if (window.dispatchEvent(event)) proceed() }
   const openTicket = detail => requestTicketNavigation(() => { setTicketRequest(detail); setView('tickets'); setMenuOpen(false) })
   const today = currentLocalDate()

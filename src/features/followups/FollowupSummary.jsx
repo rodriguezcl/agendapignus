@@ -40,13 +40,20 @@ export default function FollowupSummary({ record }) {
   useEffect(() => {
     setItems([])
     if (!enabled || !visible) return
-    let disposed = false
-    const refresh = () => requestJson(`/api/tickets?${new URLSearchParams({ serviceId: record.id })}`, { credentials: 'same-origin' })
-      .then(data => { if (!disposed) setItems(data.items || []) }).catch(() => { if (!disposed) setItems([]) })
+    let controller
+    const refresh = event => {
+      if (event?.detail?.action === 'markNotificationsRead') return
+      controller?.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      requestJson(`/api/tickets?${new URLSearchParams({ serviceId: record.id })}`, { credentials: 'same-origin', signal })
+        .then(data => { if (!signal.aborted) setItems(data.items || []) })
+        .catch(() => { if (!signal.aborted) setItems([]) })
+    }
     refresh()
     window.addEventListener('tickets-changed', refresh)
-    return () => { disposed = true; window.removeEventListener('tickets-changed', refresh) }
-  }, [enabled, visible, record?.id, user?.id])
+    return () => { controller?.abort(); window.removeEventListener('tickets-changed', refresh) }
+  }, [enabled, visible, record?.id, user])
   const create = can('tickets.fromService') && !record?.vehicleControl ? <button type="button" className="secondary" title="Registrá una nueva solicitud vinculada a este servicio." onClick={()=>window.dispatchEvent(new CustomEvent('open-ticket',{detail:{create:true,serviceId:String(record.id),customerId:String(record.customerId||''),customer:record.customerId?{id:String(record.customerId),name:record.client,account:record.clientAccount}:null}}))}>Nueva solicitud</button> : null
   const results = report?.items?.length ? <section className="work-result-summary" aria-label="Resultado por trabajo">
     <strong>Resultado por trabajo</strong><ul>{report.items.map(item => <li key={item.id}>{item.name}: <b>{item.status === 'completed' ? 'Realizado' : 'Pendiente en esta visita'}</b>{can('records.financial') && report.originalCharges?.some(row => String(row.id) === String(item.id)) && <span> · Importe previsto: {collectionMoney(report.originalCharges.find(row => String(row.id) === String(item.id)).amount)}</span>}</li>)}</ul>
