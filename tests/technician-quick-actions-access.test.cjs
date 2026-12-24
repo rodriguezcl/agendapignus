@@ -82,6 +82,46 @@ test('una visita pendiente protege la misma cuenta en Historial, CCTV y Tickets 
   assert.equal(visibleTechnicianStateForUser(active, user).history[2].address, undefined)
 })
 
+test('la primera carga y la actualización protegen los antecedentes aunque el servicio anterior tenga inicio registrado', () => {
+  const old = { ...started, id: 'previous', date: '2020-01-01', status: 'Completado', technicalStatus: 'Completado' }
+  const unrelated = { ...old, id: 'different', client: 'PIG-02 Otro', clientAccount: 'PIG-02' }
+  const current = { ...visit, clientAccount: 'pig-01' }
+  for (const actor of [user, granular]) {
+    for (const project of [visibleStateForUser, visibleTechnicianStateForUser]) {
+      const read = pending => project({ ...state, history: [old, unrelated, pending] }, actor).history
+      const [hidden, other] = read(current)
+      assert.equal(hidden.contactPendingStart, true)
+      assert.doesNotMatch(JSON.stringify(hidden), privateData)
+      assert.equal(hidden.detail, old.detail)
+      assert.equal(other.address, unrelated.address)
+      assert.equal(other.phone, unrelated.phone)
+      for (const next of [started, early, { ...current, technicianIds: ['other'] }]) {
+        const [restored] = read(next)
+        assert.equal(restored.address, old.address)
+        assert.equal(restored.phone, old.phone)
+        assert.equal(restored.contactPendingStart, undefined)
+      }
+    }
+  }
+  assert.equal(visibleStateForUser({ ...state, history: [old, current] }, { roleCode: 'administrator', id: 'a' }).history[0].phone, old.phone)
+  assert.equal(old.address, visit.address)
+  assert.equal(old.contactPendingStart, undefined)
+})
+
+test('una respuesta anterior sin protección tampoco permite buscar el contacto en el historial móvil', async () => {
+  const { completedTechnicianHistory, filterTechnicianHistory } = await import('../src/domain/technicians/technician-history.mjs')
+  const old = { ...started, id: 'old', client: 'Cliente anterior', customerId: 'c1', status: 'Completado' }
+  const pending = { ...visit, customerId: 'c1' }
+  const visible = completedTechnicianHistory([old, pending], user)
+  assert.equal(visible[0].contactPendingStart, true)
+  assert.equal(filterTechnicianHistory(visible, visit.address).length, 0)
+  assert.equal(filterTechnicianHistory(visible, visit.phone).length, 0)
+  assert.equal(filterTechnicianHistory(visible, 'anterior').length, 1)
+  assert.equal(completedTechnicianHistory(visible, user)[0].contactPendingStart, true)
+  assert.equal(completedTechnicianHistory([old, { ...started, customerId: 'c1' }], user)[0], old)
+  assert.equal(completedTechnicianHistory([old, pending], { ...user, roleCode: 'administrator' })[0], old)
+})
+
 test('un control vencido o una visita de otro día no permiten iniciar la salida', () => {
   const future = new Date(Date.now() + 86400000).toLocaleDateString('sv-SE', {timeZone:'America/Argentina/Buenos_Aires'})
   const control = {id: 'control', date: visit.date, time: '08:30', vehicleControl: true, technicianIds: [user.id]}

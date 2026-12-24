@@ -16,4 +16,33 @@ const visible = (record, date) => !date || !record.date || record.date <= date
 function awaitingStart(record) {
   return Boolean(record && !record.vehicleControl && !record.startedAt && !resolved(record))
 }
-module.exports = { cutoff, visible, resolved, awaitingStart }
+
+// Compartido por la API y el historial móvil. Las fichas antiguas pueden
+// tener el código de cuenta únicamente al comienzo del nombre del cliente.
+function contactKeys(record, lookup) {
+  const customer = lookup?.(record)
+  const id = record.customerId || customer?.customerId
+  const client = String(record.client || '').trim()
+  const prefix = client.split(/\s+/)[0]
+  const code = String(record.clientAccount || record.account || customer?.account ||
+    (/\d/.test(prefix) ? prefix : '')).trim().toUpperCase()
+  const keys = []
+  if (id) keys.push('id:' + id)
+  if (code) keys.push('account:' + code)
+  return keys
+}
+
+function pendingContacts(records, user, lookup) {
+  const pending = new Set(), started = new Set()
+  for (const record of records) {
+    if (record.vehicleControl || record.awaitingConfirmation || resolved(record) ||
+        !record.technicianIds?.some(id => String(id) === String(user.id))) continue
+    const keys = record.startedAt ? started : pending
+    for (const key of contactKeys(record, lookup)) keys.add(key)
+  }
+  // Una jornada futura no debe bloquear al equipo que ya salió hacia el objetivo.
+  for (const key of started) pending.delete(key)
+  return record => Boolean(record && pending.size && contactKeys(record, lookup).some(key => pending.has(key)))
+}
+
+module.exports = { cutoff, visible, resolved, awaitingStart, pendingContacts }

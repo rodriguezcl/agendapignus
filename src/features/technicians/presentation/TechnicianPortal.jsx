@@ -17,7 +17,7 @@ import React, { useState, useRef, useMemo, useEffect, Suspense, lazy } from "rea
 import { TechnicianPortalErrorBoundary } from "../../../presentation/components/TechnicianPortalErrorBoundary.jsx";
 import { fetchWithTimeout } from "../../../infrastructure/http/fetch-timeout.mjs";
 import { currentLocalDate, prettyDate } from "../../../presentation/formatting.mjs";
-import { technicianAgendaCutoff, technicianRecordResolved, technicianAgendaServices, filterTechnicianHistory, overdueVehicleControls, technicianTeamLabel, blockingOverdueVehicleControl, technicianAgendaGroups } from "../../../domain/technicians/technician-history.mjs";
+import { technicianAgendaCutoff, technicianRecordResolved, technicianAgendaServices, completedTechnicianHistory, filterTechnicianHistory, overdueVehicleControls, technicianTeamLabel, blockingOverdueVehicleControl, technicianAgendaGroups } from "../../../domain/technicians/technician-history.mjs";
 import { setVehicleControlAssignedRecords, vehicleControlIsOpen, vehicleControlWindowLabel } from "../../../domain/vehicles/vehicle-control-window.mjs";
 import { servicePhotoUrl } from "../../attachments/application/service-photo.mjs";
 import { manageDrawerFocus } from "../../../infrastructure/browser/drawer-focus.mjs";
@@ -182,7 +182,7 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   setVehicleControlAssignedRecords(assignedServices)
   const agendaCutoff = technicianAgendaCutoff(assignedServices, null, today, weekly)
   const showHistory = view === 'history' && can('technical.history')
-  const completedServices = useMemo(() => showHistory ? assignedServices.filter(resolved).reverse() : [], [assignedServices, showHistory])
+  const completedServices = useMemo(() => showHistory ? completedTechnicianHistory(assignedServices, user) : [], [assignedServices, showHistory, user])
   const services = view === 'agenda' ? technicianAgendaServices(assignedServices, today, weekly) : showHistory ? filterTechnicianHistory(completedServices, historySearch) : []
   const cameraServices = view === 'agenda' && can('cctv.view') ? services.filter((record, index) =>
     isCameraService(record) && (index === 0 || resolved(services[index - 1])) &&

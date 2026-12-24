@@ -162,8 +162,7 @@ function visibleTechnicianStateForUser(state, user) {
   const sessionUser = stateSessionUser(state, user)
   const projectionUser = require('./permission-catalog.cjs').isGranular(sessionUser) ? sessionUser : { ...sessionUser, roleCode: 'technician' }
   const visible = projectStateForUser(state, projectionUser, sessionUser)
-  const { customerForRecord, technicianVisit, pendingContactFilter } = require('./granular-read-policy.cjs')
-  const hideContact = pendingContactFilter(sessionUser, state)
+  const { customerForRecord, technicianVisit } = require('./granular-read-policy.cjs')
   const managementProfile = require('./permission-catalog.cjs').isGranular(sessionUser) && sessionUser.roleCode !== 'technician'
   const { installation } = require('./alarm-zones.cjs')
   const sourceRecords = new Map((state.history || []).map(record => [String(record.id), record]))
@@ -181,10 +180,6 @@ function visibleTechnicianStateForUser(state, user) {
     }
     delete service.customerCctvRequirementDetail
     if (customerCctvRequirement === 'Otro' && customer.cctvRequirementDetail) service.customerCctvRequirementDetail = customer.cctvRequirementDetail
-    // Evitar que el historial de la misma cuenta revele el contacto de una visita pendiente.
-    if (hideContact(record) && require('./technician-agenda-gate.cjs').resolved(record)) {
-      return { ...technicianVisit(service, true), contactPendingStart: true }
-    }
     return managementProfile ? technicianVisit(service) : service
   }), sessionUser }
 }
@@ -195,6 +190,7 @@ function projectStateForUser(state, user, ticketUser = user) {
   if (user.roleCode === 'technician') {
     const journeyHistory = [...state.history, ...(state.journeyCancellations || [])]
     const gate = require('./technician-agenda-gate.cjs')
+    const protectHistory = require('./granular-read-policy.cjs').historyContactFilter(ticketUser, state)
     const cutoff = gate.cutoff(state.history, user, undefined, state.agenda?.weekly)
     state = { ...state, history: state.history.filter(record => record.awaitingConfirmation !== true && !require('./vehicle-controls-pause.cjs').pausedVehicleControl(record, state.agenda?.weekly) && gate.visible(record, cutoff)) }
     const technicianId = String(user.id)
@@ -216,7 +212,10 @@ function projectStateForUser(state, user, ticketUser = user) {
     return {
       revision: state.revision,
       roles: [], employees: [], services: [], vehicles: (state.vehicles || []).map(vehicle => ({ ...technicianVehicle(vehicle), ...(assignedHistory.some(record => record.vehicleControl && String(record.vehicleId) === String(vehicle.id)) ? { mileage: vehicle.mileage == null ? null : Number(vehicle.mileage) } : {}) })), customers: [], agenda: state.agenda?.weekly?._vehicleControls ? { weekly: { _vehicleControls: state.agenda.weekly._vehicleControls } } : null, preferences: {},
-      history: visibleHistory.map(record => technicianSafeRecord(record.serviceJourney ? { ...record, journeyActiveIndexes: require('./service-journeys.cjs').activeJourneyIndexes(record, journeyHistory) } : record, ticketUser))
+      history: visibleHistory.map(record => {
+        const service = record.serviceJourney ? { ...record, journeyActiveIndexes: require('./service-journeys.cjs').activeJourneyIndexes(record, journeyHistory) } : record
+        return protectHistory(technicianSafeRecord(service, ticketUser))
+      })
     }
   }
   if (user.roleCode === 'supervisor' || normalizedRoleName(user.role) === 'supervisor') {

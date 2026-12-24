@@ -1,6 +1,16 @@
 import controlPause from '../../../api/_lib/vehicle-controls-pause.cjs'
 import agendaGate from '../../../api/_lib/technician-agenda-gate.cjs'
 export const technicianAgendaCutoff = agendaGate.cutoff
+
+// La agenda puede conservar una respuesta anterior si falla la conexión.
+// Aplicar la protección antes de buscar, incluso si falta la marca del servidor.
+export function completedTechnicianHistory(records, user) {
+  const blocked = user.roleCode === 'technician' && agendaGate.pendingContacts(records, user)
+  return records.filter(technicianRecordResolved).reverse().map(record =>
+    !record.contactPendingStart && blocked && blocked(record)
+      ? { ...record, contactPendingStart: true }
+      : record)
+}
 const normalize = value => String(value || '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -21,8 +31,8 @@ export function technicianHistorySearchText(record) {
     record.clientNameAtService,
     record.service,
     record.detail,
-    record.address,
-    record.phone,
+    record.contactPendingStart ? '' : record.address,
+    record.contactPendingStart ? '' : record.phone,
     record.technicalStatus,
     record.status,
     searchableDate(record.date),

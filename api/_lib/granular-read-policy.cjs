@@ -84,23 +84,19 @@ function technicianVisit(record, hideContact = false) {
   return hideContact || require('./technician-agenda-gate.cjs').awaitingStart(record) ? omitFields(record, visitFields) : record
 }
 
-// Calcular una vez por consulta. Otra jornada futura de la misma cuenta
-// no debe bloquear al equipo que ya salió hacia el objetivo.
 function pendingContactFilter(user, state) {
   if (permissions.roleCode(user) !== 'technician') return () => false
-  const pending = new Set(), started = new Set()
+  return require('./technician-agenda-gate.cjs').pendingContacts(state.history || [], user, record => customerForRecord(record, state))
+}
+
+// Aplicar también en la carga inicial, antes de que llegue la actualización técnica.
+function historyContactFilter(user, state) {
+  if (permissions.roleCode(user) !== 'technician') return record => record
   const gate = require('./technician-agenda-gate.cjs')
-  for (const record of state.history || []) {
-    if (record.vehicleControl || record.awaitingConfirmation || !assigned(record, user) || gate.resolved(record)) continue
-    const keys = record.startedAt ? started : pending
-    const customer = customerForRecord(record, state)
-    const customerId = record.customerId || customer?.customerId
-    const code = account(record.clientAccount || customer?.account || String(record.client || '').trim().split(/\s+/)[0])
-    if (customerId) keys.add('id:' + customerId)
-    if (code) keys.add('account:' + code)
-  }
-  for (const key of started) pending.delete(key)
-  return customer => pending.has('id:' + customer?.customerId) || pending.has('account:' + account(customer?.account || customer?.clientAccount))
+  const blocked = pendingContactFilter(user, state)
+  return record => gate.resolved(record) && blocked(record)
+    ? { ...technicianVisit(record, true), contactPendingStart: true }
+    : record
 }
 
 function sanitizeService(record, user, state) {
@@ -252,7 +248,7 @@ function granularVisibleState(state, user) {
     revision: state.revision, roles, employees, customers,
     services: any(user, ['services.view', 'planning.create', 'planning.edit', 'history.edit', 'history.category']) ? state.services || [] : can('dashboard.view') ? (state.services || []).map(({ id, name, code, category }) => ({ id, name, code, category })) : [],
     vehicles: (state.vehicles || []).filter(vehicle => vehicleReadable(vehicle, user, state)).map(vehicle => sanitizeVehicle(vehicle, user)),
-    history: [...historyWithZones.values()],
+    history: Array.from(historyWithZones.values(), historyContactFilter(user, state)),
     agenda: any(user, ['weekly.view', 'agenda.view', 'settings.view', 'vehicles.view', 'vehicles.edit', 'technical.view', 'notifications.reservations']) ? { date: state.agenda?.date, teams: can('agenda.view') ? teams(state.agenda?.teams) : [], weekly } : state.agenda?.weekly?._vehicleControls ? { weekly: { _vehicleControls: state.agenda.weekly._vehicleControls } } : null,
     preferences: {}
   }
@@ -265,4 +261,4 @@ function sanitizeAudit(value, user) {
   return permissions.can(user, 'service.documents.read') ? safe : omitFields(safe, DOCUMENT_FIELDS)
 }
 
-module.exports = { customerForRecord, granularVisibleState, serviceReadable, serviceWritable, serviceExportable, serviceInReadScope, customerReadable, vehicleReadable, sanitizeService, sanitizeCustomer, sanitizeVehicle, sanitizeAudit, technicianVisit, pendingContactFilter, FINANCIAL_FIELDS, CONTACT_FIELDS }
+module.exports = { customerForRecord, granularVisibleState, serviceReadable, serviceWritable, serviceExportable, serviceInReadScope, customerReadable, vehicleReadable, sanitizeService, sanitizeCustomer, sanitizeVehicle, sanitizeAudit, technicianVisit, pendingContactFilter, historyContactFilter, FINANCIAL_FIELDS, CONTACT_FIELDS }
