@@ -79,6 +79,30 @@ function customerReadable(customer, user, state) {
   return Boolean(customer && matchesScope(permissions.readScope(user, 'customers'), customer, user, state, 'customers'))
 }
 
+const visitFields = new Set([...CONTACT_FIELDS, 'street', 'locationOverride', 'Calle', 'Teléfono', 'Celular', 'Dirección', 'lon', 'mapUrl', 'customerAddress', 'customerPhone', 'clientAddress', 'clientPhone'])
+function technicianVisit(record, hideContact = false) {
+  return hideContact || require('./technician-agenda-gate.cjs').awaitingStart(record) ? omitFields(record, visitFields) : record
+}
+
+// Calcular una vez por consulta. Otra jornada futura de la misma cuenta
+// no debe bloquear al equipo que ya salió hacia el objetivo.
+function pendingContactFilter(user, state) {
+  if (permissions.roleCode(user) !== 'technician') return () => false
+  const pending = new Set(), started = new Set()
+  const gate = require('./technician-agenda-gate.cjs')
+  for (const record of state.history || []) {
+    if (record.vehicleControl || record.awaitingConfirmation || !assigned(record, user) || gate.resolved(record)) continue
+    const keys = record.startedAt ? started : pending
+    const customer = customerForRecord(record, state)
+    const customerId = record.customerId || customer?.customerId
+    const code = account(record.clientAccount || customer?.account || String(record.client || '').trim().split(/\s+/)[0])
+    if (customerId) keys.add('id:' + customerId)
+    if (code) keys.add('account:' + code)
+  }
+  for (const key of started) pending.delete(key)
+  return customer => pending.has('id:' + customer?.customerId) || pending.has('account:' + account(customer?.account || customer?.clientAccount))
+}
+
 function sanitizeService(record, user, state) {
   if (!record) return record
   let result = scrubFields(record, permissions.can(user, 'records.financial'), permissions.can(user, 'records.contact'))
@@ -107,7 +131,7 @@ function sanitizeService(record, user, state) {
     delete result.internalChecklist
     delete result.servicePreparation
   }
-  return sanitizeTechnicianFollowup(result, user)
+  return sanitizeTechnicianFollowup(permissions.roleCode(user) === 'technician' ? technicianVisit(result) : result, user)
 }
 
 function sanitizeCustomer(customer, user, auxiliary = false) {
@@ -241,4 +265,4 @@ function sanitizeAudit(value, user) {
   return permissions.can(user, 'service.documents.read') ? safe : omitFields(safe, DOCUMENT_FIELDS)
 }
 
-module.exports = { customerForRecord, granularVisibleState, serviceReadable, serviceWritable, serviceExportable, serviceInReadScope, customerReadable, vehicleReadable, sanitizeService, sanitizeCustomer, sanitizeVehicle, sanitizeAudit, FINANCIAL_FIELDS, CONTACT_FIELDS }
+module.exports = { customerForRecord, granularVisibleState, serviceReadable, serviceWritable, serviceExportable, serviceInReadScope, customerReadable, vehicleReadable, sanitizeService, sanitizeCustomer, sanitizeVehicle, sanitizeAudit, technicianVisit, pendingContactFilter, FINANCIAL_FIELDS, CONTACT_FIELDS }

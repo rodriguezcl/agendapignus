@@ -154,9 +154,9 @@ function assignees(state, ticket, config) {
     return can(user, 'view') && ['comment', 'assign', 'resolve'].some(name => can(user, name)) && (!ticket || visible({ ...ticket, assigneeId: id(employee.id) }, user, state, config))
   }).map(employee => ({ id: id(employee.id), name: employee.name || `${employee.firstName || ''} ${employee.lastName || ''}`.trim() }))
 }
-function snapshot(customer, user) {
+function snapshot(customer, user, hideContact = false) {
   const result = { id: id(customer.customerId || customer.id), customerId: id(customer.customerId || customer.id), account: customer.account || '', name: customer.name || '' }
-  if (!user || permissions.can(user, 'records.contact')) { result.address = customer.address || ''; result.phone = customer.phone || '' }
+  if (!hideContact && (!user || permissions.can(user, 'records.contact'))) { result.address = customer.address || ''; result.phone = customer.phone || '' }
   return result
 }
 function intakeCustomerReadable(customer, user, state) {
@@ -236,15 +236,17 @@ function metadataAttachment(file) {
   const { data, content, ...rest } = file
   return { ...rest, name: file.fileName || file.name, mime: file.mimeType || file.mime, bytes: file.byteSize || file.bytes }
 }
-function present(ticket, user, entries = [], aliases = [], detailed = false, config) {
+function present(ticket, user, entries = [], aliases = [], detailed = false, config, hideContact = false) {
   if(config&&ticket.sla&&ticket.sla.clock!=='business'&&OPEN_STATUSES.includes(ticket.status)) { ticket=clone(ticket);sla.initSla(ticket,config) }
   const result = { ...ticket, displayNumber: `Ticket#${ticket.number}`, customerName: ticket.customerSnapshot?.name || '', eventAt: ticket.occurredAt, slaSummary: sla.slaView(ticket) }
   result.title = require('./ticket-registration-form.cjs').registrationFormTitle(ticket, permissions.can(user, 'records.contact'))
   if (ticket.origin === 'technical') result.title = require('./ticket-technical-title.cjs').technicalTicketTitle(ticket)
   if(!permissions.can(user,'records.contact')||!permissions.can(user,'planning.commercial')) delete result.registrationForm
   delete result.externalParticipants
+  if (result.customerSnapshot && (hideContact || !permissions.can(user, 'records.contact'))) {
+    result.customerSnapshot = snapshot(result.customerSnapshot, user, true)
+  }
   if (!permissions.can(user, 'records.contact')) {
-    if (result.customerSnapshot) result.customerSnapshot = snapshot(result.customerSnapshot, user)
     delete result.requesterEmail
     // Los encabezados de correo contienen contactos aunque el cuerpo sea visible.
   }

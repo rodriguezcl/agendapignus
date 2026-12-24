@@ -326,7 +326,7 @@ function createTicketStore({ sql, db }) {
     const aliases = numbers.map(row=>row.number)
     if (policy.can(user, 'service.documents.read')) conversation.push(...require('./service-observation-history.cjs').ticketServiceObservations(item, state.history, record => read.serviceReadable(record, user, state)))
     conversation.sort((a,b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id)))
-    return { ...d.present(item,user,conversation,aliases,true,config || (await settings(q)).config), registrationForm: policy.can(user,'planning.commercial') && policy.can(user,'records.contact') ? item.registrationForm || registration.detectRegistrationForm(item.title,item.description) : undefined, suggestedServiceId: registration.detectRegistrationForm(item.title,item.description) ? registration.installationSuggestion(state) : serviceSuggestions.suggestedServiceId(item, config || (await settings(q)).config, state) }
+    return { ...d.present(item,user,conversation,aliases,true,config || (await settings(q)).config,read.pendingContactFilter(user,state)(item.customerSnapshot || item)), registrationForm: policy.can(user,'planning.commercial') && policy.can(user,'records.contact') ? item.registrationForm || registration.detectRegistrationForm(item.title,item.description) : undefined, suggestedServiceId: registration.detectRegistrationForm(item.title,item.description) ? registration.installationSuggestion(state) : serviceSuggestions.suggestedServiceId(item, config || (await settings(q)).config, state) }
   }
   async function customerLock(q, customerId) { if (pg && customerId) await q('SELECT pg_advisory_xact_lock(hashtext(?))',[`ticket-customer:${customerId}`]) }
   async function duplicates(q, customerId, user, state, config, locked=false) {
@@ -364,7 +364,8 @@ function createTicketStore({ sql, db }) {
       if(mode==='customers') {
         if(!d.can(user,'create')&&!d.can(user,'fromService')&&!d.can(user,'classify')) d.fail('No tenés permiso para buscar cuentas para tickets.',403)
         const needle=d.normalized(params.search)
-        return {items:needle.length<2?[]:(state.customers||[]).filter(c=>c.softguardPresence?.status!=='inactive'&&d.intakeCustomerReadable(c,user,state)&&d.normalized(`${c.account} ${c.name} ${policy.can(user,'records.contact')?c.phone||'':''}`).includes(needle)).slice(0,20).map(c=>d.snapshot(c,user))}
+        const hideContact = read.pendingContactFilter(user, state)
+        return {items:needle.length<2?[]:(state.customers||[]).filter(c=>c.softguardPresence?.status!=='inactive'&&d.intakeCustomerReadable(c,user,state)&&d.normalized(`${c.account} ${c.name} ${!hideContact(c)&&policy.can(user,'records.contact')?c.phone||'':''}`).includes(needle)).slice(0,20).map(c=>d.snapshot(c,user,hideContact(c)))}
       }
       if(mode==='formServices'){
         if(!d.can(user,'linkService')||!policy.can(user,'planning.commercial')||!policy.can(user,'records.contact'))d.fail('No tenés permiso para aplicar formularios.',403)
@@ -465,7 +466,8 @@ function createTicketStore({ sql, db }) {
       for (const row of totals) counts[row.status] = Number(row.count)
       const total = groupedStatuses ? groupedStatuses.reduce((sum, status) => sum + (counts[status] || 0), 0) : params.status ? (counts[params.status] || 0) : Object.values(counts).reduce((sum, count) => sum + count, 0)
       const items = rows.map(parse)
-      const presented = items.map(t => d.present(t,user,[],[],false,config))
+      const hideContact = read.pendingContactFilter(user, state)
+      const presented = items.map(t => d.present(t,user,[],[],false,config,hideContact(t.customerSnapshot || t)))
       const result = { items: mode === 'list' && params.compact === '1' ? presented.map(inboxRow) : presented, total, page, pageSize, counts }
       if (mode === 'list' && params.includeListOptions === '1') {
         result.listOptions = ticketOptions(config, state)

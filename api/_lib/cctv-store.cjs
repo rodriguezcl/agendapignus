@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto')
 const { sqlParameters } = require('./ticket-mail-store.cjs')
 const { ensureCommittedSchema } = require('./schema-readiness.cjs')
 const model = require('./cctv-model.cjs')
+const { pendingContactFilter } = require('./granular-read-policy.cjs')
 const { inventoryCameraCount, planSeries } = require('../../shared/cctv-schema.cjs')
 const { validateCctvAttachment, attachmentMetadata } = require('./cctv-attachments.cjs')
 
@@ -106,6 +107,7 @@ function createCctvStore({ sql, db }) {
   const access = () => require('./cctv-access.cjs')
   async function list(user, state) {
     const customers = access().listCctvCustomers(user, state)
+    const hideContact = pendingContactFilter(user, state)
     await ensure()
     const summaries = new Map()
     const json = pg ? 'data::jsonb' : 'data'
@@ -119,7 +121,7 @@ function createCctvStore({ sql, db }) {
     return { capabilities: access().cctvCapabilities(user), customers: customers.map(customer => {
       const row = summaries.get(String(customer.customerId))
       const cameraCount = row?.camera_count != null ? Number(row.camera_count) : inventoryCameraCount(row?.inventory ? JSON.parse(row.inventory) : [])
-      return { ...access().presentCctvCustomer(customer, user), updatedAt: row?.updated_at || null, pendingImprovements: Number(row?.pending_improvements || 0), equipmentCount: Number(row?.equipment_count || 0), cameraCount }
+      return { ...access().presentCctvCustomer(customer, user, hideContact(customer)), updatedAt: row?.updated_at || null, pendingImprovements: Number(row?.pending_improvements || 0), equipmentCount: Number(row?.equipment_count || 0), cameraCount }
     }) }
   }
   async function servicePlans(user, state, ids, includePlans) {
@@ -150,7 +152,7 @@ function createCctvStore({ sql, db }) {
     const customer = access().assertCctvAccess(user, state, customerId)
     await ensure()
     const dossier = parse((await query('SELECT data FROM pignus_cctv_dossiers WHERE customer_id=?', [String(customer.customerId)]))[0]) || model.emptyDossier(customer.customerId)
-    return { customer: access().presentCctvCustomer(customer, user), dossier, capabilities: access().cctvCapabilities(user) }
+    return { customer: access().presentCctvCustomer(customer, user, pendingContactFilter(user, state)(customer)), dossier, capabilities: access().cctvCapabilities(user) }
   }
   async function run(user, state, input) {
     const customer = access().assertCctvAccess(user, state, input?.customerId, { write: true })

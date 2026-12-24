@@ -11,4 +11,9 @@ function cutoff(records = [], user, today = localDate(), weekly = {}) {
     .map(record => record.date).sort()[0] || ''
 }
 const visible = (record, date) => !date || !record.date || record.date <= date
-module.exports = { cutoff, visible, resolved }
+// El horario habilita el botón. Solo el inicio guardado habilita el contacto
+// de una visita pendiente, para todos los integrantes de ese equipo.
+function awaitingStart(record) {
+  return Boolean(record && !record.vehicleControl && !record.startedAt && !resolved(record))
+}
+module.exports = { cutoff, visible, resolved, awaitingStart }

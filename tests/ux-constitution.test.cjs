@@ -36,8 +36,8 @@ test('el portal técnico comunica conectividad y ofrece acciones de campo', asyn
   assert.doesNotMatch(app, /setConnectionStatus\('syncing'\)/)
   assert.match(app, /Sin conexión/)
   assert.match(app, /technician-quick-actions/)
-  assert.match(app, /serviceDirections\(serviceRecord\)/)
-  assert.match(app, /directions\.href = destination\.url/)
+  assert.match(app, /serviceDirections\(record\)/)
+  assert.match(app, /href=\{destination\.url\}/)
   const { serviceDirections } = await import('../src/domain/customers/customer-location.mjs')
   const address = 'Av. Colón 123, Córdoba'
   const destination = new URL(serviceDirections({ address }).url)

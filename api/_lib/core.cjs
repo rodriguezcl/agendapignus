@@ -135,7 +135,7 @@ function technicianSafeRecord(record = {}, user = { roleCode: 'technician' }) {
   }
   if (!handwrittenForm) delete visible.form
   delete visible.formEmail
-  return sanitizeTechnicianFollowup(visible, user)
+  return sanitizeTechnicianFollowup(require('./granular-read-policy.cjs').technicianVisit(visible), user)
 }
 
 function internalPlanningIsValid(record = {}) {
@@ -162,7 +162,9 @@ function visibleTechnicianStateForUser(state, user) {
   const sessionUser = stateSessionUser(state, user)
   const projectionUser = require('./permission-catalog.cjs').isGranular(sessionUser) ? sessionUser : { ...sessionUser, roleCode: 'technician' }
   const visible = projectStateForUser(state, projectionUser, sessionUser)
-  const { customerForRecord } = require('./granular-read-policy.cjs')
+  const { customerForRecord, technicianVisit, pendingContactFilter } = require('./granular-read-policy.cjs')
+  const hideContact = pendingContactFilter(sessionUser, state)
+  const managementProfile = require('./permission-catalog.cjs').isGranular(sessionUser) && sessionUser.roleCode !== 'technician'
   const { installation } = require('./alarm-zones.cjs')
   const sourceRecords = new Map((state.history || []).map(record => [String(record.id), record]))
   const alarmTypeIds = new Set((state.services || []).filter(service => service.code === 'alarm-installation').map(service => String(service.id)))
@@ -179,7 +181,11 @@ function visibleTechnicianStateForUser(state, user) {
     }
     delete service.customerCctvRequirementDetail
     if (customerCctvRequirement === 'Otro' && customer.cctvRequirementDetail) service.customerCctvRequirementDetail = customer.cctvRequirementDetail
-    return service
+    // Evitar que el historial de la misma cuenta revele el contacto de una visita pendiente.
+    if (hideContact(record) && require('./technician-agenda-gate.cjs').resolved(record)) {
+      return { ...technicianVisit(service, true), contactPendingStart: true }
+    }
+    return managementProfile ? technicianVisit(service) : service
   }), sessionUser }
 }
 

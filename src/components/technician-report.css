@@ -10,11 +10,28 @@
 .technician-report-pending { padding: 10px 12px; background: var(--ap-surface-alt, #f3f5f7); border: 1px solid var(--ap-border, #d5dde3); border-radius: 6px; }
 .technician-page .technician-service > .technician-quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
 .technician-service .technician-quick-actions .technician-start-service, .technician-service .technician-quick-actions > small { grid-column: 1 / -1; }
-.technician-service .technician-quick-actions .technician-detail-toggle { grid-column: 1 / -1; }
+.technician-service :is(.technician-detail-toggle, .technician-zones, .technician-other-actions > button) {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  margin: 4px 0;
+  white-space: normal;
+}
+.technician-service > details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 12px 0;
+  box-sizing: border-box;
+  font-size: 14px;
+  font-weight: 600;
+}
+.technician-service .technician-other-actions { margin-top: 8px; border-top: 1px solid var(--ap-border, #d5dde3); }
+.technician-service .technician-start-error { grid-column: 1 / -1; }
+.technician-service .technician-quick-actions > a:only-of-type,
+.technician-service > .technician-actions > button:only-child { grid-column: 1 / -1; }
 .technician-service .technician-quick-actions > :is(a, button) { min-width: 0; min-height: 44px; justify-content: center; white-space: normal; }
 
 @media (max-width: 640px) {
-  .technician-page .technician-service > .technician-quick-actions,
   .technician-page .technician-service > .technician-actions {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
@@ -45,4 +62,15 @@
     border-radius: 0;
     box-shadow: none;
   }
+}
+
+@media (max-width: 640px) {
+  .technician-page .technician-agenda-label,
+  .technician-page .technician-agenda-help { display: none; }
+  .technician-page .technician-content .technician-day-heading {
+    padding: 10px 12px;
+    margin: 14px 0 10px;
+  }
+  .technician-page .technician-day-heading h2 { font-size: 17px; }
+  .technician-page .technician-day-heading p { font-size: 13px; margin-top: 2px; }
 }

@@ -13,7 +13,7 @@ function evaluateUxQuality() {
     ['Usabilidad', 5, /function HistorySegment\([\s\S]*?records\.slice\(offset, offset \+ pageSize\)[\s\S]*?navigate\(currentPage \+ 1\)/, app, 'Historial paginado'],
     ['Usabilidad', 5, /technician-quick-actions/, app, 'Acciones técnicas directas'],
     ['Usabilidad', 5, /empty-state/, sources, 'Estados vacíos explicativos'],
-    ['Usabilidad', 5, /expandedServiceCardsRef/, app, 'Detalle progresivo'],
+    ['Usabilidad', 5, /technician-detail-toggle" aria-expanded=\{expanded\}[\s\S]*?Ver detalle[\s\S]*?\{expanded &&/, app, 'Detalle progresivo'],
     ['Accesibilidad', 4, /trapModalFocus/, app, 'Foco contenido en diálogos'],
     ['Accesibilidad', 4, /origin\.focus/, app, 'Foco restaurado al cerrar'],
     ['Accesibilidad', 4, /min-height: 44px/, css, 'Objetivos táctiles'],

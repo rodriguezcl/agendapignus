@@ -61,14 +61,14 @@ export function showAdvanceRequestConfirmation(record, onRequested) {
   const actions = document.createElement('div'); actions.className = 'confirm-actions'
   const cancel = document.createElement('button'); cancel.title = "Volvé sin iniciar el servicio."; cancel.type = 'button'; cancel.className = 'secondary'; cancel.textContent = 'Cancelar'
   const confirm = document.createElement('button'); confirm.title = "Confirmá el inicio anticipado del servicio."; confirm.type = 'button'; confirm.className = 'primary'; confirm.textContent = 'Adelantar e iniciar'
-  const close = () => layer.remove()
+  const close = () => { if (!confirm.disabled) layer.remove() }
   cancel.onclick = close
   confirm.onclick = async () => {
     confirm.disabled = true; cancel.disabled = true; confirm.textContent = 'Enviando…'; error.hidden = true
     try {
       const data = await serviceAdvanceRepository.request(record.id)
       await onRequested(data.record)
-      close()
+      layer.remove()
     } catch (requestError) {
       error.textContent = requestError.message || 'No se pudo enviar la solicitud.'
       error.hidden = false; confirm.disabled = false; cancel.disabled = false; confirm.textContent = 'Adelantar e iniciar'
@@ -166,9 +166,12 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   const [customerHistoryRecord, setCustomerHistoryRecord] = useState(null)
   const [clock, setClock] = useState(Date.now())
   const [connectionStatus, setConnectionStatus] = useState(() => navigator.onLine ? 'online' : 'offline')
-  const expandedServiceCardsRef = useRef(new Set())
+  const [expandedCards, setExpandedCards] = useState(() => new Set())
+  const [startingId, setStartingId] = useState(null)
+  const [startError, setStartError] = useState(null)
+  const starting = useRef(false)
+  const startVersion = useRef(0)
   const resolved = technicianRecordResolved
-  const directChildWithClass = (element, className) => Array.from(element?.children || []).find(child => child.classList.contains(className)) || null
   const readControls = can('vehicle.controls.read'), readServices = can('records.read')
   const assignedServices = useMemo(() => history.filter(record =>
     (record.vehicleControl ? readControls : readServices) &&
@@ -192,22 +195,6 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
     return () => window.removeEventListener('beforeunload', preventLoss)
   }, [hasPendingAttachments, attachmentOperationsBusy])
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      document.querySelectorAll('.technician-service').forEach((card, index) => {
-        const record = services[index]
-        const url = can('service.documents.read') ? servicePhotoUrl(record) : ''
-        card.querySelector('.technician-service-photo')?.remove()
-        if (!url) return
-        const link = document.createElement('a'); link.className = 'service-photo technician-service-photo'; link.href = url; link.target = '_blank'; link.rel = 'noreferrer'; link.title = 'Abrir foto de referencia'
-        const photo = document.createElement('img'); photo.src = url; photo.alt = `Foto de referencia de ${record.client || 'servicio'}`; photo.onerror = () => link.remove()
-        link.append(photo)
-        const anchor = card.querySelector('.technician-started-status, .technician-quick-actions') || card.querySelector('.tech-client')
-        anchor?.insertAdjacentElement('afterend', link)
-      })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [services.map(record => `${record.id}:${record.servicePhotoAttachedAt || ''}`).join('|')])
-  useEffect(() => {
     const refreshClock = () => setClock(Date.now())
     const interval = window.setInterval(refreshClock, 30000)
     window.addEventListener('focus', refreshClock)
@@ -229,7 +216,9 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
       // mientras el técnico está interactuando con una tarjeta.
       try {
         const day = currentLocalDate()
+        const version = startVersion.current
         const data = await loadPersonalTechnicalState(loadedDay === day ? loadedRevision : null, day)
+        if (version !== startVersion.current) return
         if (!stopped && Number.isFinite(Number(data?.revision))) { loadedRevision = Number(data.revision); loadedDay = day }
         if (!stopped && Array.isArray(data?.history)) { setHistory(data.history); setAgendaReady(true) }
         if (!stopped && Array.isArray(data?.vehicles)) setVehicles?.(data.vehicles)
@@ -357,212 +346,142 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
     help.insertAdjacentElement('afterend', status)
     return () => status.remove()
   }, [connectionStatus, view])
-  useEffect(() => {
-    const cards = document.querySelectorAll('.technician-service')
-    document.querySelector('.vehicle-control-blocker-banner')?.remove()
-    document.querySelector('.technician-following-services')?.remove()
-    const overdueControls = view === 'agenda' ? overdueVehicleControls(services, today, weekly) : []
-    if (overdueControls.length) {
-      const banner = document.createElement('div')
-      banner.className = 'vehicle-control-blocker-banner'
-      banner.setAttribute('role', 'alert')
-      const first = overdueControls[0]
-      const title = document.createElement('b')
-      title.textContent = 'Control vehicular vencido'
-      const detail = document.createElement('span')
-      detail.textContent = `Completá el control de ${vehicleLabel(first.vehicle || first)} antes de continuar. Podés consultar los demás servicios, pero sus domicilios y contactos permanecerán ocultos.`
-      banner.appendChild(title)
-      banner.appendChild(detail)
-      const help = document.querySelector('.technician-help')
-      if (help?.parentNode) help.parentNode.insertBefore(banner, help.nextSibling)
+  const blocking = view === 'agenda' ? overdueVehicleControls(services, today, weekly)[0] : null
+  const applyStart = updated => {
+    // Descartar una lectura en vuelo que todavía traiga la visita sin iniciar.
+    startVersion.current += 1
+    setClock(Date.now())
+    setHistory(previous => previous.map(item => String(item.id) === String(updated.id) ? { ...item, ...updated } : item))
+  }
+  const startVisit = async (record, early) => {
+    if (starting.current || record.startedAt || !can('technical.start') || !canWriteRecord(record, permissionSubject)) return
+    setStartError(null)
+    if (early) return showAdvanceRequestConfirmation(record, applyStart)
+    starting.current = true
+    setStartingId(record.id)
+    try {
+      applyStart(await startTechnicianService(record.id))
+    } catch (error) {
+      setStartError({ id: record.id, message: error.message || 'No se pudo iniciar el servicio.' })
+    } finally {
+      starting.current = false
+      setStartingId(null)
     }
-    cards.forEach((card, index) => {
-      const serviceRecord = services[index]
-      if (!serviceRecord) return
-      if (view === 'agenda') {
-        const isNext = index === 0
-        card.classList.toggle('technician-next-service', isNext)
-        if (isNext) {
-          const nextLabel = document.createElement('p')
-          nextLabel.className = 'eyebrow technician-next-label'
-          nextLabel.textContent = 'PRÓXIMO SERVICIO'
-          card.prepend(nextLabel)
-        } else if (index === 1) {
-          const following = document.createElement('h2')
-          following.className = 'technician-following-services'
-          following.textContent = 'Siguientes servicios'
-          card.parentNode?.insertBefore(following, card)
-        }
-      }
-      card.classList.toggle('vehicle-control-card', Boolean(serviceRecord?.vehicleControl))
-      card.querySelector('.technician-advance-request')?.remove()
-      card.querySelector('.technician-quick-actions')?.remove()
-      const actions = card.querySelector('.technician-actions')
-      const advanceStatus = serviceRecord?.advanceRequest?.status
-      const canRequestAdvance = can('technical.advance') && can('technical.start') && canWriteRecord(serviceRecord, permissionSubject) && view === 'agenda' && actions && !serviceRecord?.vehicleControl && serviceRecord?.date === today && !serviceHasStarted(serviceRecord, clock)
-      if (canRequestAdvance) {
-        const button = document.createElement('button'); button.title = "Iniciá el servicio ahora y registrá la hora real."
-        button.type = 'button'; button.className = 'secondary technician-advance-request'
-        button.textContent = 'Adelantar servicio'
-        button.title = 'Iniciá ahora sin aprobación administrativa; se registrará la hora real.'
-        button.disabled = false
-        button.onclick = () => showAdvanceRequestConfirmation(serviceRecord, async updated => setHistory(previous => previous.map(item => String(item.id) === String(updated.id) ? { ...item, ...updated } : item)))
-        const primaryAction = actions.querySelector('.primary')
-        if (primaryAction) primaryAction.insertAdjacentElement('afterend', button)
-        else actions.append(button)
-      }
-      const badge = card.querySelector('.work-status')
-      if (!badge) return
-      badge.classList.remove('tech-status-completado', 'tech-status-cancelado', 'tech-status-reprogramacion')
-      const label = badge.textContent.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-      if (label.includes('cancel')) badge.classList.add('tech-status-cancelado')
-      else if (label.includes('reprogram')) badge.classList.add('tech-status-reprogramacion')
-      else if (label.includes('complet')) badge.classList.add('tech-status-completado')
-      const previousTeam = directChildWithClass(card, 'technician-team')
-      if (previousTeam) card.removeChild(previousTeam)
-      if (view === 'history') {
-        const team = document.createElement('p')
-        team.className = 'technician-team'
-        const title = document.createElement('b'); title.textContent = 'Equipo de trabajo: '
-        team.appendChild(title)
-        team.appendChild(document.createTextNode(technicianTeamLabel(services[index])))
-        const client = directChildWithClass(card, 'tech-client')
-        if (client) card.insertBefore(team, client.nextSibling)
-      } else {
-        const blockingControl = blockingOverdueVehicleControl(services, index, today, weekly)
-        const lockedInfo = card.querySelector('.locked-info')
-        if (blockingControl && lockedInfo) {
-          card.classList.add('blocked-by-vehicle-control')
-          lockedInfo.textContent = `Completá primero el control vencido de ${vehicleLabel(blockingControl.vehicle || blockingControl)}. El domicilio y el contacto permanecerán ocultos hasta informarlo.`
-        }
-        if (!blockingControl && !serviceRecord?.vehicleControl) {
-          const serviceUnlocked = !card.classList.contains('locked')
-          const quickActions = document.createElement('div')
-          quickActions.className = 'technician-quick-actions'
-          quickActions.setAttribute('role', 'group')
-          quickActions.setAttribute('aria-label', `Acciones rápidas para ${serviceRecord.client || 'el servicio'}`)
-          const destination = serviceDirections(serviceRecord)
-          if (can('records.contact') && serviceUnlocked && destination?.url) {
-            const directions = document.createElement('a')
-            directions.className = 'secondary'
-            directions.target = '_blank'
-            directions.rel = 'noopener noreferrer'
-            directions.href = destination.url
-            directions.textContent = 'Cómo llegar'
-            directions.title = destination.label
-            directions.prepend(createIconElement('navigation'))
-            directions.setAttribute('aria-label', `Cómo llegar a ${serviceRecord.client || serviceRecord.address}`)
-            quickActions.append(directions)
-            if (destination.coordinates) {
-              const referenceNote = document.createElement('small')
-              referenceNote.textContent = destination.label
-              quickActions.append(referenceNote)
-            }
-          } else if (can('records.contact') && serviceUnlocked && destination?.unresolved) {
-            const referenceNote = document.createElement('small')
-            referenceNote.textContent = destination.label
-            quickActions.append(referenceNote)
-          }
-          if (can('records.contact') && serviceUnlocked && serviceRecord.phone) {
-            const call = document.createElement('a')
-            call.className = 'secondary'
-            call.href = `tel:${String(serviceRecord.phone).replace(/[^+\d]/g, '')}`
-            call.textContent = 'Llamar'
-            call.prepend(createIconElement('phone'))
-            call.setAttribute('aria-label', `Llamar a ${serviceRecord.client || 'contacto del servicio'}`)
-            quickActions.append(call)
-          }
-          const serviceAccount = serviceRecord.clientAccount || serviceRecord.client || ''
-          const linkedSubscriber = /^PIG-/i.test(serviceAccount) || (serviceRecord.customerId && !/^CLI-/i.test(serviceAccount))
-          if (serviceUnlocked && can('service.documents.read') && alarmZoneModel.alarmService(serviceRecord) && linkedSubscriber) {
-            const zones = document.createElement('button')
-            zones.title = 'Abrí la ficha de zonas del abonado de este servicio.'
-            zones.type = 'button'
-            zones.className = 'secondary'
-            zones.textContent = 'Zonas del abonado'
-            zones.prepend(createIconElement('settings'))
-            zones.onclick = () => requestTicketNavigation(() => {
-              setZonesSaved(false)
-              setZonesRecordId(serviceRecord.id)
-            })
-            quickActions.append(zones)
-          }
-          const detailToggle = document.createElement('button'); detailToggle.title = "Desplegá u ocultá los datos y las acciones de este servicio."
-          detailToggle.type = 'button'
-          detailToggle.className = 'secondary technician-detail-toggle'
-          const syncDetailState = expanded => {
-            card.classList.toggle('is-collapsed', !expanded)
-            detailToggle.setAttribute('aria-expanded', String(expanded))
-            detailToggle.textContent = expanded ? 'Ocultar detalle' : 'Ver detalle'
-            detailToggle.title = expanded ? 'Ocultá los datos y las acciones para compactar esta tarjeta.' : 'Mostrá los datos y las acciones disponibles para este servicio.'
-            detailToggle.prepend(createIconElement(expanded ? 'collapse' : 'eye'))
-          }
-          syncDetailState(index === 0 || expandedServiceCardsRef.current.has(String(serviceRecord.id)))
-          detailToggle.onclick = () => {
-            const expanded = card.classList.contains('is-collapsed')
-            if (expanded) expandedServiceCardsRef.current.add(String(serviceRecord.id))
-            else expandedServiceCardsRef.current.delete(String(serviceRecord.id))
-            syncDetailState(expanded)
-          }
-          quickActions.append(detailToggle)
-          // Keep route context below the actions so it cannot split their layout.
-          quickActions.querySelectorAll('small').forEach(note => quickActions.append(note))
-          const start = document.createElement('button'); start.title = "Registrá la hora real de inicio de este servicio."
-          start.type = 'button'
-          start.className = 'primary technician-start-service'
-          start.setAttribute('aria-label', `${serviceRecord.startedAt ? 'Servicio iniciado para' : 'Iniciar servicio para'} ${serviceRecord.client || 'cliente'}`)
-          const canStart = can('technical.start') && canWriteRecord(serviceRecord, permissionSubject) && serviceHasStarted(serviceRecord, clock) && connectionStatus !== 'offline'
-          start.disabled = Boolean(serviceRecord.startedAt) || !canStart
-          start.textContent = serviceRecord.startedAt ? 'Servicio iniciado' : 'Iniciar servicio'
-          start.title = serviceRecord.startedAt ? 'La hora de inicio de este servicio ya está registrada.' : 'Registrá la hora real en que comenzás este servicio.'
-          start.prepend(createIconElement(serviceRecord.startedAt ? 'check' : 'play'))
-          if (!canStart && !serviceRecord.startedAt) start.title = connectionStatus === 'offline' ? 'Reconectate para iniciar el servicio.' : 'El servicio podrá iniciarse cuando llegue su horario.'
-          start.onclick = async () => {
-            if (!can('technical.start') || !canWriteRecord(serviceRecord, permissionSubject)) return
-            start.disabled = true
-            start.setAttribute('aria-busy', 'true')
-            start.textContent = 'Iniciando…'
-            start.prepend(createIconElement('history'))
-            card.querySelector('.technician-start-error')?.remove()
-            try {
-              const updated = await startTechnicianService(serviceRecord.id)
-              setHistory(previous => previous.map(item => String(item.id) === String(updated.id) ? { ...item, ...updated } : item))
-              start.textContent = 'Servicio iniciado'
-              start.title = 'La hora de inicio de este servicio ya está registrada.'
-              start.prepend(createIconElement('check'))
-            } catch (error) {
-              start.disabled = false
-              start.removeAttribute('aria-busy')
-              start.textContent = 'Iniciar servicio'
-              start.prepend(createIconElement('play'))
-              const message = document.createElement('p')
-              message.className = 'field-error technician-start-error'
-              message.setAttribute('role', 'alert')
-              message.textContent = error.message || 'No se pudo iniciar el servicio.'
-              quickActions.insertAdjacentElement('afterend', message)
-            }
-          }
-          if (serviceUnlocked && can('technical.start') && canWriteRecord(serviceRecord, permissionSubject)) quickActions.prepend(start)
-          const clientHeading = directChildWithClass(card, 'tech-client')
-          if (clientHeading) clientHeading.insertAdjacentElement('afterend', quickActions)
-          else if (actions) card.insertBefore(quickActions, actions)
-          else card.append(quickActions)
-          if (serviceRecord.startedAt) {
-            const started = document.createElement('p')
-            started.className = 'technician-started-status'
-            started.setAttribute('role', 'status')
-            started.textContent = `Servicio iniciado: ${prettyReportDateTime(serviceRecord.startedAt)}`
-            quickActions.insertAdjacentElement('afterend', started)
-          }
-        }
-      }
-    })
-    return () => {
-      document.querySelector('.vehicle-control-blocker-banner')?.remove()
-      document.querySelector('.technician-following-services')?.remove()
-      cards.forEach(card => { const team = directChildWithClass(card, 'technician-team'); if (team) card.removeChild(team); card.querySelector('.technician-next-label')?.remove(); card.querySelector('.technician-advance-request')?.remove(); card.querySelector('.technician-quick-actions')?.remove(); card.querySelector('.technician-started-status')?.remove(); card.classList.remove('blocked-by-vehicle-control', 'vehicle-control-card', 'technician-next-service', 'is-collapsed') })
-    }
-  }, [services, view, today, clock, connectionStatus, setHistory, can, permissionSubject])
+  }
+  const renderService = record => {
+    const index = services.indexOf(record)
+    const agenda = view === 'agenda'
+    const visit = agenda && !record.vehicleControl
+    const blocked = visit && blockingOverdueVehicleControl(services, index, today, weekly)
+    const unlocked = !visit || (!blocked && (index === 0 || resolved(services[index - 1])))
+    const done = resolved(record)
+    const writable = unlocked && !done && canWriteRecord(record, permissionSubject)
+    const earlyVehicleControl = record.vehicleControl && !vehicleControlIsOpen(record, clock)
+    const scheduled = serviceHasStarted(record, clock)
+    const canComplete = scheduled && (record.vehicleControl || Boolean(record.startedAt))
+    const pending = isAdvanceRequestActive(record, clock)
+    const early = visit && !scheduled && !pending && record.date === today && can('technical.advance')
+    const canStart = visit && writable && !record.startedAt && !pending && can('technical.start') && (scheduled || early)
+    const contact = !record.vehicleControl && unlocked && can('records.contact') && !record.contactPendingStart && (!agenda || Boolean(record.startedAt))
+    const destination = contact && agenda ? serviceDirections(record) : null
+    const phone = contact && agenda ? String(record.phone || '').replace(/[^+\d]/g, '') : ''
+    const account = record.clientAccount || record.client || ''
+    const linkedSubscriber = /^PIG-/i.test(account) || (record.customerId && !/^CLI-/i.test(account))
+    const zones = visit && unlocked && can('service.documents.read') && alarmZoneModel.alarmService(record) && linkedSubscriber
+    const historyAccess = unlocked && !record.vehicleControl && can('customer.history') && !record.subscriberReservation
+    const reschedule = visit && writable && canReport(record, 'Reprogramación solicitada')
+    const cancel = visit && writable && canReport(record, 'Cancelado')
+    const preparing = Boolean(attachmentsPreparing[record.id])
+    const reportType = journeyReportType(record, history)
+    const journey = journeyLabel(record, history)
+    const technicianExtras = (!isGranular(permissionSubject) || can('records.financial')) ? technicianVisibleServiceExtras(record) : {}
+    const photo = can('service.documents.read') ? servicePhotoUrl(record) : ''
+    const expanded = !visit || index === 0 || expandedCards.has(record.id)
+    const status = record.technicalStatus || record.status || 'Pendiente'
+    const statusClass = /cancel/i.test(status) ? 'tech-status-cancelado' : /reprogram/i.test(status) ? 'tech-status-reprogramacion' : /complet/i.test(status) ? 'tech-status-completado' : ''
+    const classes = ['technician-service', !unlocked && 'locked', earlyVehicleControl && 'vehicle-control-early',
+      record.vehicleControl && 'vehicle-control-card', blocked && 'blocked-by-vehicle-control',
+      agenda && index === 0 && 'technician-next-service', !expanded && 'is-collapsed'].filter(Boolean).join(' ')
+    const historyButton = historyAccess && <button type="button" title="Consultá los servicios anteriores y los informes de este cliente." className="secondary technician-customer-history" onClick={() => setCustomerHistoryRecord(record)}><Icon name="history" size={17} />Ver historial del cliente</button>
+    return <React.Fragment key={record.id}>
+      {agenda && index === 1 && <h2 className="technician-following-services">Siguientes servicios</h2>}
+      <article className={classes}>
+        {agenda && index === 0 && !record.startedAt && <p className="eyebrow technician-next-label">PRÓXIMO SERVICIO</p>}
+        <div className="technician-service-head"><span>{index + 1}</span>
+          <div><b>{record.time ? `${record.time} Hs` : 'Horario a confirmar'}</b><small>{prettyDate(record.date)}</small></div>
+          <em className={`work-status ${done ? 'completado' : 'pendiente'} ${statusClass}`}>{visit && record.startedAt ? 'Iniciado' : status}</em>
+        </div>
+        <h2>{serviceTypesLabel(record)}</h2>
+        {journey && <p className="journey-label">{journey} · {reportType === 'Avance registrado' ? 'Al terminar, registrá el avance. El servicio continúa en otra jornada.' : 'Última jornada programada.'}</p>}
+        <p className="tech-client">{serviceTitleFormStatus(record).name}{agenda && record.bringSubscriberForm === true && <> <span className="subscriber-form-reminder">(FALTA FORMULARIO)</span></>}</p>
+        {visit && index > 0 && <button type="button" className="secondary technician-detail-toggle" aria-expanded={expanded}
+          onClick={() => setExpandedCards(previous => {
+            const next = new Set(previous)
+            if (expanded) next.delete(record.id)
+            else next.add(record.id)
+            return next
+          })}><Icon name={expanded ? 'collapse' : 'eye'} />{expanded ? 'Ocultar detalle' : 'Ver detalle'}</button>}
+        {expanded && <>
+          {visit && !unlocked && <p className="locked-info">{blocked ? `Completá primero el control vencido de ${vehicleLabel(blocked.vehicle || blocked)}.` : 'Informá el estado del servicio anterior para poder iniciar este trabajo.'}</p>}
+          {visit && unlocked && !record.startedAt && <>
+            {pending ? <p role="status">Adelanto pendiente de aprobación.</p>
+              : canStart ? <div className="technician-quick-actions">
+                <button type="button" className="primary technician-start-service" disabled={startingId != null || connectionStatus === 'offline'}
+                  aria-busy={startingId === record.id} onClick={() => startVisit(record, early)}>
+                  <Icon name={startingId === record.id ? 'history' : 'play'} />{startingId === record.id ? 'Iniciando…' : 'Iniciar servicio'}
+                </button>
+                <small>{connectionStatus === 'offline' ? 'Reconectate para iniciar el servicio.' : can('records.contact')
+                  ? 'Iniciá antes de salir para ver la dirección y el teléfono.' : 'Iniciá antes de salir hacia el servicio.'}</small>
+                {startError?.id === record.id && <p role="alert" className="field-error technician-start-error">{startError.message}</p>}
+              </div> : <p className="locked-info">{!writable || !can('technical.start') ? 'El equipo debe iniciar el servicio.' : 'Podrás iniciar el servicio en la fecha y hora programadas.'}</p>}
+          </>}
+          {visit && unlocked && record.startedAt && <p className="technician-started-status" role="status">Servicio iniciado · {prettyReportDateTime(record.startedAt)}</p>}
+          {contact && <>
+            <p><b>{addressChange.isAddressChange(record) ? 'Domicilio actual · retiro:' : 'Dirección:'}</b> {record.address || 'Sin dirección'}</p>
+            <AddressChangeFields record={record} readOnly />
+            <p><b>Contacto:</b> {record.phone || 'Sin contacto'}</p>
+            {agenda && <div className="technician-quick-actions" role="group" aria-label={`Acciones rápidas para ${record.client || 'el servicio'}`}>
+              {destination?.url && <a className="secondary" target="_blank" rel="noopener noreferrer" href={destination.url} title={destination.label}><Icon name="navigation" />Cómo llegar</a>}
+              {/\d/.test(phone) && <a className="secondary" href={`tel:${phone}`}><Icon name="phone" />Llamar</a>}
+              {(destination?.coordinates || destination?.unresolved) && <small>{destination.label}</small>}
+            </div>}
+            <details className="technician-map-details"><summary>Ver mapa</summary><TechnicianServiceMap record={record} /></details>
+          </>}
+          {!agenda && <p className="technician-team"><b>Equipo de trabajo: </b>{technicianTeamLabel(record)}</p>}
+          {agenda && <div className="technician-crew-summary"><strong>{record.team || 'Equipo asignado'}</strong><span>{technicianCrewLabel(record, user.id)}</span></div>}
+          {record.subscriberReservation && <p className="technician-reservation-notice"><Icon name="alert" size={16} />Reserva de nuevo abonado: el PIG definitivo todavía no fue vinculado.</p>}
+          <CctvRequirement record={record} />
+          <p><b>Detalle:</b> {record.detail || 'Sin observaciones'}</p>
+          {photo && <a key={photo} href={photo} target="_blank" rel="noreferrer" className="service-photo technician-service-photo" title="Abrir foto de referencia"><img src={photo} alt={`Foto de referencia de ${record.client || 'servicio'}`} onError={event => { event.currentTarget.parentElement.hidden = true }} /></a>}
+          <ServiceMaterialsSummary materials={record.materials} packingList />
+          {cameraServices.includes(record) && <ServicePlans record={record} plans={servicePlans} />}
+          {zones && <button type="button" className="secondary technician-zones" onClick={() => requestTicketNavigation(() => {
+            setZonesSaved(false)
+            setZonesRecordId(record.id)
+          })}><Icon name="settings" />Zonas del abonado</button>}
+          {technicianExtras.paymentMethod && <p><b>Forma de pago:</b> {technicianExtras.paymentMethod}{technicianExtras.amount ? ` · Monto: ${formatCurrencyAmount(technicianExtras.amount)}` : ''}</p>}
+          {technicianExtras.form && <p><b>Formulario:</b> {technicianExtras.form}</p>}
+          <ReschedulingHistory record={record} />
+          <FollowupSummary record={record} />
+          <Attachments key={record.id} entityId={record.id} readOnly={!unlocked} disabled={preparing} pendingFiles={attachmentDrafts[record.id] || []} onPendingFilesChange={files => updateAttachments(record.id, files)} onPreparingChange={value => updatePreparing(record.id, value)} />
+          {earlyVehicleControl && writable && <p className="vehicle-control-early-notice"><Icon name="lock" size={16} />Este control se habilita el {vehicleControlWindowLabel(record)}.</p>}
+          {writable && (record.vehicleControl || record.startedAt) && canReport(record, reportType) && <div className="technician-actions">
+            <button title="Informá el avance o la finalización del servicio." className="primary" disabled={earlyVehicleControl || !canComplete || Boolean(attachmentsPreparing[record.id])} onClick={() => setDraft({ record, type: reportType })}>
+              <Icon name={earlyVehicleControl || !canComplete ? 'lock' : 'check'} />{earlyVehicleControl ? 'Todavía no disponible' : record.serviceJourney ? (reportType === 'Avance registrado' ? 'Registrar avance' : 'Completar servicio') : 'Marcar completado'}
+            </button>
+          </div>}
+          {!agenda && historyButton}
+          {visit && (historyAccess || reschedule || cancel) && <details className="technician-other-actions">
+            <summary>Otras acciones</summary>
+            {historyButton}
+            {reschedule && <button type="button" className="secondary" disabled={pending || preparing} onClick={() => setDraft({ record, type: 'Reprogramación solicitada' })}>Solicitar reprogramación</button>}
+            {cancel && <button type="button" className="secondary" disabled={pending || preparing} onClick={() => setDraft({ record, type: 'Cancelado' })}>Informar cancelación</button>}
+          </details>}
+          {done && record.technicalReportedAt && <small className="reported-at">Informado: {prettyReportDateTime(record.technicalReportedAt)}</small>}
+        </>}
+      </article>
+    </React.Fragment>
+  }
   const saveStatus = async payload => {
     const { record, type } = draft
     if (!canReport(record, type)) throw new Error('No tenés permiso para informar este estado.')
@@ -582,7 +501,9 @@ export function TechnicianPortal({ user, history, setHistory, weekly = {}, setWe
   }
   if (view === 'stock' || view === 'returns' || view === 'help' || view === 'tickets' || (view === 'budgets' && can('budgets.view')) || (view === 'cctv' && can('cctv.view'))) return <main className="technician-page" data-unsaved-attachments={hasPendingAttachments || undefined} aria-busy={attachmentOperationsBusy || undefined}><header className="technician-header"><img src="/logo-pignus.png" alt="Pignus" /><div><b>{user.name}</b><span>{user.email}</span></div>{notificationCenter}<RefreshButton /><button title="Cerrá tu sesión; necesitarás tus credenciales para volver a ingresar." className="logout-button" onClick={() => setConfirm({ logout: true })}><Icon name="logout" size={17} />Cerrar sesión</button></header><section className="technician-content technician-help-page"><Suspense fallback={<SystemState type="loading" title="Cargando módulo…" />}>{view === 'stock' || view === 'returns' ? <><h1>{view === 'stock' ? 'Mi stock' : 'Mis devoluciones'}</h1><PersonalInventory key={view} mode={view} user={user} /></> : view === 'budgets' ? <><h1>Presupuestos</h1><Budgets key={user.id} initialRequestId={budgetRequest?.id} openRequestKey={budgetRequest} onChange={budgetNoticeState?.refresh} /></> : view === 'cctv' ? <><h1>Servicios de CCTV</h1><p className="technician-help">Consultá novedades, planos y equipos de las cuentas de tus servicios asignados.</p><CctvServices embedded /></> : view === 'tickets' ? <Tickets openRequest={ticketRequest} /> : <TechnicianHelpCenter onNavigate={next => { if ((next === 'history' && !can('technical.history')) || (next === 'vehicles' && !canViewVehicles)) return; setView(next) }} />} </Suspense></section>{confirm?.logout && <Confirm title="Cerrar sesión" detail={hasPendingAttachments ? 'Tenés fotos o archivos seleccionados que todavía no guardaste. Si cerrás sesión, se descartarán. Los adjuntos ya guardados se conservan.' : '¿Querés cerrar sesión?'} action={logout} destructive={hasPendingAttachments} confirmLabel={hasPendingAttachments ? 'Descartar pendientes y cerrar sesión' : 'Sí, cerrar sesión'} close={() => setConfirm(null)} />}</main>
   if (view === 'vehicles' && canViewVehicles) return <main className="technician-page" data-unsaved-attachments={hasPendingAttachments || undefined} aria-busy={attachmentOperationsBusy || undefined}><header className="technician-header"><img src="/logo-pignus.png" alt="Pignus" /><div><b>{user.name}</b><span>{user.email}</span></div>{notificationCenter}<RefreshButton /><button title="Cerrá tu sesión; necesitarás tus credenciales para volver a ingresar." className="logout-button" onClick={() => setConfirm({ logout: true })}><Icon name="logout" size={17} />Cerrar sesión</button></header><section className="technician-content"><p className="eyebrow">DOCUMENTACIÓN DE FLOTA</p><h1>Flota</h1><p className="technician-help">Consultá la flota y descargá el seguro vigente cuando lo necesites.</p><div className="data-card technician-vehicle-table"><div className="technician-vehicle-head"><span>Vehículo</span><span>Año</span><span>Matrícula</span><span>Seguro</span></div>{vehicles.length ? vehicles.map(vehicle => <div className="technician-vehicle-row" key={vehicle.id}><b>{vehicle.brand} {vehicle.model}</b><span>{vehicle.year}</span><strong>{vehicle.plate}</strong><span>{vehicle.insuranceFileName ? <VehicleInsuranceDownload vehicle={vehicle} className="secondary" /> : 'No disponible'}<Attachments scope="vehicle" entityId={vehicle.id} readOnly /></span></div>) : <div className="empty-state">No hay vehículos registrados.</div>}</div></section>{confirm?.logout && <Confirm title="Cerrar sesión" detail={hasPendingAttachments ? 'Tenés fotos o archivos seleccionados que todavía no guardaste. Si cerrás sesión, se descartarán. Los adjuntos ya guardados se conservan.' : '¿Querés cerrar sesión?'} action={logout} destructive={hasPendingAttachments} confirmLabel={hasPendingAttachments ? 'Descartar pendientes y cerrar sesión' : 'Sí, cerrar sesión'} close={() => setConfirm(null)} />}</main>
-  return <main className="technician-page" data-unsaved-attachments={hasPendingAttachments || undefined} aria-busy={attachmentOperationsBusy || undefined}><header className="technician-header"><img src="/logo-pignus.png" alt="Pignus" /><div><b>{user.name}</b><span>{user.email}</span></div>{notificationCenter}<RefreshButton /><button title="Cerrá tu sesión; necesitarás tus credenciales para volver a ingresar." className="logout-button" onClick={() => setConfirm({ logout: true })}><Icon name="logout" size={17} />Cerrar sesión</button></header><section className="technician-content"><p className="eyebrow">MI AGENDA</p><h1>Servicios asignados</h1>{view === 'agenda' && agendaNotice}{view === 'agenda' && agendaCutoff && <p className="locked-info" role="status">La agenda de los días posteriores está bloqueada. Completá los informes pendientes del {agendaCutoff.split('-').reverse().join('/')} para habilitar el siguiente día.</p>}<p className="technician-help">Los pendientes permanecen disponibles hasta que informes su estado.</p>{view === 'history' && <div className="technician-history-search"><label htmlFor="technician-history-query">Buscar en mi historial</label><div><Icon name="search" size={18} /><input id="technician-history-query" type="search" value={historySearch} onChange={event => setHistorySearch(event.target.value)} placeholder="Cliente, código, servicio, fecha o detalle..." autoComplete="off" /></div><small>{services.length} de {completedServices.length} servicio(s)</small></div>}{(view === 'agenda' || services.length) ? (view === 'agenda' ? technicianAgendaGroups(services, today) : [{ id: 'history', services }]).map(group => <React.Fragment key={group.id}>{view === 'agenda' && <header className={`technician-day-heading technician-day-heading--${group.id}`}><h2>{group.title}</h2>{group.date && <p>{prettyDate(group.date)}</p>}</header>}{!group.services.length && <p className="empty-state">No tenés servicios pendientes para {group.id === 'today' ? 'hoy' : 'mañana'}.</p>}{group.services.map(record => { const index = services.indexOf(record); const unlocked = record.vehicleControl || view === 'history' || index === 0 || resolved(services[index - 1]); const done = resolved(record); const earlyVehicleControl = record.vehicleControl && !vehicleControlIsOpen(record, clock); const canComplete = serviceHasStarted(record, clock) && (record.vehicleControl || Boolean(record.startedAt)); const technicianExtras = (!isGranular(permissionSubject) || can('records.financial')) ? technicianVisibleServiceExtras(record) : {}; return <article className={`technician-service ${unlocked ? '' : 'locked'} ${earlyVehicleControl ? 'vehicle-control-early' : ''}`} key={record.id}><div className="technician-service-head"><span>{index + 1}</span><div><b>{record.time ? `${record.time} Hs` : 'Horario a confirmar'}</b><small>{prettyDate(record.date)}</small></div><em className={`work-status ${done ? 'completado' : 'pendiente'}`}>{record.technicalStatus || record.status || 'Pendiente'}</em></div><h2>{serviceTypesLabel(record)}</h2>{journeyLabel(record, history) && <p className="journey-label">{journeyLabel(record, history)} · {journeyReportType(record, history) === 'Avance registrado' ? 'Al terminar, registrá el avance. El servicio continúa en otra jornada.' : 'Última jornada programada.'}</p>}<p className="tech-client">{serviceTitleFormStatus(record).name}{view !== 'history' && record.bringSubscriberForm === true && <> <span className="subscriber-form-reminder">(FALTA FORMULARIO)</span></>}</p>{can('records.contact') && unlocked && !record.vehicleControl && (view === 'history' || !blockingOverdueVehicleControl(services, index, today, weekly)) && <TechnicianServiceMap record={record} />}{view === 'agenda' && <div className="technician-crew-summary"><strong>{record.team || 'Equipo asignado'}</strong><span>{technicianCrewLabel(record, user.id)}</span></div>}{record.subscriberReservation && <p className="technician-reservation-notice"><Icon name="alert" size={16} />Reserva de nuevo abonado: el PIG definitivo todavía no fue vinculado.</p>}<CctvRequirement record={record} />{cameraServices.includes(record) && <ServicePlans record={record} plans={servicePlans} />}<p><b>Detalle:</b> {record.detail || 'Sin observaciones'}</p><ServiceMaterialsSummary materials={record.materials} packingList /><ReschedulingHistory record={record} /><FollowupSummary record={record} /><Attachments key={record.id} entityId={record.id} readOnly={!unlocked} disabled={Boolean(attachmentsPreparing[record.id])} pendingFiles={attachmentDrafts[record.id] || []} onPendingFilesChange={files => updateAttachments(record.id, files)} onPreparingChange={preparing => updatePreparing(record.id, preparing)} />{technicianExtras.paymentMethod && <p><b>Forma de pago:</b> {technicianExtras.paymentMethod}{technicianExtras.amount ? ` · Monto: ${formatCurrencyAmount(technicianExtras.amount)}` : ''}</p>}{technicianExtras.form && <p><b>Formulario:</b> {technicianExtras.form}</p>}{record.vehicleControl ? null : unlocked ? <>{can('records.contact') && <><p><b>{addressChange.isAddressChange(record) ? 'Domicilio actual · retiro:' : 'Dirección:'}</b> {record.address || 'Sin dirección'}</p><AddressChangeFields record={record} readOnly /><p><b>Contacto:</b> {record.phone || 'Sin contacto'}</p></>}{can('customer.history') && !record.subscriberReservation && <button title="Consultá los servicios anteriores y los informes de este cliente." className="secondary technician-customer-history" onClick={() => setCustomerHistoryRecord(record)}><Icon name="history" size={17} />Ver historial del cliente</button>}</> : <p className="locked-info">La dirección y el contacto se habilitarán al informar el estado del servicio anterior.</p>}{unlocked && !done && canWriteRecord(record, permissionSubject) && <>{earlyVehicleControl && <p className="vehicle-control-early-notice"><Icon name="lock" size={16} />Este control se habilita el {vehicleControlWindowLabel(record)}.</p>}{!canComplete && !earlyVehicleControl && <p className="vehicle-control-early-notice"><Icon name="lock" size={16} />{!record.vehicleControl && !record.startedAt ? 'Al llegar al domicilio, presioná Iniciar servicio. Para marcarlo completado primero debés iniciarlo.' : 'Podrás completarlo cuando llegue su horario programado.'}</p>}<div className="technician-actions">{isAdvanceRequestActive(record, clock) && <p role="status">Adelanto pendiente: Administración debe aprobarlo para habilitar las acciones.</p>}{canReport(record, journeyReportType(record, history)) && <button title="Abrí el formulario para informar el avance o la finalización del servicio y sus observaciones." className="primary" disabled={earlyVehicleControl || !canComplete || Boolean(attachmentsPreparing[record.id])} onClick={() => { setDraft({ record, type: journeyReportType(record, history) }) }}><Icon name={earlyVehicleControl || !canComplete ? 'lock' : 'check'} />{record.vehicleControl && earlyVehicleControl ? 'Todavía no disponible' : record.serviceJourney ? (journeyReportType(record, history) === 'Avance registrado' ? 'Registrar avance' : 'Completar servicio') : 'Marcar completado'}</button>}{!record.vehicleControl && <>{canReport(record, 'Reprogramación solicitada') && <button title="Informá el motivo por el que el servicio necesita una nueva fecha; la reprogramación quedará pendiente de gestión." className="secondary" disabled={isAdvanceRequestActive(record, clock) || Boolean(attachmentsPreparing[record.id])} onClick={() => { setDraft({ record, type: 'Reprogramación solicitada' }) }}>Solicitar reprogramación</button>}{canReport(record, 'Cancelado') && <button title="Informá la cancelación del servicio e indicá el motivo." className="secondary" disabled={isAdvanceRequestActive(record, clock) || Boolean(attachmentsPreparing[record.id])} onClick={() => { setDraft({ record, type: 'Cancelado' }) }}>Informar cancelación</button>}</>}</div></>}{done && record.technicalReportedAt && <small className="reported-at">Informado: {prettyReportDateTime(record.technicalReportedAt)}</small>}</article> })}</React.Fragment>) : <div className="empty-state">{view === 'history' && historySearch.trim() ? 'No hay servicios que coincidan con la búsqueda.' : view === 'history' ? 'Todavía no informaste servicios.' : 'No tenés servicios pendientes para hoy ni para mañana.'}</div>}</section>
+  return <main className="technician-page" data-unsaved-attachments={hasPendingAttachments || undefined} aria-busy={attachmentOperationsBusy || undefined}><header className="technician-header"><img src="/logo-pignus.png" alt="Pignus" /><div><b>{user.name}</b><span>{user.email}</span></div>{notificationCenter}<RefreshButton /><button title="Cerrá tu sesión; necesitarás tus credenciales para volver a ingresar." className="logout-button" onClick={() => setConfirm({ logout: true })}><Icon name="logout" size={17} />Cerrar sesión</button></header><section className="technician-content"><p className="eyebrow technician-agenda-label">MI AGENDA</p><h1>Servicios asignados</h1>{view === 'agenda' && agendaNotice}
+    {blocking && <div className="vehicle-control-blocker-banner" role="alert"><b>Control vehicular vencido</b><span>Completá el control de {vehicleLabel(blocking.vehicle || blocking)} antes de continuar.</span></div>}
+    {view === 'agenda' && agendaCutoff && <p className="locked-info" role="status">Completá los pendientes del {agendaCutoff.split('-').reverse().join('/')} para habilitar el día siguiente.</p>}<p className={view === 'agenda' ? 'technician-help technician-agenda-help' : 'technician-help'}>Los pendientes permanecen disponibles hasta que informes su estado.</p>{view === 'history' && <div className="technician-history-search"><label htmlFor="technician-history-query">Buscar en mi historial</label><div><Icon name="search" size={18} /><input id="technician-history-query" type="search" value={historySearch} onChange={event => setHistorySearch(event.target.value)} placeholder="Cliente, código, servicio, fecha o detalle..." autoComplete="off" /></div><small>{services.length} de {completedServices.length} servicio(s)</small></div>}{(view === 'agenda' || services.length) ? (view === 'agenda' ? technicianAgendaGroups(services, today) : [{ id: 'history', services }]).map(group => <React.Fragment key={group.id}>{view === 'agenda' && <header className={`technician-day-heading technician-day-heading--${group.id}`}><h2>{group.title}</h2>{group.date && <p>{prettyDate(group.date)}</p>}</header>}{!group.services.length && <p className="empty-state">No tenés servicios pendientes para {group.id === 'today' ? 'hoy' : 'mañana'}.</p>}{group.services.map(renderService)}</React.Fragment>) : <div className="empty-state">{view === 'history' && historySearch.trim() ? 'No hay servicios que coincidan con la búsqueda.' : view === 'history' ? 'Todavía no informaste servicios.' : 'No tenés servicios pendientes para hoy ni para mañana.'}</div>}</section>
     {zonesSaved && <div className="confirmed-save-status" role="status"><p>Zonas guardadas en la ficha del abonado.</p></div>}
     {zonesRecordId && <AccountAlarmZones key={zonesRecordId} recordId={zonesRecordId}
       onClose={() => setZonesRecordId(null)} onSaved={() => setZonesSaved(true)} />}
