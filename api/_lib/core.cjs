@@ -179,7 +179,10 @@ function visibleTechnicianStateForUser(state, user) {
       service.bringSubscriberForm = true
     }
     delete service.customerCctvRequirementDetail
-    if (customerCctvRequirement === 'Otro' && customer.cctvRequirementDetail) service.customerCctvRequirementDetail = customer.cctvRequirementDetail
+    if (customerCctvRequirement === 'Otro' && customer.cctvRequirementDetail &&
+        !service.contactPendingStart && (managementProfile || !require('./technician-agenda-gate.cjs').awaitingStart(record))) {
+      service.customerCctvRequirementDetail = customer.cctvRequirementDetail
+    }
     return managementProfile ? technicianVisit(service) : service
   }), sessionUser }
 }

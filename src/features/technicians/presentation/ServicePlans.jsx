@@ -12,7 +12,7 @@ export function isCameraService(record) {
 }
 
 export function useServicePlans(records, userId) {
-  const key = JSON.stringify(records.map(record => [String(record.id), record.customerId, record.clientAccount, userId]))
+  const key = JSON.stringify(records.map(record => [String(record.id), record.customerId, record.clientAccount, userId, record.startedAt]))
   const [result, setResult] = useState(null)
   const [retry, setRetry] = useState(0)
   useEffect(() => {
@@ -52,19 +52,20 @@ export function useServicePlans(records, userId) {
   }
 }
 
-export default function ServicePlans({ record, plans }) {
+export default function ServicePlans({ record, plans, pending = false }) {
   const [open, setOpen] = useState(false)
   const summary = plans.summary(record.id)
   if (plans.failed) return <div className="tech-plans">No se pudo consultar CCTV.
     <button title="Volvé a consultar las cámaras y los planos del objetivo." type="button" className="secondary" onClick={plans.refresh}>Reintentar</button>
   </div>
   if (!summary) return null
+  const restricted = pending || summary.contactPendingStart
   return <div className="tech-plans">
     <span><Icon name="cctv" size={18} />Cámaras instaladas <strong>{summary.cameraCount ?? 'Sin informar'}</strong></span>
-    {summary.planCount > 0 ? <button title="Abrí los planos vigentes de este objetivo sin salir del servicio." type="button" className="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    {restricted && summary.planCount > 0 ? <small>Planos disponibles al iniciar el servicio.</small> : summary.planCount > 0 ? <button title="Abrí los planos vigentes de este objetivo sin salir del servicio." type="button" className="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Icon name="eye" size={17} />Ver planos ({summary.planCount})
     </button> : <small>Sin planos disponibles</small>}
-    {open && <Suspense fallback={<small role="status">Abriendo planos…</small>}>
+    {open && !restricted && <Suspense fallback={<small role="status">Abriendo planos…</small>}>
       <ServicePlanViewer key={summary.customerId} summary={summary} client={record.client} onClose={() => setOpen(false)} />
     </Suspense>}
   </div>

@@ -4,6 +4,7 @@ const crypto = require('node:crypto')
 const d = require('./tickets.cjs')
 const policy = require('./permission-catalog.cjs')
 const read = require('./granular-read-policy.cjs')
+const privacy = require('./technician-contact.cjs')
 const { validateAttachments } = require('./tickets-attachments.cjs')
 const { MAIL_SCHEMA, sqlParameters } = require('./ticket-mail-store.cjs')
 const sla = require('./ticket-sla.cjs')
@@ -97,7 +98,7 @@ function pendingFormReply(ticket) {
 const confirmFormBeforeReply = 'Confirmá el correo de la respuesta del formulario antes de responder.'
 // Project after presentation so ticket titles and contact restrictions still
 // follow the reader's permissions. The detail endpoint keeps the full record.
-function inboxRow(ticket) {
+function inboxRow(ticket, personal) {
   const { id, number, displayNumber, version, title, origin, createdAt, updatedAt, priority,
     status, closureReason, assigneeId, assigneeName, customerName, requesterName, slaSummary } = ticket
   const schedule = ticket.serviceSchedule
@@ -105,6 +106,7 @@ function inboxRow(ticket) {
     id, number, displayNumber, version, title, origin, createdAt, updatedAt, priority,
     status, closureReason, assigneeId, assigneeName, customerName: customerName || ticket.customer?.name || '',
     requesterName, slaSummary,
+    ...(personal && { customerId: ticket.customerId, clientAccount: ticket.customerSnapshot?.account, contactPendingStart: ticket.contactPendingStart }),
     ...(origin === 'technical' && { description: ticket.description, createdByName: ticket.createdByName }),
     ...(schedule && { serviceSchedule: [schedule].flat().map(service => ({ status: service.status })) })
   }
@@ -319,6 +321,9 @@ function createTicketStore({ sql, db }) {
     return { available: true, signatureEnabled: channel.signature?.enabled === true }
   }
   async function detailed(q, item, user, state = {}, config) {
+    if (read.pendingContactFilter(user, state).ticket(item)) {
+      return d.present(item, user, [], [], true, config || (await settings(q)).config, true)
+    }
     const [numbers, conversation] = await Promise.all([
       q('SELECT number FROM pignus_ticket_aliases WHERE ticket_id=? ORDER BY number',[item.id]),
       entries(q,item.id)
@@ -326,12 +331,14 @@ function createTicketStore({ sql, db }) {
     const aliases = numbers.map(row=>row.number)
     if (policy.can(user, 'service.documents.read')) conversation.push(...require('./service-observation-history.cjs').ticketServiceObservations(item, state.history, record => read.serviceReadable(record, user, state)))
     conversation.sort((a,b) => String(a.at).localeCompare(String(b.at)) || String(a.id).localeCompare(String(b.id)))
-    return { ...d.present(item,user,conversation,aliases,true,config || (await settings(q)).config,read.pendingContactFilter(user,state)(item.customerSnapshot || item)), registrationForm: policy.can(user,'planning.commercial') && policy.can(user,'records.contact') ? item.registrationForm || registration.detectRegistrationForm(item.title,item.description) : undefined, suggestedServiceId: registration.detectRegistrationForm(item.title,item.description) ? registration.installationSuggestion(state) : serviceSuggestions.suggestedServiceId(item, config || (await settings(q)).config, state) }
+    const presented = d.present(item,user,conversation,aliases,true,config || (await settings(q)).config)
+    return { ...presented, registrationForm: policy.can(user,'planning.commercial') && policy.can(user,'records.contact') ? item.registrationForm || registration.detectRegistrationForm(item.title,item.description) : undefined, suggestedServiceId: registration.detectRegistrationForm(item.title,item.description) ? registration.installationSuggestion(state) : serviceSuggestions.suggestedServiceId(item, config || (await settings(q)).config, state) }
   }
   async function customerLock(q, customerId) { if (pg && customerId) await q('SELECT pg_advisory_xact_lock(hashtext(?))',[`ticket-customer:${customerId}`]) }
   async function duplicates(q, customerId, user, state, config, locked=false) {
     const items = (await q(`SELECT data FROM pignus_tickets WHERE customer_id=? AND status IN ('Nuevo','En gestión','En espera') ORDER BY id${pg&&locked?' FOR UPDATE':''}`,[String(customerId)])).map(parse)
-    return { candidates:items.map(t=>d.duplicatePreview(t)),duplicateToken:d.duplicatesToken(customerId,items) }
+    const blocked = read.pendingContactFilter(user, state)
+    return { candidates:items.map(t => blocked.ticket(t) ? privacy.ticket(d.duplicatePreview(t)) : d.duplicatePreview(t)),duplicateToken:d.duplicatesToken(customerId,items) }
   }
   function ticketOptions(config, state) {
     const { areas, categories, events } = config
@@ -371,9 +378,23 @@ function createTicketStore({ sql, db }) {
         if(!d.can(user,'linkService')||!policy.can(user,'planning.commercial')||!policy.can(user,'records.contact'))d.fail('No tenés permiso para aplicar formularios.',403)
         return formServiceChoices(state, user, params)
       }
-      if(mode==='services'){if(!d.can(user,'linkService'))d.fail('No tenés permiso para vincular servicios.',403);return {items:(state.history||[]).filter(r=>read.serviceReadable(r,user,state)&&(!params.customerId||String(read.customerForRecord(r,state)?.customerId||r.customerId)===String(params.customerId))).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,100).map(r=>({id:String(r.id),date:r.date,label:`${r.date||''} · ${r.client||r.clientAccount||''} · ${r.service||r.serviceType||r.detail||'Servicio'}`}))}}
+      if (mode === 'services') {
+        if (!d.can(user,'linkService')) d.fail('No tenés permiso para vincular servicios.',403)
+        const blocked = read.pendingContactFilter(user, state)
+        return { items: (state.history || []).filter(r => read.serviceReadable(r, user, state) &&
+          (!params.customerId || String(read.customerForRecord(r,state)?.customerId || r.customerId) === String(params.customerId)))
+          .sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0,100).map(r => ({
+            id: String(r.id), date: r.date,
+            label: `${r.date || ''} · ${r.client || r.clientAccount || ''} · ${r.service || r.serviceType || (!blocked(r) && r.detail) || 'Servicio'}`
+          })) }
+      }
       if(mode==='duplicates') { const customer=d.duplicateCustomer(params,user,state,{allowNoCustomer:true});const customerId=String(customer?.customerId||customer?.id||''); return customerId?{...await duplicates(execute,customerId,user,state,config),customerId}:{customerId:'',candidates:[],duplicateToken:''} }
-      if(mode==='duplicateDetail') { const item=await ticket(execute,params.id);d.assertDuplicate(item,params,user,state);return {ticket:d.duplicatePreview(item,await entries(execute,item.id))} }
+      if(mode==='duplicateDetail') {
+        const item=await ticket(execute,params.id)
+        d.assertDuplicate(item,params,user,state)
+        if (read.pendingContactFilter(user,state).ticket(item)) return {ticket:privacy.ticket(d.duplicatePreview(item))}
+        return {ticket:d.duplicatePreview(item,await entries(execute,item.id))}
+      }
       if (mode === 'detail') {
         let item = await ticket(execute, params.id)
         if (!item) {
@@ -383,7 +404,7 @@ function createTicketStore({ sql, db }) {
         item = await principal(execute, item)
         d.assertVisible(item, user, state, config)
         const detail = await detailed(execute, item, user, state, config)
-        if (d.can(user, 'reply') && d.OPEN_STATUSES.includes(item.status)) {
+        if (!detail.contactPendingStart && d.can(user, 'reply') && d.OPEN_STATUSES.includes(item.status)) {
           detail.replyMail = await replyAvailability(item, detail)
         }
         return { ticket: detail, ...(params.includeListOptions === '1' && { listOptions: ticketOptions(config, state) }) }
@@ -426,9 +447,25 @@ function createTicketStore({ sql, db }) {
       }
       if(params.scope==='assigned'){where.push('assignee_id=?');args.push(String(user.id))}
       if(params.scope==='unassigned')where.push("assignee_id=''")
+      const hideContact = read.pendingContactFilter(user, state)
       const needle=d.normalized(params.search).replace(/^ticket#/,'')
       if(needle){where.push(pg?'strpos(search_text,?)>0':'instr(search_text,?)>0');args.push(needle)}
       const clause=()=>where.length?' WHERE '+where.join(' AND '):''
+      // search_text también incluye el asunto y la descripción. Excluir los
+      // aciertos privados antes de calcular totales y paginar.
+      if (needle && hideContact.active) {
+        const matches = await execute(`SELECT id,number,customer_id,${field('customerSnapshot')} AS customer,
+          ${field('serviceIds')} AS services FROM pignus_tickets${clause()}`, args)
+        const hidden = matches.filter(row => {
+          const customer = JSON.parse(row.customer || 'null')
+          const item = { id: row.id, customerId: row.customer_id, customerSnapshot: customer, serviceIds: JSON.parse(row.services || '[]') }
+          return hideContact.ticket(item) && !d.normalized([row.number, customer?.account, customer?.name].join(' ')).includes(needle)
+        })
+        if (hidden.length) {
+          where.push(pg ? 'id NOT IN (SELECT jsonb_array_elements_text(?::jsonb))' : 'id NOT IN (SELECT value FROM json_each(?))')
+          args.push(JSON.stringify(hidden.map(row => row.id)))
+        }
+      }
       const counts=Object.fromEntries(d.STATUSES.map(status=>[status,0]))
       if(mode==='notifications'){
         if(!policy.can(user,'notifications.tickets'))return {notifications:[]}
@@ -440,7 +477,14 @@ function createTicketStore({ sql, db }) {
         where.push("status IN ('Nuevo','En gestión','En espera')")
         const items=(await execute('SELECT data FROM pignus_tickets'+clause()+' ORDER BY CASE '+field('priority')+" WHEN 'Crítica' THEN 0 WHEN 'Alta' THEN 1 WHEN 'Media' THEN 2 ELSE 3 END,updated_at DESC LIMIT 50",args)).map(parse)
         const noticed=new Set(notices.map(n=>n.target.ticketId))
-        return {notifications:[...communications.groupNotifications(notices),...items.filter(t=>!noticed.has(t.id)).map(t=>({id:'ticket:'+t.id,title:communications.notificationTitle(t,(t.priority==='Crítica'?'Crítico · ':'')+t.status,state,policy.can(user,'records.contact')),detail:registration.registrationFormTitle(t,policy.can(user,'records.contact'))+' · '+(t.assigneeName||'Sin asignar'),tone:t.priority==='Crítica'?'danger':'warning',target:{type:'ticket',ticketId:t.id}}))]}
+        const notifications = [...communications.groupNotifications(notices),...items.filter(t=>!noticed.has(t.id)).map(t=>({id:'ticket:'+t.id,title:communications.notificationTitle(t,(t.priority==='Crítica'?'Crítico · ':'')+t.status,state,policy.can(user,'records.contact')),detail:registration.registrationFormTitle(t,policy.can(user,'records.contact'))+' · '+(t.assigneeName||'Sin asignar'),tone:t.priority==='Crítica'?'danger':'warning',target:{type:'ticket',ticketId:t.id}}))]
+        if (!d.personalScope(user)) return { notifications }
+        const byId = new Map([...principals.values(), ...items].filter(Boolean).map(item => [String(item.id), item]))
+        return { notifications: notifications.map(notice => {
+          const item = byId.get(String(notice.target.ticketId))
+          if (!item || hideContact.ticket(item)) return privacy.notice(notice, item?.number)
+          return { ...notice, customerId: item.customerId, clientAccount: item.customerSnapshot?.account }
+        }) }
       }
       const countQuery = 'SELECT status,COUNT(*) AS count FROM pignus_tickets'+clause()+' GROUP BY status'
       const countArgs = [...args]
@@ -466,9 +510,8 @@ function createTicketStore({ sql, db }) {
       for (const row of totals) counts[row.status] = Number(row.count)
       const total = groupedStatuses ? groupedStatuses.reduce((sum, status) => sum + (counts[status] || 0), 0) : params.status ? (counts[params.status] || 0) : Object.values(counts).reduce((sum, count) => sum + count, 0)
       const items = rows.map(parse)
-      const hideContact = read.pendingContactFilter(user, state)
-      const presented = items.map(t => d.present(t,user,[],[],false,config,hideContact(t.customerSnapshot || t)))
-      const result = { items: mode === 'list' && params.compact === '1' ? presented.map(inboxRow) : presented, total, page, pageSize, counts }
+      const presented = items.map(t => d.present(t,user,[],[],false,config,hideContact.ticket(t)))
+      const result = { items: mode === 'list' && params.compact === '1' ? presented.map(item => inboxRow(item, d.personalScope(user))) : presented, total, page, pageSize, counts }
       if (mode === 'list' && params.includeListOptions === '1') {
         result.listOptions = ticketOptions(config, state)
       }
@@ -713,6 +756,7 @@ function createTicketStore({ sql, db }) {
     // Technicians always require the personal visibility rules.
     if (typeof state === 'function') state = !d.personalScope(user) && d.can(user,'scope.all') ? {} : await state()
     d.assertVisible(item,user,state,config)
+    if (read.pendingContactFilter(user,state).ticket(item)) d.fail(privacy.pendingLabel, 403)
     // Return the requested file only, never the other base64 attachments.
     const files=pg
       ? "jsonb_array_elements(CASE WHEN jsonb_typeof(e.data::jsonb->'attachments')='array' THEN e.data::jsonb->'attachments' ELSE '[]'::jsonb END) f"

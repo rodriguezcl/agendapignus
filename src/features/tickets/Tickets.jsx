@@ -1,4 +1,6 @@
 import { conversationItems } from './ticket-conversation.mjs'
+import { useContactScope, useVisibleCustomers, useVisibleTicket } from '../technicians/presentation/ContactScope.jsx'
+import privacy from '../../../api/_lib/technician-contact.cjs'
 import AlphabeticalSelect from '../../presentation/components/forms/AlphabeticalSelect.jsx'
 import { ticketAuthorColors } from './ticket-author-colors.mjs'
 import RegistrationFormPanel from './RegistrationFormPanel.jsx'
@@ -75,11 +77,13 @@ function CategoryFields({ config, value, onChange, disabled, includePriority = f
   </>
 }
 
-export function DuplicateTicketContent({ ticket, config = {} }) {
+export function DuplicateTicketContent({ ticket: source, config = {} }) {
+  const ticket = useVisibleTicket(source)
   const messages = (ticket.messages || []).filter(message => message.visibility !== 'internal')
   return <div className="tickets-detail"><header><div className="tickets-actions"><span className={`tickets-priority tickets-priority--${ticket.priority?.toLowerCase()}`}>{ticket.priority}</span><span className="tickets-status">{ticketStatusLabel(ticket)}</span></div><h3>{ticket.title}</h3></header>
     <dl className="tickets-facts"><div><dt>Responsable</dt><dd>{ticket.assigneeName || 'Sin asignar'}</dd></div><div><dt>Creado</dt><dd>{ticketDate(ticket.createdAt)}</dd></div>{ticket.categoryId && <div><dt>Categoría</dt><dd>{config.categories?.find(item => item.id === ticket.categoryId)?.name || ticket.categoryId}</dd></div>}{ticket.eventType && <div><dt>Evento</dt><dd>{config.events?.find(item => item.id === ticket.eventType)?.name || ticket.eventType}</dd></div>}{ticket.zone && <div><dt>Zona</dt><dd>{ticket.zone}</dd></div>}</dl>
-    {ticket.description && <p className="tickets-text">{ticket.description}</p>}
+    {ticket.contactPendingStart ? <p role="status">Iniciá el servicio para consultar el motivo y los mensajes.</p>
+      : ticket.description && <p className="tickets-text">{ticket.description}</p>}
     <section aria-label="Información pública del caso"><h3>Información y respuestas del caso</h3><ol className="tickets-timeline">{messages.map((message, index) => <li className="tickets-timeline-message tickets-author-colored" style={ticketAuthorColors(messages)[index]} key={message.id || index}><div className="tickets-timeline-heading"><strong>{message.byName || message.authorName || 'Solicitante'}</strong><time>{ticketDate(message.at || message.createdAt)}</time></div><p className="tickets-text">{message.body || message.text}</p></li>)}</ol>{!messages.length && <p className="tickets-muted">Todavía no hay aportes adicionales.</p>}</section>
   </div>
 }
@@ -102,8 +106,12 @@ export function NewTicket({ metadata, initial, fixedCustomer, onClose, onSaved }
   const { can } = usePermissions()
   const [draft, setDraft] = useState(() => ({ scope: 'customer', origin: initial?.serviceId ? 'technical' : 'phone', description: initial?.description || '', categoryId: initial?.categoryId || '', subcategoryId: '', customerId: fixedCustomer ? valueOf(fixedCustomer) : initial?.customerId || '', eventType: '', zone: '', occurredAt: ticketLocalDateTime(), requesterName: '', requesterEmail: '', serviceId: initial?.serviceId || '' }))
   const initialDraft = useRef(draft)
-  const [customer, setCustomer] = useState(fixedCustomer || initial?.customer || null), [search, setSearch] = useState(''), [customers, setCustomers] = useState([]), [searching, setSearching] = useState(false)
-  const [duplicates, setDuplicates] = useState([]), [duplicateToken, setDuplicateToken] = useState(''), [checking, setChecking] = useState(false), [duplicateError, setDuplicateError] = useState('')
+  const blocked = useContactScope()
+  const [selection, setCustomer] = useState(fixedCustomer || initial?.customer || null), [search, setSearch] = useState(''), [results, setCustomers] = useState([]), [searching, setSearching] = useState(false)
+  const customer = useMemo(() => blocked(selection) ? privacy.account(selection) : selection, [blocked, selection])
+  const customers = useVisibleCustomers(results)
+  const [candidates, setDuplicates] = useState([]), [duplicateToken, setDuplicateToken] = useState(''), [checking, setChecking] = useState(false), [duplicateError, setDuplicateError] = useState('')
+  const duplicates = useMemo(() => candidates.map(item => blocked.ticket(item) ? privacy.ticket(item) : item), [candidates, blocked])
   const [checkedAccount, setCheckedAccount] = useState(''), [reviewing, setReviewing] = useState(null), [duplicateRetry, setDuplicateRetry] = useState(0)
   const [decision, setDecision] = useState(''), [files, setFiles] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const command = useRef(null), lock = useRef(false), query = useDebounced(search), rule = ticketRule(metadata.config, draft.categoryId, draft.subcategoryId)
@@ -209,7 +217,8 @@ export function TicketResolutionFields({ ticket, value, onChange, disabled = fal
 
 function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBudget }) {
   const { can } = usePermissions()
-  const [ticket, setTicket] = useState(null), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [source, setTicket] = useState(null), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const ticket = useVisibleTicket(source)
   const [mode, setMode] = useState('comment'), [note, setNote] = useState(''), [visibility, setVisibility] = useState(can('tickets.internal') ? 'internal' : 'public'), [files, setFiles] = useState([])
   const [resolutionMethod, setResolutionMethod] = useState('')
   const [assignee, setAssignee] = useState(''), [area, setArea] = useState(''), [reviewAt, setReviewAt] = useState(''), [classification, setClassification] = useState({}), [mergeSearch, setMergeSearch] = useState(''), [targets, setTargets] = useState([]), [target, setTarget] = useState(null), [mergeConfirmed, setMergeConfirmed] = useState(false)
@@ -307,7 +316,8 @@ function TicketDetail({ id, onClose, onChanged, onCoordinateService, onRequestBu
     <TicketSlaSummary summary={ticket.slaSummary} />
     <TicketServiceSchedule ticket={ticket} />
     {ticket.status === 'Resuelto' && TICKET_RESOLUTION_METHODS[ticket.resolutionMethod] && <p className="tickets-feedback"><b>Medio de resolución:</b> {TICKET_RESOLUTION_METHODS[ticket.resolutionMethod]}</p>}
-    {ticket.description && !ticket.messages?.length && <p className="tickets-text">{ticket.description}</p>}
+    {ticket.contactPendingStart ? <p role="status">Iniciá el servicio para consultar los datos de contacto, los mensajes y los adjuntos.</p>
+      : ticket.description && !ticket.messages?.length && <p className="tickets-text">{ticket.description}</p>}
     {Boolean(ticket.aliases?.length) && <p className="tickets-muted">Referencias conservadas: {ticket.aliases.map(item => typeof item === 'object' ? ticketNumber(item) : String(item).startsWith('Ticket#') ? item : `Ticket#${item}`).join(', ')}</p>}
     {Boolean(ticket.serviceIds?.length) && <p className="tickets-muted">{ticket.serviceIds.length} servicio{ticket.serviceIds.length === 1 ? '' : 's'} vinculado{ticket.serviceIds.length === 1 ? '' : 's'}</p>}
     {(!ticket.registrationForm || ticket.registrationForm.confirmedAt) && onCoordinateService && can('tickets.linkService') && can('planning.create') && can('weekly.view') && !merged && ticket.status !== 'Resuelto' && <button title="Abrí la agenda semanal para coordinar una visita relacionada con este caso." type="button" className="secondary" disabled={busy} onClick={() => guard.requestClose(() => onCoordinateService(ticket))}>Coordinar servicio en la agenda</button>}
@@ -362,10 +372,14 @@ export default function Tickets({ openRequest, onOpenRequestHandled, onChanged, 
   const [pagination, setPagination] = useState({ key: filterKey, page: 1 })
   const page = pagination.key === filterKey ? pagination.page : 1
   const setPage = update => setPagination({ key: filterKey, page: typeof update === 'function' ? update(page) : update })
-  const { data, listOptions, loading, refreshing, pending, accessDenied, error: listError, refresh, apply } = useTicketList({
+  const blocked = useContactScope()
+  const { data: inbox, listOptions, loading, refreshing, pending, accessDenied, error: listError, refresh, apply } = useTicketList({
     accessKey, enabled: enabled && !deferInbox, paused: creating || Boolean(selected),
     params: { status, search: query, priority, origin, assigneeId: assignee, page, pageSize: 20 }
   })
+  const data = useMemo(() => blocked.active ? {
+    ...inbox, items: inbox.items.map(item => blocked.ticket(item) ? privacy.ticket(item) : item)
+  } : inbox, [inbox, blocked])
   const metadata = !accessDenied && (listOptions || (fallbackMetadata?.accessKey === accessKey ? fallbackMetadata.value : null))
   const error = (!metadata && metadataError) || (data.items.length ? '' : listError)
   // A failed list can still leave the form available. Older API versions also

@@ -10,6 +10,7 @@ import { cctvRepository, createCctvCommandSession, cctvAttachmentUrl, encodeCctv
 import schema from '../../../../shared/cctv-schema.cjs'
 import PlanUploads from './PlanUploads.jsx'
 import CctvAccountTickets from './CctvAccountTickets.jsx'
+import { useContactScope, useVisibleCustomers } from '../../technicians/presentation/ContactScope.jsx'
 import './cctv.css'
 
 const LazyEquipmentEditor = React.lazy(() => import('./EquipmentEditor.jsx'))
@@ -130,7 +131,8 @@ export default function CctvServices({ initialCustomerId = '', allowBack = true,
     }).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false; controller.abort() }
   }, [canView, selected, reload, repository])
-  const visible = filterCctvCustomers(customers, search, onlyPending)
+  const visibleCustomers = useVisibleCustomers(customers)
+  const visible = filterCctvCustomers(visibleCustomers, search, onlyPending)
   if (!canView) return <section className="cctv-services"><p>No tenés permiso para consultar los servicios de CCTV.</p></section>
   return <section className={`cctv-services${embedded ? ' cctv-embedded' : ''}`} aria-label="Servicios de CCTV">
     {!embedded && <div className="module-intro"><ModuleIntroduction><h1>Servicios de CCTV</h1><p>Información, mantenimiento y mejoras de las cuentas con servicio de CCTV.</p></ModuleIntroduction></div>}
@@ -202,6 +204,8 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
     } finally { busyRef.current = false; if (alive.current) setBusy(false) }
   }
   const dossier = data?.dossier || {}, customer = data?.customer || {}
+  const blocked = useContactScope()
+  const pendingStart = customer.contactPendingStart || blocked(customer)
   const canEdit = can('cctv.edit') && data?.capabilities?.edit !== false
   const canEditContact = canEdit && can('records.contact') && data?.capabilities?.editContact === true
   const canDownload = can('cctv.download') && data?.capabilities?.download !== false
@@ -304,7 +308,12 @@ export function CctvCustomerDetail({ customerId, repository = cctvRepository, pe
     <div className="cctv-detail-toolbar"><div className="cctv-inline-actions">{onBack && <button title="Volvé al listado de cuentas con servicio de CCTV." type="button" className="secondary" disabled={disabled} onClick={onBack}>← Volver a cuentas</button>}{onClose && <button title="Cerrá la ficha de esta cuenta de CCTV." type="button" className="secondary" disabled={disabled} onClick={onClose}><Icon name="close" />Cerrar</button>}</div>{data && <span className="cctv-muted">Última actualización: {cctvTimestamp(dossier.updatedAt)}</span>}</div>
     {loading && <p role="status">Cargando ficha de CCTV…</p>}
     {loadError && <div className="cctv-alert" role="alert">{loadError}<button title="Reintentá la carga de la ficha de CCTV." type="button" className="secondary" disabled={disabled} onClick={() => load(Boolean(data))}>Reintentar</button></div>}
-    {data && <>
+    {data && pendingStart && <section className="cctv-general">
+      <h2>{customerTitle(customer)}</h2>
+      <p>Cámaras instaladas · {dossier.cameraCount ?? 'Sin informar'}</p>
+      <p role="status">Iniciá el servicio para consultar los datos de contacto, las novedades y los planos.</p>
+    </section>}
+    {data && !pendingStart && <>
       <header className="cctv-customer-heading"><div><p className="eyebrow">{customer.account || 'CUENTA CCTV'}</p><h2>{customer.name || 'Ficha de CCTV'}</h2><p>{customer.address || 'Sin dirección registrada'}</p></div><span className={`cctv-badge${pending ? ' cctv-badge-pending' : ''}`}>{pending} mejora(s) pendiente(s)</span></header>
       {!canEdit && <p className="cctv-readonly"><Icon name="lock" size={15} />Ficha de consulta</p>}
       {error && <div className="cctv-alert" role="alert"><p>{error}</p>{conflict && <button title="Consultá la versión más reciente de esta ficha." type="button" className="secondary" disabled={disabled} onClick={() => load(true)}>Actualizar ficha conservando borrador</button>}</div>}

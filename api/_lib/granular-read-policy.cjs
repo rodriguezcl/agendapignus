@@ -79,13 +79,13 @@ function customerReadable(customer, user, state) {
   return Boolean(customer && matchesScope(permissions.readScope(user, 'customers'), customer, user, state, 'customers'))
 }
 
-const visitFields = new Set([...CONTACT_FIELDS, 'street', 'locationOverride', 'Calle', 'Teléfono', 'Celular', 'Dirección', 'lon', 'mapUrl', 'customerAddress', 'customerPhone', 'clientAddress', 'clientPhone'])
+const visitFields = new Set([...CONTACT_FIELDS, 'street', 'locationOverride', 'Calle', 'Teléfono', 'Celular', 'Dirección', 'lon', 'mapUrl', 'customerAddress', 'customerPhone', 'clientAddress', 'clientPhone', 'customerCctvRequirementDetail', 'cctvRequirementDetail'])
 function technicianVisit(record, hideContact = false) {
   return hideContact || require('./technician-agenda-gate.cjs').awaitingStart(record) ? omitFields(record, visitFields) : record
 }
 
 function pendingContactFilter(user, state) {
-  if (permissions.roleCode(user) !== 'technician') return () => false
+  if (permissions.roleCode(user) !== 'technician') return require('./technician-agenda-gate.cjs').noPendingContacts
   return require('./technician-agenda-gate.cjs').pendingContacts(state.history || [], user, record => customerForRecord(record, state))
 }
 

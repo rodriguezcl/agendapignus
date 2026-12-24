@@ -34,15 +34,25 @@ function contactKeys(record, lookup) {
 
 function pendingContacts(records, user, lookup) {
   const pending = new Set(), started = new Set()
+  const tickets = new Set(), services = new Set()
   for (const record of records) {
     if (record.vehicleControl || record.awaitingConfirmation || resolved(record) ||
         !record.technicianIds?.some(id => String(id) === String(user.id))) continue
     const keys = record.startedAt ? started : pending
+    if (!record.startedAt) {
+      if (record.sourceTicketId) tickets.add(String(record.sourceTicketId))
+      if (record.id) services.add(String(record.id))
+    }
     for (const key of contactKeys(record, lookup)) keys.add(key)
   }
   // Una jornada futura no debe bloquear al equipo que ya salió hacia el objetivo.
   for (const key of started) pending.delete(key)
-  return record => Boolean(record && pending.size && contactKeys(record, lookup).some(key => pending.has(key)))
+  const blocked = record => Boolean(record && pending.size && contactKeys(record, lookup).some(key => pending.has(key)))
+  blocked.ticket = ticket => Boolean(ticket && (blocked(ticket) || blocked(ticket.customerSnapshot) ||
+    tickets.has(String(ticket.id)) || (Array.isArray(ticket.serviceIds) && ticket.serviceIds.some(id => services.has(String(id))))))
+  blocked.active = pending.size > 0 || services.size > 0 || tickets.size > 0
+  return blocked
 }
 
-module.exports = { cutoff, visible, resolved, awaitingStart, pendingContacts }
+const noPendingContacts = pendingContacts([], {})
+module.exports = { cutoff, visible, resolved, awaitingStart, pendingContacts, noPendingContacts }

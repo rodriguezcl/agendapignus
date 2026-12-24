@@ -126,6 +126,7 @@ function createCctvStore({ sql, db }) {
   }
   async function servicePlans(user, state, ids, includePlans) {
     const matches = access().assignedCctvCustomers(user, state, ids)
+    const blocked = pendingContactFilter(user, state)
     const customers = [...new Set(matches.values())]
     if (!customers.length) return { services: [] }
     const { download } = access().cctvCapabilities(user)
@@ -139,6 +140,7 @@ function createCctvStore({ sql, db }) {
       const current = planSeries(JSON.parse(row.plans || '[]')).map(series => series.at(-1))
         .filter(plan => (download && plan.file?.id) || plan.drawing?.elements?.length)
       const summary = { cameraCount, planCount: current.length }
+      if (blocked({ customerId: row.customer_id })) return [row.customer_id, { ...summary, contactPendingStart: true }]
       if (includePlans) summary.plans = current.map(({ id, title, notes, version, file, drawing }) => ({
         id, title, notes, version, ...(download && file && { file }), ...(drawing?.elements?.length && { drawing })
       }))
@@ -152,7 +154,15 @@ function createCctvStore({ sql, db }) {
     const customer = access().assertCctvAccess(user, state, customerId)
     await ensure()
     const dossier = parse((await query('SELECT data FROM pignus_cctv_dossiers WHERE customer_id=?', [String(customer.customerId)]))[0]) || model.emptyDossier(customer.customerId)
-    return { customer: access().presentCctvCustomer(customer, user, pendingContactFilter(user, state)(customer)), dossier, capabilities: access().cctvCapabilities(user) }
+    const blocked = pendingContactFilter(user, state)(customer)
+    if (blocked) {
+      return {
+        customer: access().presentCctvCustomer(customer, user, true),
+        dossier: { customerId: customer.customerId, cameraCount: dossier.cameraCount ?? inventoryCameraCount(dossier.equipment || []) },
+        capabilities: { ...access().cctvCapabilities(user), download: false }
+      }
+    }
+    return { customer: access().presentCctvCustomer(customer, user), dossier, capabilities: access().cctvCapabilities(user) }
   }
   async function run(user, state, input) {
     const customer = access().assertCctvAccess(user, state, input?.customerId, { write: true })
@@ -184,6 +194,7 @@ function createCctvStore({ sql, db }) {
   }
   async function attachment(user, state, customerId, attachmentId) {
     const customer = access().assertCctvAccess(user, state, customerId, { download: true })
+    if (pendingContactFilter(user, state)(customer)) model.fail('Iniciá el servicio para consultar este archivo.', 403)
     if (typeof attachmentId !== 'string' || !attachmentId || attachmentId.length > 200) model.fail('El adjunto no es válido.')
     await ensure()
     const row = (await query('SELECT file_name,mime_type,byte_size,content FROM pignus_cctv_attachments WHERE customer_id=? AND id=?', [String(customer.customerId), attachmentId]))[0]

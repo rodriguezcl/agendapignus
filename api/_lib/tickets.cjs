@@ -239,11 +239,12 @@ function metadataAttachment(file) {
 function present(ticket, user, entries = [], aliases = [], detailed = false, config, hideContact = false) {
   if(config&&ticket.sla&&ticket.sla.clock!=='business'&&OPEN_STATUSES.includes(ticket.status)) { ticket=clone(ticket);sla.initSla(ticket,config) }
   const result = { ...ticket, displayNumber: `Ticket#${ticket.number}`, customerName: ticket.customerSnapshot?.name || '', eventAt: ticket.occurredAt, slaSummary: sla.slaView(ticket) }
+  if (hideContact) return require('./technician-contact.cjs').ticket(detailed ? { ...result, messages: [], events: [] } : result)
   result.title = require('./ticket-registration-form.cjs').registrationFormTitle(ticket, permissions.can(user, 'records.contact'))
   if (ticket.origin === 'technical') result.title = require('./ticket-technical-title.cjs').technicalTicketTitle(ticket)
   if(!permissions.can(user,'records.contact')||!permissions.can(user,'planning.commercial')) delete result.registrationForm
   delete result.externalParticipants
-  if (result.customerSnapshot && (hideContact || !permissions.can(user, 'records.contact'))) {
+  if (result.customerSnapshot && !permissions.can(user, 'records.contact')) {
     result.customerSnapshot = snapshot(result.customerSnapshot, user, true)
   }
   if (!permissions.can(user, 'records.contact')) {

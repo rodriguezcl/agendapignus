@@ -26,12 +26,16 @@ export default function useBudgetNotifications({ enabled, userKey }) {
         const { requests, completed = [] } = await requestJson('/api/budgets/pending', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
         if (controller.signal.aborted) return
         const items = requests.map(request => ({
+          customerId: request.customer?.customerId || request.customer?.id,
+          clientAccount: request.customer?.account,
           id: `budget:${request.id}`,
           title: request.customer?.name ? `Presupuesto pendiente · ${request.customer.name}` : 'Presupuesto pendiente',
           detail: [request.createdBy?.name, request.observations?.slice(0, 120)].filter(Boolean).join(' · '),
           target: { type: 'budget', id: request.id }
         }))
         const readyNotices = completed.map(request => ({
+          customerId: request.customer?.customerId || request.customer?.id,
+          clientAccount: request.customer?.account,
           id: `budget-ready:${request.id}`,
           title: request.customer?.name ? `Presupuesto listo · ${request.customer.name}` : 'Presupuesto listo para descargar',
           detail: request.processedBy?.name ? `${request.processedBy.name} adjuntó el PDF. Abrí la solicitud para descargarlo.` : 'Abrí la solicitud para descargar el PDF.',

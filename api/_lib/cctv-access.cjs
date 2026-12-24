@@ -39,8 +39,9 @@ function cctvContactPhone(customer) {
 }
 function presentCctvCustomer(customer, user, hideContact = false) {
   const result = { customerId: customer.customerId, account: customer.account, name: customer.name, cctvService: true, cctvRequirement: customer.cctvRequirement || '', type: customer.type || '', kind: customer.kind || '' }
+  if (hideContact) return require('./technician-contact.cjs').account(result)
   if (result.cctvRequirement === 'Otro' && customer.cctvRequirementDetail) result.cctvRequirementDetail = customer.cctvRequirementDetail
-  if (!hideContact && policy.can(user, 'records.contact')) {
+  if (policy.can(user, 'records.contact')) {
     for (const key of ['address', 'street', 'locality', 'province', 'email', 'contact', 'contactName']) {
       if (typeof customer[key] === 'string') result[key] = customer[key]
     }

@@ -33,7 +33,7 @@ async function fixture(engine) {
 function context(key) {
   const customers = ['customer', 'other'].map(customerId => ({ customerId: `${key}-${customerId}`, account: `PIG-${key}-${customerId}`, name: `Cuenta ${customerId}`, address: 'Domicilio privado', phone: '3511234567', email: 'cliente@example.test' }))
   const history = customers.flatMap(customer => [mariano, santos].map(user => ({ id: `${customer.customerId}-${user.id}`, customerId: customer.customerId,
-    client: `${customer.account} ${customer.name}`, clientAccount: customer.account, technicianIds: [user.id], status: 'Pendiente', date: '2026-10-23', time: '08:30', service: 'Servicio de alarma' })))
+    client: `${customer.account} ${customer.name}`, clientAccount: customer.account, technicianIds: [user.id], status: 'Pendiente', date: '2026-10-23', time: '08:30', startedAt: '2026-10-23T11:30:00Z', service: 'Servicio de alarma' })))
   const state = { customers, history, roles: [{ id: 'technical-role', code: 'technician', name: 'Técnico', permissions: santos.permissions }], employees: [admin, mariano, santos].map(user => ({ ...user, status: 'Activo' })) }
   const customerId = customers[0].customerId, serviceId = `${customerId}-${santos.id}`, authorServiceId = `${customerId}-${mariano.id}`
   const create = (fields = {}) => command('create', { title: 'Revisar activaciones', description: 'Se activa la zona de ingreso sin motivo.', customerId,
@@ -49,6 +49,12 @@ for (const engine of ['sqlite', 'postgres']) test(`Tickets ${engine}: excepción
       let ticket = (await store.run(mariano, c.state, c.create({ attachments: [file], requesterEmail: 'mariano@example.test' }))).ticket
       ticket = (await store.run(admin, c.state, command('comment', { id: ticket.id, version: ticket.version, note: 'Diagnóstico reservado de soporte', visibility: 'internal', attachments: [file] }))).ticket
       const publicAttachment = ticket.messages.find(message => message.visibility === 'public' && message.attachments?.length).attachments[0]
+      const pending = { ...c.state, history: c.state.history.map(record => ({ ...record, startedAt: null })) }
+      const masked = await store.query(santos, pending, { mode: 'duplicateDetail', id: ticket.id, customerId: c.customerId, serviceId: c.serviceId })
+      assert.equal(masked.ticket.contactPendingStart, true)
+      assert.deepEqual(masked.ticket.messages, [])
+      await reject(() => store.attachment(mariano, pending, { id: ticket.id, attachmentId: publicAttachment.id }), 403)
+      assert.equal((await store.query(mariano, pending, { mode: 'list', search: 'activaciones' })).total, 0)
       const list = await store.query(santos, c.state, { mode: 'duplicates', customerId: c.customerId, serviceId: c.serviceId })
       assert.deepEqual(list.candidates.map(candidate => candidate.id), [ticket.id])
       const preview = (await store.query(santos, c.state, { mode: 'duplicateDetail', id: ticket.id, customerId: c.customerId, serviceId: c.serviceId })).ticket

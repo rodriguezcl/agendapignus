@@ -57,6 +57,15 @@ for (const engine of ['sqlite', 'postgres']) {
         items: [{ ...equipment, id: 'cam', kind: 'ip_camera', details: {}, quantity: 3 }], cameraCount: null,
         plans: [{ previousId: original.id, title: 'Norte actualizado', file: fileFor() }, { title: 'Sur', file: fileFor() }]
       }, 1))
+      const pending = await query(['work', 'legacy'], true)
+      assert.equal(pending.services.length, 2)
+      for (const row of pending.services) {
+        assert.equal(row.contactPendingStart, true)
+        assert.equal(row.plans, undefined)
+        assert.equal(row.cameraCount, 3)
+      }
+      await rejects(() => env.store.attachment(tech, state, 'a', original.file.id), 403)
+      service.startedAt = '2099-01-01T12:00:00Z'
       assert.deepEqual((await query(ids)).services, [{ customerId: 'a', serviceId: 'work', cameraCount: 3, planCount: 2 }])
       assert.equal((await query(['legacy'])).services[0].customerId, 'a')
       const { services } = await query(['work'], true)
@@ -193,6 +202,8 @@ for (const engine of ['sqlite', 'postgres']) {
       assert.equal(result.dossier.maintenance.author.id, supervisor.id)
       assert.equal(result.dossier.maintenance.file, undefined)
       assert.deepEqual(result.dossier.activity[0].details.after.file, report)
+      await rejects(() => env.store.attachment(tech, state, 'a', report.id), 403)
+      state.history[0].startedAt = '2099-01-01T12:00:00Z'
       assert.deepEqual((await env.store.attachment(tech, state, 'a', report.id)).data, pdf)
       result = await env.store.run(admin, state, command('addPlan', { title: 'Plano inicial', notes: 'Ingreso', file: fileFor() }, 2))
       const oldPlan = structuredClone(result.dossier.plans[0])
@@ -279,6 +290,8 @@ for (const engine of ['sqlite', 'postgres']) {
       const attachment = saved.dossier.news[0].file
       assert.equal(attachment.data, undefined); assert.equal(attachment.byteSize, pdf.length)
       assert.ok(!attachment.fileName.includes('/') && !attachment.fileName.includes('\n'))
+      await rejects(() => env.store.attachment(tech, state, 'a', attachment.id), 403)
+      state.history[0].startedAt = '2099-01-01T12:00:00Z'
       assert.deepEqual((await env.store.attachment(tech, state, 'a', attachment.id)).data, pdf)
       const reader = { id: 'reader', roleCode: 'custom', permissions: { __catalogV2: true, 'cctv.view': true } }
       assert.equal((await env.store.detail(reader, state, 'a')).customer.phone, undefined)
